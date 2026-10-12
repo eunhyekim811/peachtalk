@@ -10,6 +10,7 @@ import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { CharacterListScreen } from '../screens/characters/CharacterListScreen';
 import { CharacterProfileScreen } from '../screens/characters/CharacterProfileScreen';
+import { CharacterChannelScreen } from '../screens/characters/CharacterChannelScreen';
 import { ChatListScreen } from '../screens/chat/ChatListScreen';
 import { ChatRoomScreen } from '../screens/chat/ChatRoomScreen';
 import { ChatRoomSettingsScreen } from '../screens/chat/ChatRoomSettingsScreen';
@@ -46,6 +47,7 @@ export function AppNavigator() {
             <Stack.Screen name="MainTabs" component={MainTabs} />
             <Stack.Screen name="Subscription" component={SubscriptionScreen} />
             <Stack.Screen name="CharacterProfile" component={CharacterProfileScreen} />
+            <Stack.Screen name="CharacterChannel" component={CharacterChannelScreen} />
             <Stack.Screen name="ChatRoom" component={ChatRoomScreen} />
             <Stack.Screen name="ChatRoomSettings" component={ChatRoomSettingsScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />

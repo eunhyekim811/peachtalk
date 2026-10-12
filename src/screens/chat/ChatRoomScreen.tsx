@@ -211,6 +211,7 @@ export const ChatRoomScreen: React.FC = () => {
             onLongPress={handleLongPressMessage}
             onRetry={handleRetry}
             onPlayAudio={handlePlayAudio}
+            onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: character.id })}
           />
         )}
         contentContainerStyle={styles.listContent}

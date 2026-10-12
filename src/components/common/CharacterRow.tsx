@@ -6,6 +6,7 @@ import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
+import { characterImages } from '../../assets/characterImages';
 
 interface CharacterRowProps {
   character: Character;
@@ -28,6 +29,7 @@ export const CharacterRow: React.FC<CharacterRowProps> = ({
         size={54}
         name={character.name}
         imageUrl={character.outfits.profile}
+        imageSource={characterImages[character.id]}
         backgroundColor={character.avatarBg}
         textColor={character.themeColor}
       />
@@ -36,9 +38,6 @@ export const CharacterRow: React.FC<CharacterRowProps> = ({
         <View style={styles.nameRow}>
           <Text style={styles.name}>{character.name}</Text>
           <Text style={styles.englishName}>{character.englishName}</Text>
-          <View style={styles.roleTag}>
-            <Text style={styles.roleText}>{character.role.split('/')[0].trim()}</Text>
-          </View>
         </View>
         <Text style={styles.shortBio} numberOfLines={1}>
           {character.shortBio}
@@ -79,18 +78,6 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.textSecondary,
     marginLeft: spacing.xs,
-    fontWeight: fontWeight.medium,
-  },
-  roleTag: {
-    marginLeft: spacing.sm,
-    backgroundColor: colors.backgroundSecondary,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  roleText: {
-    fontSize: 10,
-    color: colors.textSecondary,
     fontWeight: fontWeight.medium,
   },
   shortBio: {

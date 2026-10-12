@@ -104,7 +104,6 @@ export const CharacterListScreen: React.FC = () => {
                   characterId: char.id,
                 })
               }
-              showHearts
             />
           ))}
         </View>

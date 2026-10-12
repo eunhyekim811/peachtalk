@@ -146,50 +146,48 @@ export const ProfileEditScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* 하단 흰색 정보 카드 (대화명, 상태메시지) */}
+        {/* 프로필 정보 입력 */}
         <View style={styles.bottomCardWrapper}>
-          <View style={styles.infoCard}>
-            <View style={styles.fieldRow}>
-              <Text style={styles.fieldLabel}>대화명</Text>
-              <TextInput
-                style={styles.fieldInput}
-                value={name}
-                onChangeText={setName}
-                placeholder="대화명을 입력하세요"
-                placeholderTextColor={colors.textMuted}
-                maxLength={20}
-              />
-            </View>
+          <View style={styles.fieldRow}>
+            <Text style={styles.fieldLabel}>대화명</Text>
+            <TextInput
+              style={styles.fieldInput}
+              value={name}
+              onChangeText={setName}
+              placeholder="대화명을 입력하세요"
+              placeholderTextColor={colors.textMuted}
+              maxLength={20}
+            />
+          </View>
 
-            <View style={styles.fieldSeparator} />
+          <View style={styles.fieldSeparator} />
 
-            <View style={styles.fieldRow}>
-              <Text style={styles.fieldLabel}>상태메시지</Text>
-              <TextInput
-                style={styles.fieldInput}
-                value={statusMessage}
-                onChangeText={setStatusMessage}
-                placeholder="상태메시지를 입력하세요"
-                placeholderTextColor={colors.textMuted}
-                maxLength={40}
-              />
-            </View>
+          <View style={styles.fieldRow}>
+            <Text style={styles.fieldLabel}>상태메시지</Text>
+            <TextInput
+              style={styles.fieldInput}
+              value={statusMessage}
+              onChangeText={setStatusMessage}
+              placeholder="상태메시지를 입력하세요"
+              placeholderTextColor={colors.textMuted}
+              maxLength={40}
+            />
+          </View>
 
-            <View style={styles.fieldSeparator} />
+          <View style={styles.fieldSeparator} />
 
-            <View style={styles.fieldRow}>
-              <Text style={styles.fieldLabel}>생일</Text>
-              <TextInput
-                style={styles.fieldInput}
-                value={birthday}
-                onChangeText={setBirthday}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={colors.textMuted}
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                accessibilityLabel="생일 입력"
-              />
-            </View>
+          <View style={styles.fieldRow}>
+            <Text style={styles.fieldLabel}>생일</Text>
+            <TextInput
+              style={styles.fieldInput}
+              value={birthday}
+              onChangeText={setBirthday}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="numbers-and-punctuation"
+              maxLength={10}
+              accessibilityLabel="생일 입력"
+            />
           </View>
 
           <View style={styles.guideBox}>
@@ -206,7 +204,7 @@ export const ProfileEditScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.background,
   },
   scrollView: {
     flex: 1,
@@ -264,21 +262,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
   },
   bottomCardWrapper: {
-    paddingHorizontal: spacing.lg,
-    marginTop: -spacing.md,
-  },
-  infoCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
   },
   fieldRow: {
     paddingVertical: spacing.md,

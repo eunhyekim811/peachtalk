@@ -1,100 +1,82 @@
-import React from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { MOCK_NOTICES, NoticeItem } from '../../mocks/notices';
-import { colors } from '../../theme/colors';
-import { spacing } from '../../theme/spacing';
-import { fontSize, fontWeight } from '../../theme/typography';
-import { AppHeader } from '../../components/common/AppHeader';
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Icon } from '../../components/common/Icon';
+import { MOCK_NOTICES } from '../../mocks/notices';
 import { useNavigation } from '../../navigation/NavigationContext';
+import { colors } from '../../theme/colors';
 
 export const NoticesScreen: React.FC = () => {
   const navigation = useNavigation();
+  const [expandedId, setExpandedId] = useState<string | null>(MOCK_NOTICES[0]?.id ?? null);
 
   return (
     <View style={styles.container}>
-      <AppHeader
-        title="공지사항"
-        onBack={() => navigation.goBack()}
-        backgroundColor={colors.backgroundSecondary}
-      />
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>공지사항</Text>
+        <TouchableOpacity
+          style={styles.closeButton}
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel="공지사항 닫기"
+        >
+          <Icon name="close" size={30} color={colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
 
-      <FlatList
-        data={MOCK_NOTICES}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        renderItem={({ item }: { item: NoticeItem }) => (
-          <TouchableOpacity
-            style={styles.noticeCard}
-            onPress={() => alert(`[${item.title}]\n\n${item.content}`)}
-            activeOpacity={0.7}
-          >
-            <View style={styles.noticeHeader}>
-              {item.important && (
-                <View style={styles.importantBadge}>
-                  <Text style={styles.importantText}>중요</Text>
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {MOCK_NOTICES.map((notice) => {
+          const expanded = expandedId === notice.id;
+          return (
+            <View key={notice.id} style={styles.notice}>
+              <TouchableOpacity
+                style={styles.noticeToggle}
+                onPress={() => setExpandedId(expanded ? null : notice.id)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={`${notice.title} ${expanded ? '접기' : '펼치기'}`}
+                accessibilityState={{ expanded }}
+              >
+                <View style={styles.noticeHeading}>
+                  <Text style={styles.noticeTitle}>{notice.title}</Text>
+                  <Icon
+                    name={expanded ? 'chevron-up' : 'chevron-down'}
+                    size={24}
+                    color="#3B89BB"
+                  />
+                </View>
+                <Text style={styles.noticeDate}>{notice.date}</Text>
+              </TouchableOpacity>
+              {expanded && (
+                <View style={styles.noticeBody}>
+                  <Text style={styles.noticeContent}>{notice.content}</Text>
                 </View>
               )}
-              <Text style={styles.noticeDate}>{item.date}</Text>
             </View>
-            <Text style={styles.noticeTitle}>{item.title}</Text>
-            <Text style={styles.noticeSnippet} numberOfLines={2}>
-              {item.content}
-            </Text>
-          </TouchableOpacity>
-        )}
-      />
+          );
+        })}
+      </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.backgroundSecondary,
-  },
-  listContent: {
-    padding: spacing.lg,
-  },
-  noticeCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-  },
-  noticeHeader: {
+  container: { flex: 1, backgroundColor: colors.background },
+  header: {
+    minHeight: 90,
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 6,
+    justifyContent: 'space-between',
+    paddingHorizontal: 22,
   },
-  importantBadge: {
-    backgroundColor: colors.peachPrimary,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  importantText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  noticeDate: {
-    fontSize: fontSize.caption,
-    color: colors.textMuted,
-  },
-  noticeTitle: {
-    fontSize: fontSize.base,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    marginBottom: 4,
-  },
-  noticeSnippet: {
-    fontSize: fontSize.xs,
-    color: colors.textSecondary,
-    lineHeight: 18,
-  },
+  headerTitle: { fontSize: 25, fontWeight: '700', color: colors.textPrimary },
+  closeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  notice: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
+  noticeToggle: { paddingHorizontal: 22, paddingVertical: 22 },
+  noticeHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  noticeTitle: { flex: 1, fontSize: 18, lineHeight: 26, color: colors.textPrimary },
+  noticeDate: { marginTop: 12, fontSize: 14, color: colors.textMuted },
+  noticeBody: { backgroundColor: '#ECECEC', paddingHorizontal: 22, paddingVertical: 26 },
+  noticeContent: { fontSize: 16, lineHeight: 26, color: colors.textPrimary },
 });
 
 export default NoticesScreen;

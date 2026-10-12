@@ -6,6 +6,8 @@ import {
   MoreHorizontal,
   MoreVertical,
   ChevronLeft,
+  ChevronDown,
+  ChevronUp,
   ChevronRight,
   Menu,
   Settings,
@@ -33,6 +35,7 @@ import {
   QrCode,
   AlertCircle,
   VolumeX,
+  Link2,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -42,6 +45,8 @@ export type IconName =
   | 'more'
   | 'more-vertical'
   | 'back'
+  | 'chevron-down'
+  | 'chevron-up'
   | 'chevron-right'
   | 'menu'
   | 'settings'
@@ -68,7 +73,8 @@ export type IconName =
   | 'sliders'
   | 'sparkles'
   | 'qrcode'
-  | 'alert';
+  | 'alert'
+  | 'link';
 
 interface IconProps {
   name: IconName;
@@ -84,6 +90,8 @@ const ICON_MAP: Record<IconName, React.ComponentType<any>> = {
   'more': MoreHorizontal,
   'more-vertical': MoreVertical,
   'back': ChevronLeft,
+  'chevron-down': ChevronDown,
+  'chevron-up': ChevronUp,
   'chevron-right': ChevronRight,
   'menu': Menu,
   'settings': Settings,
@@ -111,6 +119,7 @@ const ICON_MAP: Record<IconName, React.ComponentType<any>> = {
   'sparkles': Sparkles,
   'qrcode': QrCode,
   'alert': AlertCircle,
+  'link': Link2,
 };
 
 export const Icon: React.FC<IconProps> = ({

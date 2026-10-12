@@ -13,6 +13,7 @@ export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   Subscription: undefined;
   CharacterProfile: { characterId: CharacterId };
+  CharacterChannel: { characterId: CharacterId };
   ChatRoom: { characterId: CharacterId };
   ChatRoomSettings: { characterId: CharacterId };
   Settings: undefined;

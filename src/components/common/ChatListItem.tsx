@@ -6,6 +6,7 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Avatar } from './Avatar';
+import { characterImages } from '../../assets/characterImages';
 
 interface ChatListItemProps {
   character: Character;
@@ -13,6 +14,7 @@ interface ChatListItemProps {
   lastMessage?: ChatMessage;
   unreadCount?: number;
   onPress: () => void;
+  onProfilePress: () => void;
 }
 
 const formatChatTime = (isoString?: string): string => {
@@ -31,6 +33,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   lastMessage,
   unreadCount = 0,
   onPress,
+  onProfilePress,
 }) => {
   const previewText = lastMessage?.text || character.initialMessage;
   const timeText = lastMessage?.createdAt
@@ -38,24 +41,31 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
     : '오늘';
 
   return (
-    <TouchableOpacity
-      style={styles.container}
-      onPress={onPress}
-      activeOpacity={0.7}
-      accessibilityRole="button"
-      accessibilityLabel={`${character.name} 대화방 열기`}
-    >
-      <Avatar
-        size={52}
-        name={character.name}
-        imageUrl={character.outfits.profile}
-        backgroundColor={character.avatarBg}
-        textColor={character.themeColor}
-        showBadge={unreadCount > 0}
-        badgeCount={unreadCount}
-      />
+    <View style={styles.container}>
+      <TouchableOpacity
+        onPress={onProfilePress}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={`${character.name} 프로필 보기`}
+      >
+        <Avatar
+          size={52}
+          name={character.name}
+          imageSource={characterImages[character.id]}
+          backgroundColor={character.avatarBg}
+          textColor={character.themeColor}
+          showBadge={unreadCount > 0}
+          badgeCount={unreadCount}
+        />
+      </TouchableOpacity>
 
-      <View style={styles.contentContainer}>
+      <TouchableOpacity
+        style={styles.contentContainer}
+        onPress={onPress}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={`${character.name} 대화방 열기`}
+      >
         <View style={styles.topRow}>
           <Text style={styles.characterName}>{roomName || character.name}</Text>
           <Text style={styles.timeText}>{timeText}</Text>
@@ -71,8 +81,8 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
             </View>
           )}
         </View>
-      </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+    </View>
   );
 };
 

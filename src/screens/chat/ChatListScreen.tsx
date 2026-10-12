@@ -81,6 +81,7 @@ export const ChatListScreen: React.FC = () => {
               lastMessage={lastMessages[char.id]}
               unreadCount={char.unreadCount}
               onPress={() => handleOpenChat(char.id)}
+              onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: char.id })}
             />
           ))}
         </View>

@@ -13,6 +13,7 @@ import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
+import { characterImages } from '../../assets/characterImages';
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -20,6 +21,7 @@ interface MessageBubbleProps {
   onLongPress?: (message: ChatMessage) => void;
   onRetry?: (message: ChatMessage) => void;
   onPlayAudio?: (message: ChatMessage) => void;
+  onProfilePress?: () => void;
 }
 
 const formatBubbleTime = (isoString: string): string => {
@@ -41,6 +43,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onLongPress,
   onRetry,
   onPlayAudio,
+  onProfilePress,
 }) => {
   const isAi = message.sender === 'ai';
   const timeText = formatBubbleTime(message.createdAt);
@@ -54,15 +57,21 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     >
       {/* AI 아바타 */}
       {isAi && (
-        <View style={styles.avatarWrapper}>
+        <TouchableOpacity
+          style={styles.avatarWrapper}
+          onPress={onProfilePress}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`${character.name} 프로필 보기`}
+        >
           <Avatar
             size={36}
             name={character.name}
-            imageUrl={character.outfits.profile}
+            imageSource={characterImages[character.id]}
             backgroundColor={character.avatarBg}
             textColor={character.themeColor}
           />
-        </View>
+        </TouchableOpacity>
       )}
 
       {/* 메시지 영역 */}

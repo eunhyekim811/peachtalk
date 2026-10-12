@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, Text, StyleSheet, Image, ImageSourcePropType } from 'react-native';
 import { colors } from '../../theme/colors';
 import { Icon } from './Icon';
 
@@ -7,6 +7,7 @@ interface AvatarProps {
   size?: number;
   name?: string;
   imageUrl?: string | null;
+  imageSource?: ImageSourcePropType;
   backgroundColor?: string;
   textColor?: string;
   showBadge?: boolean;
@@ -18,6 +19,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   size = 48,
   name = '',
   imageUrl = null,
+  imageSource,
   backgroundColor = colors.backgroundTertiary,
   textColor = colors.textPrimary,
   showBadge = false,
@@ -40,9 +42,9 @@ export const Avatar: React.FC<AvatarProps> = ({
           },
         ]}
       >
-        {imageUrl ? (
+        {imageSource || imageUrl ? (
           <Image
-            source={{ uri: imageUrl }}
+            source={imageSource || { uri: imageUrl! }}
             style={{ width: size, height: size, borderRadius }}
             resizeMode="cover"
           />
