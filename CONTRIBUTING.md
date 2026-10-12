@@ -65,8 +65,7 @@ feat: 로그인 API 구현 [S15P31C109-번호]
 ```
 
 - 병합 대상은 `dev`로 지정합니다.
-- 기능 개발·버그 수정 등 일반 작업은 [Default 양식](.gitlab/merge_request_templates/Default.md)을 사용합니다.
-- 문서·컨벤션 작업은 [Docs 양식](.gitlab/merge_request_templates/Docs.md)을 선택합니다. 이번 `S15P31C109-8` 작업도 Docs 양식을 사용합니다.
+- 기능 개발·버그 수정·문서·컨벤션 작업 모두 [Default 양식](.gitlab/merge_request_templates/Default.md)을 사용합니다.
 - 실행한 테스트와 결과를 적습니다. 문서 변경은 내용·링크 검토 등 실제 확인한 내용을 적습니다.
 - UI 변경은 스크린샷을 첨부하고, 리뷰 시 알아야 할 사항을 기록합니다.
 - 해당하지 않는 선택 항목은 삭제합니다.
@@ -89,6 +88,6 @@ feat: 로그인 API 구현 [S15P31C109-번호]
 
 ## MR 양식 적용 시점
 
-`.gitlab/merge_request_templates/`의 양식을 기본 브랜치 `dev`에 반영한 뒤 새 MR 작성 화면에서 양식 적용을 확인합니다. 일반 작업은 `Default`, 문서 작업은 템플릿 선택에서 `Docs`를 사용합니다. 기존 MR 본문은 자동으로 바뀌지 않습니다.
+`.gitlab/merge_request_templates/Default.md`를 프로젝트의 기본 브랜치에 반영한 뒤 새 MR 작성 화면에서 양식 적용을 확인합니다. 병합 대상이 `dev`여도 프로젝트의 기본 브랜치가 다르면 해당 기본 브랜치에도 양식이 있어야 합니다. 모든 작업에 `Default` 양식을 사용하며, 기존 MR 본문은 자동으로 바뀌지 않습니다.
 
 양식을 처음 추가하는 MR에는 본문을 직접 작성합니다. 반영 후 자동 입력되지 않으면 MR 작성 화면의 템플릿 선택과 프로젝트의 기본 설명 템플릿 설정을 확인합니다.
