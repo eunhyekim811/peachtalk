@@ -61,30 +61,6 @@ export const CharacterListScreen: React.FC = () => {
           <Icon name="chevron-right" size={18} color={colors.textMuted} />
         </TouchableOpacity>
 
-        {/* 피치톡 공식 안내 배너 카드 (참고 이미지 이벤트 배너 대응) */}
-        <TouchableOpacity
-          style={styles.bannerCard}
-          onPress={() => navigation.navigate('Notices')}
-          activeOpacity={0.8}
-        >
-          <View style={styles.bannerContent}>
-            <View style={styles.badgeRow}>
-              <View style={styles.noticeBadge}>
-                <Text style={styles.noticeBadgeText}>OFFICIAL</Text>
-              </View>
-              <Text style={styles.bannerTitle}>
-                피치걸스 1st 싱글 발매 기념 팬채팅 OPEN
-              </Text>
-            </View>
-            <Text style={styles.bannerSubtitle}>
-              아야 · 코미 · 니아와 매일 나누는 1:1 대화 지금 시작하기 ➔
-            </Text>
-          </View>
-          <View style={styles.bannerEmojiBox}>
-            <Text style={styles.bannerEmoji}>🍑</Text>
-          </View>
-        </TouchableOpacity>
-
         {/* 섹션 구분: 피치걸스 3 */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
@@ -153,61 +129,6 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.textSecondary,
     marginTop: 2,
-  },
-  bannerCard: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
-    backgroundColor: '#FFF9F7',
-    borderRadius: 14,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.peachBorder,
-  },
-  bannerContent: {
-    flex: 1,
-  },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  noticeBadge: {
-    backgroundColor: colors.peachPrimary,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  noticeBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  bannerTitle: {
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    flex: 1,
-  },
-  bannerSubtitle: {
-    fontSize: fontSize.caption,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  bannerEmojiBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.peachLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: spacing.sm,
-  },
-  bannerEmoji: {
-    fontSize: 22,
   },
   sectionHeader: {
     flexDirection: 'row',

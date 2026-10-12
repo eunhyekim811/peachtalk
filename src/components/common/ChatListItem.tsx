@@ -54,8 +54,6 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
           imageSource={characterImages[character.id]}
           backgroundColor={character.avatarBg}
           textColor={character.themeColor}
-          showBadge={unreadCount > 0}
-          badgeCount={unreadCount}
         />
       </TouchableOpacity>
 

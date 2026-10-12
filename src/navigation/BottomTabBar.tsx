@@ -73,10 +73,8 @@ const styles = StyleSheet.create({
     height: 64,
     flexDirection: 'row',
     backgroundColor: colors.tabBarBg,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     borderTopColor: colors.borderLight,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
   },
   tabButton: {
     flex: 1,
