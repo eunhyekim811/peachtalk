@@ -1,0 +1,299 @@
+import React from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ActivityIndicator,
+} from 'react-native';
+import { ChatMessage } from '../../types/chat';
+import { Character } from '../../types/character';
+import { colors } from '../../theme/colors';
+import { spacing } from '../../theme/spacing';
+import { fontSize, fontWeight } from '../../theme/typography';
+import { Avatar } from './Avatar';
+import { Icon } from './Icon';
+
+interface MessageBubbleProps {
+  message: ChatMessage;
+  character: Character;
+  onLongPress?: (message: ChatMessage) => void;
+  onRetry?: (message: ChatMessage) => void;
+  onPlayAudio?: (message: ChatMessage) => void;
+}
+
+const formatBubbleTime = (isoString: string): string => {
+  try {
+    const date = new Date(isoString);
+    const hours = date.getHours();
+    const minutes = date.getMinutes().toString().padStart(2, '0');
+    const period = hours < 12 ? '오전' : '오후';
+    const displayHours = hours % 12 === 0 ? 12 : hours % 12;
+    return `${period} ${displayHours}:${minutes}`;
+  } catch {
+    return '';
+  }
+};
+
+export const MessageBubble: React.FC<MessageBubbleProps> = ({
+  message,
+  character,
+  onLongPress,
+  onRetry,
+  onPlayAudio,
+}) => {
+  const isAi = message.sender === 'ai';
+  const timeText = formatBubbleTime(message.createdAt);
+
+  return (
+    <View
+      style={[
+        styles.rowContainer,
+        isAi ? styles.rowAi : styles.rowUser,
+      ]}
+    >
+      {/* AI 아바타 */}
+      {isAi && (
+        <View style={styles.avatarWrapper}>
+          <Avatar
+            size={36}
+            name={character.name}
+            imageUrl={character.outfits.profile}
+            backgroundColor={character.avatarBg}
+            textColor={character.themeColor}
+          />
+        </View>
+      )}
+
+      {/* 메시지 영역 */}
+      <View style={[styles.bubbleWrapper, isAi ? styles.bubbleWrapperAi : styles.bubbleWrapperUser]}>
+        {isAi && (
+          <Text style={styles.aiSenderName}>
+            {character.name}
+          </Text>
+        )}
+
+        <View style={styles.bubbleRow}>
+          {/* 유저 메시지 타임스탬프 및 전송 실패 안내 (좌측) */}
+          {!isAi && (
+            <View style={styles.userMetaContainer}>
+              {message.status === 'failed' && (
+                <TouchableOpacity
+                  style={styles.retryButton}
+                  onPress={() => onRetry && onRetry(message)}
+                  activeOpacity={0.7}
+                >
+                  <Icon name="refresh" size={12} color={colors.error} />
+                  <Text style={styles.retryText}>재시도</Text>
+                </TouchableOpacity>
+              )}
+              {message.status === 'sending' && (
+                <ActivityIndicator size="small" color={colors.peachPrimary} style={{ marginBottom: 2 }} />
+              )}
+              {message.status === 'sent' && (
+                <Text style={styles.timeText}>{timeText}</Text>
+              )}
+            </View>
+          )}
+
+          {/* 말풍선 본문 */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onLongPress={() => onLongPress && onLongPress(message)}
+            delayLongPress={300}
+            style={[
+              styles.bubble,
+              isAi ? styles.bubbleAi : styles.bubbleUser,
+              message.status === 'failed' && styles.bubbleFailed,
+            ]}
+          >
+            <Text
+              style={[
+                styles.messageText,
+                isAi ? styles.messageTextAi : styles.messageTextUser,
+              ]}
+              selectable
+            >
+              {message.text}
+            </Text>
+
+            {/* 음성 메시지 플레이어 슬롯 (AI 메시지일 때) */}
+            {isAi && message.voiceState !== 'none' && (
+              <TouchableOpacity
+                style={[
+                  styles.audioPill,
+                  message.voiceState === 'ready' && styles.audioPillReady,
+                  message.voiceState === 'failed' && styles.audioPillFailed,
+                ]}
+                onPress={() => onPlayAudio && onPlayAudio(message)}
+                disabled={message.voiceState === 'generating'}
+                activeOpacity={0.7}
+              >
+                {message.voiceState === 'generating' && (
+                  <>
+                    <ActivityIndicator size="small" color={colors.peachPrimary} style={{ marginRight: 6 }} />
+                    <Text style={styles.audioTextGenerating}>음성 생성 중...</Text>
+                  </>
+                )}
+                {message.voiceState === 'ready' && (
+                  <>
+                    <Icon name="volume" size={15} color={colors.peachPrimary} />
+                    <Text style={styles.audioTextReady}>
+                      음성 듣기 {message.audioDurationSec ? `(${message.audioDurationSec}초)` : '▶'}
+                    </Text>
+                  </>
+                )}
+                {message.voiceState === 'failed' && (
+                  <>
+                    <Icon name="volume-mute" size={14} color={colors.error} />
+                    <Text style={styles.audioTextFailed}>음성 준비 실패</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </TouchableOpacity>
+
+          {/* AI 메시지 타임스탬프 (우측) */}
+          {isAi && (
+            <View style={styles.aiMetaContainer}>
+              <Text style={styles.timeText}>{timeText}</Text>
+            </View>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  rowContainer: {
+    marginVertical: spacing.xs,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+  },
+  rowAi: {
+    justifyContent: 'flex-start',
+  },
+  rowUser: {
+    justifyContent: 'flex-end',
+  },
+  avatarWrapper: {
+    marginRight: spacing.sm,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  bubbleWrapper: {
+    maxWidth: '78%',
+  },
+  bubbleWrapperAi: {
+    alignItems: 'flex-start',
+  },
+  bubbleWrapperUser: {
+    alignItems: 'flex-end',
+  },
+  aiSenderName: {
+    fontSize: fontSize.caption,
+    color: colors.textSecondary,
+    marginBottom: spacing.xxs,
+    fontWeight: fontWeight.medium,
+  },
+  bubbleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+  },
+  bubble: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: 18,
+  },
+  bubbleAi: {
+    backgroundColor: colors.bubbleAiBg,
+    borderTopLeftRadius: 4,
+  },
+  bubbleUser: {
+    backgroundColor: colors.bubbleUserBg,
+    borderColor: colors.bubbleUserBorder,
+    borderWidth: 1,
+    borderTopRightRadius: 4,
+  },
+  bubbleFailed: {
+    borderColor: colors.error,
+    borderWidth: 1,
+  },
+  messageText: {
+    fontSize: fontSize.base,
+    lineHeight: 21,
+    letterSpacing: -0.2,
+  },
+  messageTextAi: {
+    color: colors.bubbleAiText,
+  },
+  messageTextUser: {
+    color: colors.bubbleUserText,
+  },
+  aiMetaContainer: {
+    marginLeft: spacing.xs,
+    marginBottom: 2,
+  },
+  userMetaContainer: {
+    marginRight: spacing.xs,
+    alignItems: 'flex-end',
+    marginBottom: 2,
+  },
+  timeText: {
+    fontSize: 10,
+    color: colors.textMuted,
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    backgroundColor: colors.errorLight,
+    borderRadius: 4,
+  },
+  retryText: {
+    fontSize: 10,
+    color: colors.error,
+    fontWeight: fontWeight.bold,
+    marginLeft: 2,
+  },
+  audioPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.xs + 2,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  audioPillReady: {
+    borderColor: colors.peachBorder,
+    backgroundColor: colors.peachLight,
+  },
+  audioPillFailed: {
+    borderColor: colors.errorLight,
+    backgroundColor: colors.errorLight,
+  },
+  audioTextReady: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    color: colors.peachPrimary,
+    marginLeft: 4,
+  },
+  audioTextGenerating: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+  },
+  audioTextFailed: {
+    fontSize: fontSize.xs,
+    color: colors.error,
+    marginLeft: 4,
+  },
+});
+
+export default MessageBubble;

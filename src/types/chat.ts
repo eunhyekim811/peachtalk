@@ -1,0 +1,32 @@
+import { CharacterId } from './character';
+
+export type MessageSender = 'user' | 'ai';
+
+export type MessageDeliveryStatus = 'sending' | 'sent' | 'failed';
+
+export type VoiceAudioState = 'none' | 'generating' | 'ready' | 'failed';
+
+export interface ChatMessage {
+  id: string;                         // 고유 messageId (검색 및 이동 기준)
+  characterId: CharacterId;           // 캐릭터 식별자 (aya | komi | nia)
+  sender: MessageSender;              // 'ai' 또는 'user'
+  text: string;                       // 메시지 본문
+  createdAt: string;                  // ISO 8601 타임스탬프
+  status: MessageDeliveryStatus;       // 전송 상태
+  voiceState: VoiceAudioState;        // 음성 준비/재생 가능 상태
+  voiceUrl?: string | null;           // S3 mp3 URL (추후 연동)
+  audioDurationSec?: number;          // 음성 길이 (초)
+}
+
+export interface ChatSession {
+  characterId: CharacterId;
+  lastMessage?: ChatMessage;
+  unreadCount: number;
+  updatedAt: string;
+}
+
+export interface SendMessagePayload {
+  characterId: CharacterId;
+  text: string;
+  clientMessageId: string;
+}

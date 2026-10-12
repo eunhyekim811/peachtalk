@@ -1,0 +1,148 @@
+import React from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Avatar } from '../../components/common/Avatar';
+import { Icon, IconName } from '../../components/common/Icon';
+import { useNavigation } from '../../navigation/NavigationContext';
+import { useApp } from '../../state/AppContext';
+import { colors } from '../../theme/colors';
+
+interface MenuItem {
+  title: string;
+  icon: IconName;
+  onPress: () => void;
+}
+
+export const MoreScreen: React.FC = () => {
+  const { user } = useApp();
+  const navigation = useNavigation();
+
+  const menuItems: MenuItem[] = [
+    { title: '마이페이지', icon: 'user', onPress: () => navigation.navigate('ProfileEdit') },
+    { title: '구독 관리', icon: 'credit-card', onPress: () => navigation.navigate('Subscription') },
+    { title: '공지사항', icon: 'bell', onPress: () => navigation.navigate('Notices') },
+    { title: '자주 묻는 질문', icon: 'help', onPress: () => navigation.navigate('CustomerSupport') },
+  ];
+
+  return (
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.hero}>
+          <View style={styles.header}>
+            <Text style={styles.headerTitle}>MORE</Text>
+            <TouchableOpacity
+              style={styles.settingsButton}
+              onPress={() => navigation.navigate('Settings')}
+              accessibilityRole="button"
+              accessibilityLabel="환경 설정"
+            >
+              <Icon name="settings" size={27} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            style={styles.profile}
+            onPress={() => navigation.navigate('ProfileEdit')}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="마이페이지 열기"
+          >
+            <Avatar
+              size={128}
+              isUserPlaceholder
+              backgroundColor={user.avatarPlaceholderColor || '#EDEDED'}
+            />
+            <Text style={styles.userName}>{user.name}</Text>
+            <Text style={styles.userEmail}>{user.email}</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.menu}>
+          {menuItems.map((item) => (
+            <TouchableOpacity
+              key={item.title}
+              style={styles.menuRow}
+              onPress={item.onPress}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={item.title}
+            >
+              <Icon name={item.icon} size={25} color={colors.textPrimary} />
+              <Text style={styles.menuTitle}>{item.title}</Text>
+              <Icon name="chevron-right" size={22} color="#3B89BB" />
+            </TouchableOpacity>
+          ))}
+        </View>
+      </ScrollView>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  content: {
+    flexGrow: 1,
+    backgroundColor: colors.background,
+  },
+  hero: {
+    backgroundColor: '#EEF6FC',
+    paddingHorizontal: 22,
+    paddingTop: 24,
+    paddingBottom: 38,
+  },
+  header: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerTitle: {
+    color: colors.textPrimary,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+  settingsButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profile: {
+    alignItems: 'center',
+    paddingTop: 22,
+  },
+  userName: {
+    color: colors.textPrimary,
+    fontSize: 24,
+    fontWeight: '700',
+    marginTop: 18,
+  },
+  userEmail: {
+    color: colors.textSecondary,
+    fontSize: 15,
+    marginTop: 6,
+  },
+  menu: {
+    marginHorizontal: 22,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderMedium,
+    paddingTop: 12,
+  },
+  menuRow: {
+    minHeight: 78,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 22,
+    paddingHorizontal: 6,
+  },
+  menuTitle: {
+    flex: 1,
+    fontSize: 18,
+    color: colors.textPrimary,
+  },
+});
+
+export default MoreScreen;

@@ -1,0 +1,17 @@
+export interface UserProfile {
+  id: string;
+  name: string;             // 대화명 (기본: USER)
+  email: string;            // 이메일 (user@example.com)
+  statusMessage: string;    // 상태메시지
+  birthday?: string;        // YYYY-MM-DD, 개인화 대화 연동용
+  avatarPlaceholderColor: string; // 아바타 배경색
+  avatarBgColor?: string;   // 프로필 배경 영역 색상
+  membershipTier: 'FREE' | 'PRO' | 'MAX';
+  joinedAt: string;
+}
+
+export interface AuthSession {
+  token: string | null;     // JWT 토큰 자리 (Spring Boot /api/auth 연동용)
+  isAuthenticated: boolean;
+  user: UserProfile | null;
+}
