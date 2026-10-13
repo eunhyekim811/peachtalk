@@ -3,6 +3,8 @@ build/
 dist/
 .expo/
 .expo-export/
+.flow-browser-profile/
+flow-preview.png
 coverage/
 .DS_Store
 *.log
