@@ -9,6 +9,7 @@ import { BottomTabBar } from './BottomTabBar';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { CharacterListScreen } from '../screens/characters/CharacterListScreen';
+import { PeachGirlsScreen } from '../screens/group/PeachGirlsScreen';
 import { CharacterProfileScreen } from '../screens/characters/CharacterProfileScreen';
 import { CharacterChannelScreen } from '../screens/characters/CharacterChannelScreen';
 import { ChatListScreen } from '../screens/chat/ChatListScreen';
@@ -29,7 +30,8 @@ const Tabs = createBottomTabNavigator<MainTabParamList>();
 function MainTabs() {
   return (
     <Tabs.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <BottomTabBar {...props} />}>
-      <Tabs.Screen name="CharactersTab" component={CharacterListScreen} />
+      <Tabs.Screen name="CharactersTab" component={PeachGirlsScreen} />
+      <Tabs.Screen name="MembersTab" component={CharacterListScreen} />
       <Tabs.Screen name="ChatTab" component={ChatListScreen} />
       <Tabs.Screen name="MoreTab" component={MoreScreen} />
     </Tabs.Navigator>

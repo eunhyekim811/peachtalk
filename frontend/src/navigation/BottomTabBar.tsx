@@ -13,7 +13,8 @@ interface TabItemConfig {
 }
 
 const TABS: TabItemConfig[] = [
-  { key: 'CharactersTab', label: '캐릭터', icon: 'user' },
+  { key: 'CharactersTab', label: '피치걸스', icon: 'peach' },
+  { key: 'MembersTab', label: '멤버 목록', icon: 'user' },
   { key: 'ChatTab', label: '채팅', icon: 'chat' },
   { key: 'MoreTab', label: '더보기', icon: 'more-vertical' },
 ];
