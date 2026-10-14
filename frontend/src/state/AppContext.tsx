@@ -9,6 +9,10 @@ import { profileService, UpdateProfileParams } from '../services/profileService'
 import { chatService, DevScenarioType } from '../services/chatService';
 import { DEFAULT_USER_PROFILE } from '../mocks/user';
 import { CHARACTER_LIST } from '../mocks/characters';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File } from 'expo-file-system';
+
+const backgroundStorageKey = (characterId: CharacterId) => `chat-background-${characterId}`;
 
 interface AppContextType {
   user: UserProfile;
@@ -40,9 +44,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [currentPlan, setCurrentPlan] = useState<PlanTier>('PRO');
   const [devScenario, setDevScenarioState] = useState<DevScenarioType>('NORMAL');
   const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({
-    aya: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF' },
-    komi: { roomName: '코미와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF' },
-    nia: { roomName: '니아와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF' },
+    aya: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF', backgroundImageUri: null },
+    komi: { roomName: '코미와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF', backgroundImageUri: null },
+    nia: { roomName: '니아와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF', backgroundImageUri: null },
   });
   const [hiddenChatIds, setHiddenChatIds] = useState<CharacterId[]>([]);
 
@@ -50,6 +54,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     // 초기 프로필 및 캐릭터 로드
     characterService.getCharacters().then(setCharacters);
     profileService.getProfile().then(setUser);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all(CHARACTER_LIST.map(async ({ id }) => {
+      const uri = await AsyncStorage.getItem(backgroundStorageKey(id));
+      return [id, uri && new File(uri).exists ? uri : null] as const;
+    })).then((saved) => {
+      if (!active) return;
+      setChatRoomSettings((previous) => {
+        const next = { ...previous };
+        saved.forEach(([id, uri]) => {
+          next[id] = { ...next[id], backgroundImageUri: uri };
+        });
+        return next;
+      });
+    }).catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const login = async (email: string, pass: string) => {
@@ -91,6 +113,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateChatRoomSettings = (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => {
+    if (patch.backgroundImageUri !== undefined) {
+      const key = backgroundStorageKey(characterId);
+      const save = patch.backgroundImageUri
+        ? AsyncStorage.setItem(key, patch.backgroundImageUri)
+        : AsyncStorage.removeItem(key);
+      void save.catch(() => {});
+    }
     setChatRoomSettings((prev) => ({
       ...prev,
       [characterId]: { ...prev[characterId], ...patch },

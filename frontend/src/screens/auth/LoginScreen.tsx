@@ -62,7 +62,7 @@ export const LoginScreen: React.FC = () => {
       >
         <View style={styles.brandContainer}>
           <Image
-            source={require('../../../assets/icon.png')}
+            source={require('../../../assets/peachtalk-logo.png')}
             style={styles.brandLogo}
             resizeMode="contain"
             accessibilityLabel="피치톡 로고"

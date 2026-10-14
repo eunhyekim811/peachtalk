@@ -11,7 +11,7 @@ export interface CharacterOutfitSlots {
 export interface Character {
   id: CharacterId;
   name: string;                // 한국어 이름: 아야, 코미, 니아
-  englishName: string;         // AYA, KOMI, NIA
+  englishName: string;         // AYAA, KOMI, NIAH
   role: string;                // 리더/메인보컬 등
   shortBio: string;            // 목록에 표시할 짧은 소개 (1줄)
   bio: string;                 // 프로필 상세 소개

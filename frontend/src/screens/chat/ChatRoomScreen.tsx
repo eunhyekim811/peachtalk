@@ -6,6 +6,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { ChatMessage } from '../../types/chat';
 import { useApp } from '../../state/AppContext';
@@ -172,7 +173,7 @@ export const ChatRoomScreen: React.FC = () => {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[styles.container, { backgroundColor: roomSettings.backgroundColor }]}
+      style={styles.container}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
     >
       <AppHeader
@@ -192,15 +193,24 @@ export const ChatRoomScreen: React.FC = () => {
         ]}
       />
 
-      {/* 날짜 구분선 */}
-      <View style={styles.dateHeader}>
-        <View style={styles.datePill}>
-          <Text style={styles.dateText}>2026년 10월 12일 월요일</Text>
+      <View style={[styles.messageArea, { backgroundColor: roomSettings.backgroundColor }]}>
+        {roomSettings.backgroundImageUri ? (
+          <Image
+            source={{ uri: roomSettings.backgroundImageUri }}
+            style={StyleSheet.absoluteFillObject}
+            resizeMode="cover"
+            pointerEvents="none"
+          />
+        ) : null}
+        {/* 날짜 구분선 */}
+        <View style={styles.dateHeader}>
+          <View style={styles.datePill}>
+            <Text style={styles.dateText}>2026년 10월 12일 월요일</Text>
+          </View>
         </View>
-      </View>
 
-      {/* 대화 메시지 목록 FlatList */}
-      <FlatList
+        {/* 대화 메시지 목록 FlatList */}
+        <FlatList
         ref={flatListRef}
         data={messages}
         keyExtractor={(item) => item.id}
@@ -216,7 +226,8 @@ export const ChatRoomScreen: React.FC = () => {
         )}
         contentContainerStyle={styles.listContent}
         onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
-      />
+        />
+      </View>
 
       {/* 둥근 Capsule 형태의 입력창 */}
       <ChatInput
@@ -274,6 +285,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  messageArea: { flex: 1 },
   dateHeader: {
     alignItems: 'center',
     marginVertical: spacing.sm,

@@ -5,13 +5,13 @@ export const MOCK_CHARACTERS: Record<CharacterId, Character> = {
   aya: {
     id: 'aya',
     name: '아야',
-    englishName: 'AYA',
+    englishName: 'AYAA',
     role: '리더 / 메인보컬',
     shortBio: '안녕하세요! 피치걸스의 든든한 리더 아야예요 ✨',
     bio: '피치파이브 피치걸스의 다정하고 따뜻한 리더. 팬들과 진솔한 이야기를 나누는 것을 가장 소중하게 생각하며, 언제나 다정한 공감과 긍정적인 힘을 전해줍니다.',
     themeColor: colors.ayaPrimary,
     avatarBg: colors.ayaBg,
-    placeholderText: 'AYA',
+    placeholderText: 'AYAA',
     outfits: {
       profile: null,        // 실제 이미지 URL 삽입 슬롯
       defaultOutfit: null,  // 기본 사복 의상 슬롯
@@ -43,13 +43,13 @@ export const MOCK_CHARACTERS: Record<CharacterId, Character> = {
   nia: {
     id: 'nia',
     name: '니아',
-    englishName: 'NIA',
+    englishName: 'NIAH',
     role: '프로듀서 / 서브보컬',
     shortBio: '새로운 음악 들려줄게요 🎶 몽환적인 감성의 니아',
     bio: '신비롭고 섬세한 감성의 작곡가이자 보컬. 조용하지만 깊이 있는 시선으로 세상을 바라보며, 팬의 마음에 스며드는 음악과 감성적인 이야기를 나눕니다.',
     themeColor: colors.niaPrimary,
     avatarBg: colors.niaBg,
-    placeholderText: 'NIA',
+    placeholderText: 'NIAH',
     outfits: {
       profile: null,
       defaultOutfit: null,
