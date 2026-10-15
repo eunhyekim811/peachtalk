@@ -1,6 +1,7 @@
 import { UserProfile } from '../types/user';
 import { DEFAULT_USER_PROFILE } from '../mocks/user';
 import { API_CONFIG } from './apiConfig';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface UpdateProfileParams {
   name?: string;
@@ -8,6 +9,8 @@ export interface UpdateProfileParams {
   birthday?: string;
   avatarPlaceholderColor?: string;
   avatarBgColor?: string;
+  avatarImageUri?: string | null;
+  backgroundImageUri?: string | null;
 }
 
 export interface ProfileService {
@@ -17,8 +20,19 @@ export interface ProfileService {
 
 class MockProfileService implements ProfileService {
   private profile: UserProfile = { ...DEFAULT_USER_PROFILE };
+  private loadPromise: Promise<void> | null = null;
+
+  private loadSavedProfile(): Promise<void> {
+    if (!this.loadPromise) {
+      this.loadPromise = AsyncStorage.getItem('mock-user-profile').then((saved) => {
+        if (saved) this.profile = { ...DEFAULT_USER_PROFILE, ...JSON.parse(saved) };
+      }).catch(() => {});
+    }
+    return this.loadPromise;
+  }
 
   async getProfile(): Promise<UserProfile> {
+    await this.loadSavedProfile();
     if (!API_CONFIG.useMock) {
       // [Spring Boot 연동 시]
       // const res = await fetch(`${API_CONFIG.baseUrl}/users/profile`, { headers: getHeaders() });
@@ -29,6 +43,7 @@ class MockProfileService implements ProfileService {
   }
 
   async updateProfile(params: UpdateProfileParams): Promise<UserProfile> {
+    await this.loadSavedProfile();
     await new Promise((res) => setTimeout(res, 350));
 
     this.profile = {
@@ -38,7 +53,11 @@ class MockProfileService implements ProfileService {
       ...(params.birthday !== undefined ? { birthday: params.birthday } : {}),
       ...(params.avatarPlaceholderColor ? { avatarPlaceholderColor: params.avatarPlaceholderColor } : {}),
       ...(params.avatarBgColor ? { avatarBgColor: params.avatarBgColor } : {}),
+      ...(params.avatarImageUri !== undefined ? { avatarImageUri: params.avatarImageUri } : {}),
+      ...(params.backgroundImageUri !== undefined ? { backgroundImageUri: params.backgroundImageUri } : {}),
     };
+
+    await AsyncStorage.setItem('mock-user-profile', JSON.stringify(this.profile));
 
     return { ...this.profile };
   }

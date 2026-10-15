@@ -6,6 +6,8 @@ export interface UserProfile {
   birthday?: string;        // YYYY-MM-DD, 개인화 대화 연동용
   avatarPlaceholderColor: string; // 아바타 배경색
   avatarBgColor?: string;   // 프로필 배경 영역 색상
+  avatarImageUri?: string | null;
+  backgroundImageUri?: string | null;
   membershipTier: 'FREE' | 'PRO' | 'MAX';
   joinedAt: string;
 }

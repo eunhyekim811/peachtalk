@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
+  Image,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
+import { pickProfileImage } from '../../services/profileImageService';
+import type { ProfileImageKind } from '../../services/profileImageService';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -31,17 +34,27 @@ const isValidBirthday = (value: string) => {
 export const ProfileEditScreen: React.FC = () => {
   const { user, updateUserProfile } = useApp();
   const navigation = useNavigation();
-
   const [name, setName] = useState(user.name);
   const [statusMessage, setStatusMessage] = useState(user.statusMessage);
   const [birthday, setBirthday] = useState(user.birthday || '');
-  const [avatarColor, setAvatarColor] = useState(user.avatarPlaceholderColor || '#CBD5E1');
-  const [backdropColor, setBackdropColor] = useState(user.avatarBgColor || '#374151');
+  const [avatarImageUri, setAvatarImageUri] = useState(user.avatarImageUri || null);
+  const [backgroundImageUri, setBackgroundImageUri] = useState(user.backgroundImageUri || null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const choosePhoto = async (kind: ProfileImageKind) => {
+    try {
+      const uri = await pickProfileImage(kind);
+      if (!uri) return;
+      if (kind === 'avatar') setAvatarImageUri(uri);
+      else setBackgroundImageUri(uri);
+    } catch {
+      alert('사진을 불러오지 못했습니다. 다시 시도해주세요.');
+    }
+  };
 
   const handleSave = async () => {
     if (!name.trim()) {
-      alert('대화명을 1자 이상 입력해주세요.');
+      alert('닉네임을 1자 이상 입력해주세요.');
       return;
     }
     const birthdayValue = birthday.trim();
@@ -55,10 +68,9 @@ export const ProfileEditScreen: React.FC = () => {
         name: name.trim(),
         statusMessage: statusMessage.trim(),
         birthday: birthdayValue,
-        avatarPlaceholderColor: avatarColor,
-        avatarBgColor: backdropColor,
+        avatarImageUri,
+        backgroundImageUri,
       });
-      alert('프로필이 성공적으로 저장되었습니다.');
       navigation.goBack();
     } catch (err: any) {
       alert(err?.message || '프로필 저장에 실패했습니다.');
@@ -67,133 +79,96 @@ export const ProfileEditScreen: React.FC = () => {
     }
   };
 
-  const handlePickAvatarColor = () => {
-    const palette = ['#CBD5E1', '#FF6E53', '#8B5CF6', '#10B981', '#3B82F6', '#F59E0B'];
-    const nextIdx = (palette.indexOf(avatarColor) + 1) % palette.length;
-    setAvatarColor(palette[nextIdx]);
-  };
-
-  const handlePickBackdropColor = () => {
-    const palette = ['#374151', '#1E2024', '#475569', '#581C87', '#9A3412', '#065F46'];
-    const nextIdx = (palette.indexOf(backdropColor) + 1) % palette.length;
-    setBackdropColor(palette[nextIdx]);
-  };
-
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
-    >
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* 상단 배경 영역 (참고 이미지 상단 반투명/그라데이션 영역) */}
-        <View style={[styles.topBackdrop, { backgroundColor: backdropColor }]}>
-          <AppHeader
-            title="프로필 편집"
-            onBack={() => navigation.goBack()}
-            transparent
-            textColor="#FFFFFF"
-            rightActions={[
-              {
-                text: isSaving ? '저장 중...' : '저장',
-                color: colors.peachPrimary,
-                onPress: handleSave,
-                accessibilityLabel: '프로필 저장',
-              },
-            ]}
-          />
-
-          <View style={styles.avatarCenterSection}>
-            <View style={styles.avatarShadow}>
-              <Avatar
-                size={96}
-                name={name}
-                isUserPlaceholder
-                backgroundColor={avatarColor}
-              />
-            </View>
-            <Text style={styles.emailText}>{user.email}</Text>
-
-            {/* 원형 아이콘 버튼 2개: 내 사진 설정 / 배경 설정 */}
-            <View style={styles.actionsRow}>
-              <TouchableOpacity
-                style={styles.actionBtnItem}
-                onPress={handlePickAvatarColor}
-                activeOpacity={0.7}
-              >
-                <View style={styles.iconCircle}>
-                  <Icon name="camera" size={20} color="#FFFFFF" />
-                </View>
-                <Text style={styles.actionBtnLabel}>아바타 색상</Text>
-              </TouchableOpacity>
-
-              <View style={styles.divider} />
-
-              <TouchableOpacity
-                style={styles.actionBtnItem}
-                onPress={handlePickBackdropColor}
-                activeOpacity={0.7}
-              >
-                <View style={styles.iconCircle}>
-                  <Icon name="image" size={20} color="#FFFFFF" />
-                </View>
-                <Text style={styles.actionBtnLabel}>배경 색상</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
+      <AppHeader
+        title="프로필 편집"
+        onBack={() => navigation.goBack()}
+        rightActions={[{
+          text: isSaving ? '저장 중' : '저장',
+          onPress: handleSave,
+          accessibilityLabel: '프로필 저장',
+        }]}
+      />
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <View style={[styles.cover, { backgroundColor: user.avatarBgColor || '#E7EDF3' }]}>
+          {backgroundImageUri ? (
+            <Image source={{ uri: backgroundImageUri }} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+          ) : null}
+          <TouchableOpacity
+            style={styles.coverCamera}
+            onPress={() => choosePhoto('background')}
+            accessibilityRole="button"
+            accessibilityLabel="프로필 배경 사진 변경"
+          >
+            <Icon name="camera" size={23} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
 
-        {/* 프로필 정보 입력 */}
-        <View style={styles.bottomCardWrapper}>
-          <View style={styles.fieldRow}>
-            <Text style={styles.fieldLabel}>대화명</Text>
-            <TextInput
-              style={styles.fieldInput}
-              value={name}
-              onChangeText={setName}
-              placeholder="대화명을 입력하세요"
-              placeholderTextColor={colors.textMuted}
-              maxLength={20}
-            />
+        <View style={styles.details}>
+          <View style={styles.avatarWrapper}>
+            <View style={styles.avatarBorder}>
+              <Avatar
+                size={132}
+                name={name}
+                imageUrl={avatarImageUri}
+                isUserPlaceholder
+                backgroundColor={user.avatarPlaceholderColor || '#EDEDED'}
+              />
+            </View>
+            <TouchableOpacity
+              style={styles.avatarCamera}
+              onPress={() => choosePhoto('avatar')}
+              accessibilityRole="button"
+              accessibilityLabel="프로필 사진 변경"
+            >
+              <Icon name="camera" size={21} color="#FFFFFF" />
+            </TouchableOpacity>
           </View>
 
-          <View style={styles.fieldSeparator} />
-
-          <View style={styles.fieldRow}>
-            <Text style={styles.fieldLabel}>상태메시지</Text>
-            <TextInput
-              style={styles.fieldInput}
-              value={statusMessage}
-              onChangeText={setStatusMessage}
-              placeholder="상태메시지를 입력하세요"
-              placeholderTextColor={colors.textMuted}
-              maxLength={40}
-            />
-          </View>
-
-          <View style={styles.fieldSeparator} />
-
-          <View style={styles.fieldRow}>
-            <Text style={styles.fieldLabel}>생일</Text>
-            <TextInput
-              style={styles.fieldInput}
-              value={birthday}
-              onChangeText={setBirthday}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
-              accessibilityLabel="생일 입력"
-            />
-          </View>
-
-          <View style={styles.guideBox}>
-            <Text style={styles.guideText}>
-              💡 대화명과 상태메시지는 프로필 요약 카드에 반영됩니다. 생일은 향후 개인화 대화에 활용할 수 있습니다.
-            </Text>
+          <View style={styles.fields}>
+            <View style={styles.fieldRow}>
+              <Text style={styles.fieldLabel}>닉네임</Text>
+              <TextInput
+                style={styles.fieldInput}
+                value={name}
+                onChangeText={setName}
+                placeholder="닉네임을 입력해주세요."
+                placeholderTextColor={colors.textMuted}
+                maxLength={20}
+                accessibilityLabel="닉네임 입력"
+              />
+            </View>
+            <View style={styles.fieldRow}>
+              <Text style={styles.fieldLabel}>상태 메시지</Text>
+              <TextInput
+                style={styles.fieldInput}
+                value={statusMessage}
+                onChangeText={setStatusMessage}
+                placeholder="상태 메시지를 입력해주세요."
+                placeholderTextColor={colors.textMuted}
+                maxLength={40}
+                accessibilityLabel="상태 메시지 입력"
+              />
+            </View>
+            <View style={styles.fieldRow}>
+              <Text style={styles.fieldLabel}>e-mail 계정</Text>
+              <Text style={styles.fieldValue}>{user.email}</Text>
+            </View>
+            <View style={styles.fieldRow}>
+              <Text style={styles.fieldLabel}>생일 (선택)</Text>
+              <TextInput
+                style={styles.fieldInput}
+                value={birthday}
+                onChangeText={setBirthday}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numbers-and-punctuation"
+                maxLength={10}
+                accessibilityLabel="생일 입력"
+              />
+              <Text style={styles.fieldHint}>생일을 입력하면 추후 개인화 대화에 활용할 수 있습니다.</Text>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -202,97 +177,39 @@ export const ProfileEditScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
+  container: { flex: 1, backgroundColor: colors.background },
+  scrollContent: { paddingBottom: spacing.xxl },
+  cover: { height: 220 },
+  coverCamera: {
+    position: 'absolute', top: 18, right: 18,
+    width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.7)',
   },
-  scrollView: {
-    flex: 1,
+  details: {
+    marginTop: -20, backgroundColor: colors.background,
+    borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    minHeight: 620,
   },
-  scrollContent: {
-    paddingBottom: spacing.xxl,
+  avatarWrapper: { alignSelf: 'center', marginTop: -70, marginBottom: spacing.md },
+  avatarBorder: { padding: 4, borderRadius: 70, backgroundColor: '#FFFFFF' },
+  avatarCamera: {
+    position: 'absolute', right: 2, bottom: 8,
+    width: 42, height: 42, borderRadius: 21,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#2384BE', borderWidth: 2, borderColor: '#FFFFFF',
   },
-  topBackdrop: {
-    paddingBottom: spacing.xxl,
-  },
-  avatarCenterSection: {
-    alignItems: 'center',
-    paddingTop: spacing.md,
-  },
-  avatarShadow: {
-    padding: 3,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  emailText: {
-    fontSize: fontSize.base,
-    color: '#FFFFFF',
-    fontWeight: fontWeight.semibold,
-    marginTop: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '75%',
-    justifyContent: 'space-around',
-    marginTop: spacing.xs,
-  },
-  actionBtnItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  iconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  actionBtnLabel: {
-    fontSize: fontSize.xs,
-    color: '#FFFFFF',
-    fontWeight: fontWeight.medium,
-  },
-  divider: {
-    width: 1,
-    height: 36,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  bottomCardWrapper: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.md,
-  },
+  fields: { paddingHorizontal: spacing.xl },
   fieldRow: {
-    paddingVertical: spacing.md,
+    minHeight: 92, paddingVertical: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderLight,
   },
-  fieldLabel: {
-    fontSize: fontSize.caption,
-    fontWeight: fontWeight.bold,
-    color: colors.textSecondary,
-    marginBottom: 4,
-  },
-  fieldInput: {
-    fontSize: fontSize.base,
-    color: colors.textPrimary,
-    fontWeight: fontWeight.bold,
-    paddingVertical: 2,
-  },
-  fieldSeparator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.borderLight,
-  },
-  guideBox: {
-    marginTop: spacing.lg,
-    paddingHorizontal: spacing.sm,
-  },
-  guideText: {
-    fontSize: fontSize.xs,
-    color: colors.textSecondary,
-    lineHeight: 18,
-  },
+  fieldLabel: { color: colors.textMuted, fontSize: fontSize.sm, marginBottom: 10 },
+  fieldInput: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium, paddingVertical: 0 },
+  fieldValue: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
+  fieldHint: { color: colors.textMuted, fontSize: fontSize.xs, marginTop: 12 },
 });
 
 export default ProfileEditScreen;

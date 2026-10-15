@@ -1,4 +1,5 @@
 import React from 'react';
+import Svg, { Path } from 'react-native-svg';
 import {
   Star,
   MessageCircle,
@@ -38,7 +39,21 @@ import {
   Link2,
 } from 'lucide-react-native';
 
+const PeachIcon: React.FC<{ size?: number; color?: string; strokeWidth?: number }> = ({
+  size = 20,
+  color = '#1E2024',
+  strokeWidth = 1.75,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 32 32" fill="none">
+    <Path d="M16 10.5C12.5 7.5 7.2 8.3 5.4 13.1 2.6 20.6 9.1 28 16 29c6.9-1 13.4-8.4 10.6-15.9-1.8-4.8-7.1-5.6-10.6-2.6Z" stroke={color} strokeWidth={strokeWidth} strokeLinejoin="round" />
+    <Path d="M16 10.5c-1.4-3.2-.4-6.2 2.5-8" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" />
+    <Path d="M17.8 8c2.3-3.3 5.4-4.2 8.3-3.2-1 3.1-3.5 5.1-7.3 5.2" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M16 11c-1.2 3.6-1.2 7.5 0 10.4" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" />
+  </Svg>
+);
+
 export type IconName =
+  | 'peach'
   | 'star'
   | 'chat'
   | 'credit-card'
@@ -84,6 +99,7 @@ interface IconProps {
 }
 
 const ICON_MAP: Record<IconName, React.ComponentType<any>> = {
+  'peach': PeachIcon,
   'star': Star,
   'chat': MessageCircle,
   'credit-card': CreditCard,

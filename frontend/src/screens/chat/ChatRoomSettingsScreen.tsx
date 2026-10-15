@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, TextInput, Image, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { Directory, File, Paths } from 'expo-file-system';
 import { useApp } from '../../state/AppContext';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import type { CharacterId } from '../../types/character';
@@ -30,6 +32,27 @@ export const ChatRoomSettingsScreen: React.FC = () => {
     }
     updateChatRoomSettings(character.id, { roomName: value });
     alert('채팅방 이름이 저장되었습니다.');
+  };
+
+  const chooseBackgroundImage = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.85,
+      });
+      if (result.canceled || !result.assets[0]) return;
+
+      const source = result.assets[0];
+      const directory = new Directory(Paths.document, 'chat-backgrounds');
+      directory.create({ idempotent: true, intermediates: true });
+      const extension = source.mimeType === 'image/png' ? 'png' : 'jpg';
+      const saved = new File(directory, `${character.id}-${Date.now()}.${extension}`);
+      await new File(source.uri).copy(saved);
+      updateChatRoomSettings(character.id, { backgroundImageUri: saved.uri });
+    } catch {
+      alert('사진을 불러오지 못했습니다. 다시 시도해주세요.');
+    }
   };
 
   return (
@@ -80,13 +103,28 @@ export const ChatRoomSettingsScreen: React.FC = () => {
               {BACKGROUNDS.map((color) => (
                 <TouchableOpacity
                   key={color}
-                  style={[styles.swatch, { backgroundColor: color }, settings.backgroundColor === color && styles.selectedSwatch]}
-                  onPress={() => updateChatRoomSettings(character.id, { backgroundColor: color })}
+                  style={[styles.swatch, { backgroundColor: color }, !settings.backgroundImageUri && settings.backgroundColor === color && styles.selectedSwatch]}
+                  onPress={() => updateChatRoomSettings(character.id, { backgroundColor: color, backgroundImageUri: null })}
                   accessibilityRole="button"
                   accessibilityLabel={`${color} 배경 선택`}
                 />
               ))}
             </View>
+            <TouchableOpacity style={styles.photoButton} onPress={chooseBackgroundImage} accessibilityRole="button">
+              {settings.backgroundImageUri ? (
+                <Image source={{ uri: settings.backgroundImageUri }} style={styles.photoPreview} />
+              ) : null}
+              <Text style={styles.photoButtonText}>{settings.backgroundImageUri ? '배경 사진 변경' : '휴대폰 사진 선택'}</Text>
+            </TouchableOpacity>
+            {settings.backgroundImageUri ? (
+              <TouchableOpacity
+                style={styles.removePhotoButton}
+                onPress={() => updateChatRoomSettings(character.id, { backgroundImageUri: null })}
+                accessibilityRole="button"
+              >
+                <Text style={styles.removePhotoText}>사진 배경 해제</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </SectionCard>
 
@@ -132,6 +170,11 @@ const styles = StyleSheet.create({
   swatches: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md },
   swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.borderMedium },
   selectedSwatch: { borderWidth: 3, borderColor: colors.peachPrimary },
+  photoButton: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md, minHeight: 48 },
+  photoPreview: { width: 48, height: 48, borderRadius: 8 },
+  photoButtonText: { color: colors.peachPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
+  removePhotoButton: { alignSelf: 'flex-start', paddingVertical: spacing.sm },
+  removePhotoText: { color: colors.textSecondary, fontSize: fontSize.sm },
 });
 
 export default ChatRoomSettingsScreen;

@@ -5,6 +5,7 @@ export interface ChatRoomSettings {
   nicknameEnabled: boolean;
   nickname: string;
   backgroundColor: string;
+  backgroundImageUri: string | null;
 }
 
 export type ChatRoomSettingsMap = Record<CharacterId, ChatRoomSettings>;

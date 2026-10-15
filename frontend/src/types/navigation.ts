@@ -3,6 +3,7 @@ import type { CharacterId } from './character';
 
 export type MainTabParamList = {
   CharactersTab: undefined;
+  MembersTab: undefined;
   ChatTab: undefined;
   MoreTab: undefined;
 };

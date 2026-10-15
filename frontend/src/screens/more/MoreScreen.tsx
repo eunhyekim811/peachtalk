@@ -49,6 +49,7 @@ export const MoreScreen: React.FC = () => {
             <Avatar
               size={128}
               isUserPlaceholder
+              imageUrl={user.avatarImageUri}
               backgroundColor={user.avatarPlaceholderColor || '#EDEDED'}
             />
             <Text style={styles.userName}>{user.name}</Text>

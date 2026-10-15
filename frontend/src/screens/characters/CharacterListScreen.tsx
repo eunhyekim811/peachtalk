@@ -50,6 +50,7 @@ export const CharacterListScreen: React.FC = () => {
             size={56}
             name={user.name}
             isUserPlaceholder
+            imageUrl={user.avatarImageUri}
             backgroundColor={user.avatarPlaceholderColor || '#CBD5E1'}
           />
           <View style={styles.userInfo}>

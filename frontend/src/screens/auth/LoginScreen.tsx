@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Image,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -60,11 +61,12 @@ export const LoginScreen: React.FC = () => {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.brandContainer}>
-          <View style={styles.logoBadge}>
-            <Text style={styles.logoEmoji}>🍑</Text>
-          </View>
-          <Text style={styles.brandTitle}>피치톡</Text>
-          <Text style={styles.brandSubtitle}>PeachTalk Fan Chat</Text>
+          <Image
+            source={require('../../../assets/peachtalk-logo.png')}
+            style={styles.brandLogo}
+            resizeMode="contain"
+            accessibilityLabel="피치톡 로고"
+          />
           <Text style={styles.brandDescription}>
             피치걸스(아야 · 코미 · 니아)와 함께하는{'\n'}특별한 1:1 AI 팬채팅 서비스
           </Text>
@@ -170,33 +172,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: spacing.xxl,
   },
-  logoBadge: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: colors.peachLight,
-    justifyContent: 'center',
-    alignItems: 'center',
+  brandLogo: {
+    width: 144,
+    height: 144,
     marginBottom: spacing.md,
-    borderWidth: 1.5,
-    borderColor: colors.peachBorder,
-  },
-  logoEmoji: {
-    fontSize: 34,
-  },
-  brandTitle: {
-    fontSize: fontSize.largeHeading,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    letterSpacing: -0.5,
-  },
-  brandSubtitle: {
-    fontSize: fontSize.xs,
-    color: colors.peachPrimary,
-    fontWeight: fontWeight.bold,
-    marginTop: 2,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
   },
   brandDescription: {
     fontSize: fontSize.sm,

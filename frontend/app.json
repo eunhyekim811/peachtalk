@@ -4,15 +4,16 @@
     "slug": "peachtalk",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/peachtalk-app-icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.peachtalk.app"
     },
     "android": {
+      "icon": "./assets/peachtalk-app-icon.png",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/peachtalk-adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
       },
       "package": "com.peachtalk.app"
@@ -21,7 +22,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash.png",
+          "image": "./assets/peachtalk-splash.png",
           "backgroundColor": "#FFF7F4",
           "imageWidth": 200
         }
