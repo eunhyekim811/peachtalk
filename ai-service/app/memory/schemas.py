@@ -1,0 +1,153 @@
+"""장기기억 모듈의 입출력 형식 (Pydantic).
+
+DB 테이블(models.py)이 "저장하는 모양"이라면 여기는 "주고받는 모양"이다.
+
+- 기억 후보(MemoryCandidate, ExtractionResult): LLM 추출 결과 → 저장 로직 입력
+- 기억 Context(ContextRequest, MemoryContext): 기억 모듈 → 페르소나 모듈 (답변 생성 입력)
+
+형식·근거·정책 검증 중 "형식"을 여기서 맡는다. 근거·정책 검증은 service에서 한다.
+설계 배경은 docs/memory-schema.md, 페르소나 쪽 계약은 docs/memory-context-contract.md 참고.
+"""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MemoryKind = Literal["schedule", "preference", "fact"]
+CandidateAction = Literal["create", "correct", "cancel", "delete"]
+ContextStatus = Literal["ok", "empty", "unavailable"]
+
+
+def _require_timezone(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        raise ValueError("event_at에는 시간대가 있어야 합니다. 예: 2026-10-19T14:00:00+09:00")
+    return value
+
+
+# ---------------------------------------------------------------------------
+# 기억 후보: LLM 추출 결과
+# ---------------------------------------------------------------------------
+
+
+class MemoryCandidate(BaseModel):
+    """사용자 메시지 하나에서 추출한 기억 후보 하나."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: CandidateAction = Field(
+        description="create: 새 사건 / correct·cancel·delete: 기존 사건(target_event_id)에 적용"
+    )
+    kind: MemoryKind
+    content: str = Field(min_length=1, max_length=500, description="자연어 사실")
+    event_key: str = Field(
+        min_length=1, max_length=100, description="후보 검색용 힌트. 사건 확정 근거가 아니다"
+    )
+    event_at: datetime | None = Field(default=None, description="일정이면 필수. 시간대 포함")
+    target_event_id: int | None = Field(
+        default=None, description="correct·cancel·delete일 때 대상 사건 ID. 서버가 소유 범위를 검증한다"
+    )
+    confidence: float = Field(ge=0.0, le=1.0, description="추출 확신도 0~1")
+    needs_review: bool = Field(
+        default=False, description="대상 사건이 모호하거나 확신이 낮아 자동 반영하지 않음"
+    )
+    review_reason: str | None = Field(default=None, max_length=300)
+
+    @field_validator("event_at")
+    @classmethod
+    def _tz(cls, value: datetime | None) -> datetime | None:
+        return _require_timezone(value)
+
+    @model_validator(mode="after")
+    def _check_rules(self) -> "MemoryCandidate":
+        if self.kind == "schedule" and self.action in ("create", "correct") and self.event_at is None:
+            raise ValueError("schedule 후보에는 event_at이 필요합니다.")
+        if self.action in ("correct", "cancel", "delete") and self.target_event_id is None:
+            raise ValueError(f"{self.action} 후보에는 target_event_id가 필요합니다.")
+        if self.action == "create" and self.target_event_id is not None:
+            raise ValueError("create 후보에는 target_event_id를 넣지 않습니다.")
+        if self.needs_review and not self.review_reason:
+            raise ValueError("needs_review가 true면 review_reason을 적어야 합니다.")
+        return self
+
+
+class ExtractionResult(BaseModel):
+    """메시지 하나에 대한 추출 결과 전체."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int
+    character_id: int
+    source_message_id: int = Field(description="근거가 된 사용자 메시지 ID")
+    message_at: datetime = Field(description="메시지 시각. 상대 날짜 해석 기준")
+    candidates: list[MemoryCandidate] = Field(default_factory=list)
+
+    @field_validator("message_at")
+    @classmethod
+    def _tz(cls, value: datetime) -> datetime:
+        return _require_timezone(value)  # type: ignore[return-value]
+
+
+# ---------------------------------------------------------------------------
+# 기억 Context: 답변 생성 입력
+# ---------------------------------------------------------------------------
+
+
+class ContextRequest(BaseModel):
+    """페르소나 모듈이 기억을 요청할 때 보내는 값."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int
+    character_id: int
+    query: str | None = Field(default=None, max_length=2000, description="현재 사용자 메시지. 관련 기억 선별에 사용")
+    max_items: int = Field(default=10, ge=1, le=50, description="facts 최대 개수")
+    max_chars: int = Field(
+        default=1500,
+        ge=100,
+        le=8000,
+        description="facts의 content 글자 수 합계 상한. event_at 등 다른 필드는 세지 않는다",
+    )
+
+
+class MemoryFact(BaseModel):
+    """Context에 담기는 기억 하나. 현재 유효한(active) 버전만 온다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: int
+    version_id: int = Field(description="선제발화 예약 등에서 최신성 재확인에 쓰는 ID")
+    version: int
+    kind: MemoryKind
+    content: str
+    event_at: datetime | None = None
+    source_message_id: int = Field(description="근거 메시지. 답변에서 출처 확인 가능")
+    pending_review: bool = Field(
+        default=False,
+        description="이 사건에 아직 반영하지 못한 정정 후보(needs_review)가 있음. 내용이 바뀌었을 수 있으니 단정하지 않는다",
+    )
+
+
+class MemoryContext(BaseModel):
+    """기억 모듈의 응답. status로 '기억 없음'과 '검색 실패'를 구분한다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: ContextStatus = Field(
+        description="ok: 기억 있음 / empty: 기억 없음(정상) / unavailable: 검색 실패(DB 오류 등)"
+    )
+    user_id: int
+    character_id: int
+    facts: list[MemoryFact] = Field(default_factory=list)
+    truncated: bool = Field(default=False, description="예산 때문에 일부 기억이 빠졌는지")
+    message: str | None = Field(default=None, description="unavailable일 때 원인 설명")
+
+    @model_validator(mode="after")
+    def _check_rules(self) -> "MemoryContext":
+        if self.status == "ok" and not self.facts:
+            raise ValueError("status가 ok면 facts가 비어 있으면 안 됩니다. 비어 있으면 empty를 쓰세요.")
+        if self.status == "empty" and self.facts:
+            raise ValueError("status가 empty면 facts가 비어 있어야 합니다.")
+        if self.status == "unavailable" and not self.message:
+            raise ValueError("status가 unavailable이면 message에 원인을 적어야 합니다.")
+        return self

@@ -26,7 +26,8 @@ ai-service/
 │   │   ├── db.py           DB 엔진·세션·연결 확인
 │   │   └── models.py       SQLAlchemy Base (모든 테이블은 ai 스키마)
 │   ├── memory/             장기기억 (담당: 윤성용)      /memory/...
-│   │   └── models.py       memory_events·memory_versions 테이블 (설계: docs/memory-schema.md)
+│   │   ├── models.py       memory_events·memory_versions 테이블 (설계: docs/memory-schema.md)
+│   │   └── schemas.py      기억 후보·Context 입출력 형식 (계약: docs/memory-context-contract.md)
 │   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
 │   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...
 ├── docs/                   설계 문서·SQL 연습 파일
