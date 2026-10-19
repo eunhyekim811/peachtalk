@@ -2,9 +2,9 @@
 
 장기기억·페르소나·가드레일 등 AI 기능을 제공하는 FastAPI 서버다.
 
-- 관련 Jira: [S15P31C109-28](https://ssafy.atlassian.net/browse/S15P31C109-28) 실행 환경, [S15P31C109-29](https://ssafy.atlassian.net/browse/S15P31C109-29) 구조·공통 설정
-- 현재 범위: 모듈 구조, 공통 설정, 공통 오류 형식, 자동 테스트
-- DB 연결·AI 기능·Docker 배포 설정은 아직 포함하지 않는다.
+- 관련 Jira: [S15P31C109-28](https://ssafy.atlassian.net/browse/S15P31C109-28) 실행 환경, [S15P31C109-29](https://ssafy.atlassian.net/browse/S15P31C109-29) 구조·공통 설정, [S15P31C109-30](https://ssafy.atlassian.net/browse/S15P31C109-30) DB 연결
+- 현재 범위: 모듈 구조, 공통 설정, 공통 오류 형식, 자동 테스트, PostgreSQL·pgvector 연결, Alembic 마이그레이션
+- AI 기능·Docker 배포 설정은 아직 포함하지 않는다.
 
 ## 구조
 
@@ -15,10 +15,16 @@ ai-service/
 ├── requirements.txt        실행용 의존성
 ├── requirements-dev.txt    개발·테스트용 의존성
 ├── pytest.ini              테스트 설정
+├── alembic.ini             마이그레이션 설정 (DB 주소는 .env에서 읽음)
+├── alembic/
+│   ├── env.py              마이그레이션 실행 환경 (ai 스키마만 다룸)
+│   └── versions/           DB 변경 이력 파일
 ├── app/
 │   ├── core/               공통 (담당: 윤성용)
 │   │   ├── config.py       .env 기반 설정
-│   │   └── errors.py       공통 오류 응답 형식
+│   │   ├── errors.py       공통 오류 응답 형식
+│   │   ├── db.py           DB 엔진·세션·연결 확인
+│   │   └── models.py       SQLAlchemy Base (모든 테이블은 ai 스키마)
 │   ├── memory/             장기기억 (담당: 윤성용)      /memory/...
 │   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
 │   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...
@@ -67,6 +73,27 @@ macOS·Linux에서는 `source .venv/bin/activate`를 사용한다.
 활성화되면 프롬프트 앞에 `(.venv)`가 표시된다.  
 `.env`에는 실제 값을 채우며 git에 올리지 않는다. 새 설정 변수를 추가할 때는 `app/core/config.py`의 `Settings`와 `.env.example`을 함께 수정한다.
 
+## 개발용 DB 띄우기
+
+PostgreSQL 17 + pgvector 0.8.7을 Docker로 실행한다. compose 설정은 인프라 담당이 `infra/`에서 관리한다.
+
+```bash
+docker compose -f ../infra/compose.yaml up -d
+```
+
+PC에 PostgreSQL이 이미 설치되어 5432를 쓰고 있으면 `DB_PORT=5433`처럼 다른 포트를 지정하고, `.env`의 `DATABASE_URL` 포트도 같이 바꾼다.
+
+### 테이블 만들기 (마이그레이션)
+
+DB 변경 이력은 `alembic/versions/`에 번호순으로 쌓인다. DB를 새로 띄웠거나 새 변경 파일을 받았으면 적용한다.
+
+```bash
+alembic upgrade head      # 최신까지 적용
+alembic current           # 현재 적용 버전 확인
+```
+
+`ai` 스키마와 `alembic_version` 테이블은 FastAPI가 관리하고, `public` 스키마는 Spring 쪽이 관리한다.
+
 ## 실행
 
 ```bash
@@ -81,6 +108,7 @@ fastapi dev main.py
 | 주소 | 기대 결과 |
 | --- | --- |
 | http://127.0.0.1:8000/health | `{"status":"ok","env":"local"}` |
+| http://127.0.0.1:8000/health/db | `{"status":"ok","postgres":"PostgreSQL 17...","pgvector":"0.8.7","ai_schema":true}`. DB가 없으면 503 |
 | http://127.0.0.1:8000/memory/ping | `{"module":"memory"}` (persona·guardrail도 동일) |
 | http://127.0.0.1:8000/docs | API 문서 화면. 모듈별 태그로 구분 |
 
@@ -89,6 +117,15 @@ fastapi dev main.py
 ```bash
 pytest
 ```
+
+테스트는 실제 DB 없이 실행된다. DB 관련 테스트는 설정을 가짜로 바꿔 오류 경로만 확인한다.
+
+## DB 사용 규칙
+
+- 테이블 클래스는 `app.core.models.Base`를 상속한다. 자동으로 `ai` 스키마에 만들어진다.
+- 라우터에서 DB가 필요하면 `session: Session = Depends(get_session)`으로 받는다. (`app.core.db`)
+- 테이블을 추가·변경하면 `alembic revision --autogenerate -m "설명"`으로 변경 파일을 만들고, 내용을 확인한 뒤 같은 MR에 포함한다.
+- `public` 스키마의 테이블은 읽기만 하고 변경하지 않는다.
 
 ## 오류 응답 형식
 

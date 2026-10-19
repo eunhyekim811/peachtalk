@@ -19,8 +19,8 @@ class Settings(BaseSettings):
     # 실행 환경: local / dev / prod
     app_env: str = "local"
 
-    # DB 연결 문자열. S15P31C109-30에서 실제로 사용한다.
-    # 예: postgresql+psycopg://user:password@localhost:5432/peachtalk
+    # DB 연결 문자열. 없으면 서버는 뜨되 DB 기능만 503을 낸다.
+    # 예: postgresql+psycopg://peachtalk:peachtalk@127.0.0.1:5432/peachtalk
     database_url: str | None = None
 
     # 외부 LLM(GMS) 호출 정보. 모델 호출 공통 모듈에서 사용한다.
