@@ -18,6 +18,7 @@ S15P31C109/
     │   ├── architecture_latest.png    # 위 md와 같은 버전의 다이어그램
     │   └── archive/                   # 구버전 아키텍처 보관 폴더 (md/png 한 쌍씩, 요청 시에만 읽을 것)
     ├── mockup/                        # 프론트 화면 목업 이미지 (팀원 작성). UI 작업 시에만 참고, 수정 금지
+    ├── weekly-report/                 # 주간 KPT. week-NN/<이름>-kpt.md. Jira 키 예외, 규칙은 docs/weekly-report/README.md
     └── team.md                        # 팀원, 분야별 역할, 기능별 담당
 ```
 
