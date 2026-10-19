@@ -41,7 +41,13 @@ npx.cmd expo start --tunnel
 
 현재 인증·채팅·결제·음성·알림은 mock 화면과 데이터로 동작하며 실제 서버와 연결되지 않았습니다.
 
-백엔드·AI 담당자용 API 목록, 현재 데이터 타입, Spring Boot/FastAPI 연결 지점과 미확정 계약은 [API 연동 문서](API_INTEGRATION.md)를 참고하세요.
+## API 연동 문서
+
+| 문서 | 내용 |
+| --- | --- |
+| [API_CONTRACT.md](docs/api/API_CONTRACT.md) | 호출 구조, 앱 API 목록, 대표 요청·응답, 합의할 사항 |
+| [NAMING_CONVENTION.md](docs/api/NAMING_CONVENTION.md) | React Native 코드·API 필드 네이밍과 스택 간 변환 책임 |
+| [API_INTEGRATION_GUIDE.md](docs/api/API_INTEGRATION_GUIDE.md) | 목업과 실제 연동의 차이, 상세 필드·예시, FastAPI 내부 흐름·오류 처리 |
 
 ## 목업 스타일 확인 (S15P31C109-35)
 
