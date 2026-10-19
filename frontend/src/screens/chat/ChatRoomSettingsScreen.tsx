@@ -13,7 +13,7 @@ import { SettingsRow } from '../../components/common/SettingsRow';
 import { SectionCard } from '../../components/common/SectionCard';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 
-const BACKGROUNDS = ['#FFFFFF', '#FFF0ED', '#FFEBF1', '#F3E8FF', '#EEF3F8'];
+const BACKGROUNDS = [colors.chatBackground, colors.background, colors.peachLight, colors.niaBg, '#EEF3F8'];
 
 export const ChatRoomSettingsScreen: React.FC = () => {
   const { characters, chatRoomSettings, updateChatRoomSettings, leaveChatRoom } = useApp();

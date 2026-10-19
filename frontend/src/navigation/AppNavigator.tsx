@@ -1,9 +1,10 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useApp } from '../state/AppContext';
-import type { MainTabParamList, RootStackParamList } from '../types/navigation';
+import type { CharacterStackParamList, MainTabParamList, RootStackParamList } from '../types/navigation';
+import { colors } from '../theme/colors';
 import { navigationRef } from './NavigationContext';
 import { BottomTabBar } from './BottomTabBar';
 import { LoginScreen } from '../screens/auth/LoginScreen';
@@ -26,12 +27,34 @@ import { CustomerSupportScreen } from '../screens/more/CustomerSupportScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
+const Characters = createNativeStackNavigator<CharacterStackParamList>();
+
+const navigationTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: colors.peachPrimary,
+    background: colors.background,
+    card: colors.background,
+    text: colors.textPrimary,
+    border: colors.borderLight,
+    notification: colors.peachPrimary,
+  },
+};
+
+function CharacterScreens() {
+  return (
+    <Characters.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+      <Characters.Screen name="CharacterList" component={CharacterListScreen} />
+      <Characters.Screen name="PeachGirls" component={PeachGirlsScreen} />
+    </Characters.Navigator>
+  );
+}
 
 function MainTabs() {
   return (
     <Tabs.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <BottomTabBar {...props} />}>
-      <Tabs.Screen name="CharactersTab" component={PeachGirlsScreen} />
-      <Tabs.Screen name="MembersTab" component={CharacterListScreen} />
+      <Tabs.Screen name="CharactersTab" component={CharacterScreens} />
       <Tabs.Screen name="ChatTab" component={ChatListScreen} />
       <Tabs.Screen name="MoreTab" component={MoreScreen} />
     </Tabs.Navigator>
@@ -42,8 +65,8 @@ export function AppNavigator() {
   const { isAuthenticated } = useApp();
 
   return (
-    <NavigationContainer ref={navigationRef}>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+      <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         {isAuthenticated ? (
           <>
             <Stack.Screen name="MainTabs" component={MainTabs} />

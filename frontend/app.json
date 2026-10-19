@@ -14,7 +14,7 @@
       "icon": "./assets/peachtalk-app-icon.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/peachtalk-adaptive-icon.png",
-        "backgroundColor": "#FFFFFF"
+        "backgroundColor": "#FFF8FA"
       },
       "package": "com.peachtalk.app"
     },
@@ -23,7 +23,7 @@
         "expo-splash-screen",
         {
           "image": "./assets/peachtalk-splash.png",
-          "backgroundColor": "#FFF7F4",
+          "backgroundColor": "#FFF8FA",
           "imageWidth": 200
         }
       ]

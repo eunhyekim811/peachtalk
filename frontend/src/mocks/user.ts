@@ -1,5 +1,6 @@
 import { UserProfile } from '../types/user';
 import { SubscriptionPlan, PaymentHistoryItem } from '../types/subscription';
+import { colors } from '../theme/colors';
 
 export const DEFAULT_USER_PROFILE: UserProfile = {
   id: 'usr-default-001',
@@ -7,8 +8,8 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   email: 'user@example.com',
   statusMessage: '피치걸스 1호 팬 🍑',
   birthday: '',
-  avatarPlaceholderColor: '#CBD5E1',
-  avatarBgColor: '#24272E',
+  avatarPlaceholderColor: colors.avatarPlaceholder,
+  avatarBgColor: colors.backgroundTertiary,
   membershipTier: 'PRO',
   joinedAt: '2026-10-01',
 };

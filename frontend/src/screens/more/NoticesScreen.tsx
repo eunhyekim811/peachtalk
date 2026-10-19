@@ -41,7 +41,7 @@ export const NoticesScreen: React.FC = () => {
                   <Icon
                     name={expanded ? 'chevron-up' : 'chevron-down'}
                     size={24}
-                    color="#3B89BB"
+                    color={colors.peachPrimary}
                   />
                 </View>
                 <Text style={styles.noticeDate}>{notice.date}</Text>
@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
   noticeHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   noticeTitle: { flex: 1, fontSize: 18, lineHeight: 26, color: colors.textPrimary },
   noticeDate: { marginTop: 12, fontSize: 14, color: colors.textMuted },
-  noticeBody: { backgroundColor: '#ECECEC', paddingHorizontal: 22, paddingVertical: 26 },
+  noticeBody: { backgroundColor: colors.backgroundSecondary, paddingHorizontal: 22, paddingVertical: 26 },
   noticeContent: { fontSize: 16, lineHeight: 26, color: colors.textPrimary },
 });
 

@@ -22,6 +22,7 @@ interface MessageBubbleProps {
   onRetry?: (message: ChatMessage) => void;
   onPlayAudio?: (message: ChatMessage) => void;
   onProfilePress?: () => void;
+  isHighlighted?: boolean;
 }
 
 const formatBubbleTime = (isoString: string): string => {
@@ -44,6 +45,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onRetry,
   onPlayAudio,
   onProfilePress,
+  isHighlighted = false,
 }) => {
   const isAi = message.sender === 'ai';
   const timeText = formatBubbleTime(message.createdAt);
@@ -65,7 +67,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           accessibilityLabel={`${character.name} 프로필 보기`}
         >
           <Avatar
-            size={36}
+            size={42}
             name={character.name}
             imageSource={characterImages[character.id]}
             backgroundColor={character.avatarBg}
@@ -114,6 +116,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               styles.bubble,
               isAi ? styles.bubbleAi : styles.bubbleUser,
               message.status === 'failed' && styles.bubbleFailed,
+              isHighlighted && styles.bubbleHighlighted,
             ]}
           >
             <Text
@@ -176,7 +179,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
 const styles = StyleSheet.create({
   rowContainer: {
-    marginVertical: spacing.xs,
+    marginVertical: spacing.sm,
     paddingHorizontal: spacing.lg,
     flexDirection: 'row',
   },
@@ -192,7 +195,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   bubbleWrapper: {
-    maxWidth: '78%',
+    maxWidth: '84%',
+    flexShrink: 1,
   },
   bubbleWrapperAi: {
     alignItems: 'flex-start',
@@ -201,37 +205,42 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   aiSenderName: {
-    fontSize: fontSize.caption,
-    color: colors.textSecondary,
-    marginBottom: spacing.xxs,
-    fontWeight: fontWeight.medium,
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
+    fontWeight: fontWeight.semibold,
   },
   bubbleRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
+    maxWidth: '100%',
   },
   bubble: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    borderRadius: 18,
+    paddingVertical: spacing.md + 2,
+    borderRadius: 24,
+    flexShrink: 1,
   },
   bubbleAi: {
     backgroundColor: colors.bubbleAiBg,
-    borderTopLeftRadius: 4,
+    borderTopLeftRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.white,
   },
   bubbleUser: {
     backgroundColor: colors.bubbleUserBg,
     borderColor: colors.bubbleUserBorder,
     borderWidth: 1,
-    borderTopRightRadius: 4,
+    borderTopRightRadius: 24,
   },
   bubbleFailed: {
     borderColor: colors.error,
     borderWidth: 1,
   },
+  bubbleHighlighted: { borderWidth: 2, borderColor: colors.peachPrimary, backgroundColor: colors.peachLight },
   messageText: {
     fontSize: fontSize.base,
-    lineHeight: 21,
+    lineHeight: 24,
     letterSpacing: -0.2,
   },
   messageTextAi: {
@@ -251,7 +260,7 @@ const styles = StyleSheet.create({
   },
   timeText: {
     fontSize: 10,
-    color: colors.textMuted,
+    color: colors.textSecondary,
   },
   retryButton: {
     flexDirection: 'row',
@@ -272,10 +281,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: spacing.xs + 2,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+    backgroundColor: colors.card,
+    borderRadius: 20,
     alignSelf: 'flex-start',
     borderWidth: 1,
     borderColor: colors.borderLight,

@@ -16,6 +16,8 @@ interface HeaderAction {
 interface AppHeaderProps {
   title?: string;
   subtitle?: string;
+  subtitleColor?: string;
+  leading?: React.ReactNode;
   onBack?: () => void;
   rightActions?: HeaderAction[];
   backgroundColor?: string;
@@ -26,6 +28,8 @@ interface AppHeaderProps {
 export const AppHeader: React.FC<AppHeaderProps> = ({
   title,
   subtitle,
+  subtitleColor = colors.textSecondary,
+  leading,
   onBack,
   rightActions = [],
   backgroundColor = colors.background,
@@ -51,9 +55,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             accessibilityLabel="뒤로가기"
             accessibilityRole="button"
           >
-            <Icon name="back" size={24} color={textColor} />
+            <Icon name="back" size={26} color={colors.textSecondary} />
           </TouchableOpacity>
         )}
+        {leading && <View style={styles.leading}>{leading}</View>}
         {title && (
           <View style={styles.titleContainer}>
             <Text
@@ -63,7 +68,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               {title}
             </Text>
             {subtitle && (
-              <Text style={styles.subtitle} numberOfLines={1}>
+              <Text style={[styles.subtitle, { color: subtitleColor }]} numberOfLines={1}>
                 {subtitle}
               </Text>
             )}
@@ -107,7 +112,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    height: 54,
+    minHeight: 64,
+    paddingVertical: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -120,15 +126,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   iconButton: {
-    padding: spacing.xs,
+    width: 40,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: spacing.sm,
     marginLeft: -spacing.xs,
   },
   titleContainer: {
+    flex: 1,
     justifyContent: 'center',
   },
+  leading: { marginRight: spacing.sm },
   title: {
-    fontSize: fontSize.title,
+    fontSize: fontSize.heading,
     fontWeight: fontWeight.bold,
     letterSpacing: -0.3,
   },
@@ -142,7 +153,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   actionButton: {
-    padding: spacing.xs,
+    minWidth: 36,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 4,
     marginLeft: spacing.sm,
   },
   actionText: {

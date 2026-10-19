@@ -1,36 +1,40 @@
 export const colors = {
-  // Backgrounds
-  background: '#FFFFFF',
-  backgroundSecondary: '#F8F9FA',
-  backgroundTertiary: '#F1F3F5',
+  // Cream pink surfaces shared by every mock screen.
+  background: '#FFF8FA',
+  backgroundSecondary: '#FFF0F5',
+  backgroundTertiary: '#F9E3ED',
   card: '#FFFFFF',
-  cardSubtle: '#FAFAFB',
+  cardSubtle: '#FFFAFC',
+  surfaceGlass: 'rgba(255, 250, 252, 0.92)',
+  white: '#FFFFFF',
+  avatarPlaceholder: '#F7D1E3',
+  chatBackground: '#FCE6EF',
 
-  // Brand Accents (Peach / Coral)
-  peachPrimary: '#FF6E53',       // Main peach coral accent
-  peachLight: '#FFF0ED',         // Soft pastel peach for highlights & user chat
-  peachBorder: '#FFD3CB',        // Coral border
-  peachHover: '#E85B40',
+  // Keep the existing token names so all screens use the new pink palette.
+  peachPrimary: '#F45B98',
+  peachLight: '#FFEAF2',
+  peachBorder: '#FAC5DC',
+  peachHover: '#DE4080',
 
   // Dark & Charcoal (Headers, Titles, More screen banner)
-  charcoalDark: '#1E2024',       // Primary text & dark card
-  charcoalCard: '#24272E',       // Top banner on More screen
-  textPrimary: '#1E2024',
-  textSecondary: '#6C727F',     // Subtitles, metadata
-  textMuted: '#9DA3AF',         // Timestamps, hints
-  textDisabled: '#D1D5DB',
+  charcoalDark: '#102440',
+  charcoalCard: '#3F414C',
+  textPrimary: '#102440',
+  textSecondary: '#7F7E9E',
+  textMuted: '#9290AD',
+  textDisabled: '#CDC2CF',
 
   // Borders & Dividers
-  borderLight: '#EDEFF2',
-  borderMedium: '#E2E5EA',
-  borderDark: '#CBD0D8',
+  borderLight: '#F3DEEA',
+  borderMedium: '#EBCDDD',
+  borderDark: '#CFB9CC',
 
   // Chat Bubble specifics (matching reference images)
-  bubbleAiBg: '#F1F3F5',
-  bubbleAiText: '#1E2024',
-  bubbleUserBg: '#FFF0ED',
-  bubbleUserText: '#1E2024',
-  bubbleUserBorder: '#FFE2DC',
+  bubbleAiBg: 'rgba(255, 253, 254, 0.96)',
+  bubbleAiText: '#102440',
+  bubbleUserBg: '#FFDCEB',
+  bubbleUserText: '#102440',
+  bubbleUserBorder: '#FFF7FB',
 
   // Semantic
   success: '#10B981',
@@ -48,7 +52,7 @@ export const colors = {
   niaBg: '#F3E8FF',
 
   // Tabs
-  tabActive: '#1E2024',
-  tabInactive: '#9DA3AF',
-  tabBarBg: '#FFFFFF',
+  tabActive: '#F45B98',
+  tabInactive: '#9592B0',
+  tabBarBg: '#FFF8FA',
 };

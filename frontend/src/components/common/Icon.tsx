@@ -1,5 +1,6 @@
 import React from 'react';
 import Svg, { Path } from 'react-native-svg';
+import { colors } from '../../theme/colors';
 import {
   Star,
   MessageCircle,
@@ -37,11 +38,15 @@ import {
   AlertCircle,
   VolumeX,
   Link2,
+  Film,
+  Play,
+  History,
+  Search,
 } from 'lucide-react-native';
 
 const PeachIcon: React.FC<{ size?: number; color?: string; strokeWidth?: number }> = ({
   size = 20,
-  color = '#1E2024',
+  color = colors.textPrimary,
   strokeWidth = 1.75,
 }) => (
   <Svg width={size} height={size} viewBox="0 0 32 32" fill="none">
@@ -89,7 +94,11 @@ export type IconName =
   | 'sparkles'
   | 'qrcode'
   | 'alert'
-  | 'link';
+  | 'link'
+  | 'film'
+  | 'play'
+  | 'history'
+  | 'search';
 
 interface IconProps {
   name: IconName;
@@ -136,12 +145,16 @@ const ICON_MAP: Record<IconName, React.ComponentType<any>> = {
   'qrcode': QrCode,
   'alert': AlertCircle,
   'link': Link2,
+  'film': Film,
+  'play': Play,
+  'history': History,
+  'search': Search,
 };
 
 export const Icon: React.FC<IconProps> = ({
   name,
   size = 20,
-  color = '#1E2024',
+  color = colors.textPrimary,
   strokeWidth = 1.75,
 }) => {
   const Component = ICON_MAP[name] || Star;

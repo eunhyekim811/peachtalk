@@ -73,14 +73,6 @@ export const SubscriptionScreen: React.FC = () => {
           </Text>
         </View>
 
-        {/* 정책 확정 예정 안내 배지 */}
-        <View style={styles.policyNoticeCard}>
-          <Icon name="alert" size={16} color={colors.peachPrimary} />
-          <Text style={styles.policyNoticeText}>
-            [안내] 모든 멤버십 요금 및 세부 혜택은 정식 론칭 전 『정책 확정 예정』입니다. 현재 화면에서는 Mock 결제 플로우만 지원됩니다.
-          </Text>
-        </View>
-
         {/* 플랜 카드 목록 (Free, Pro, Max) */}
         {plans.map((plan) => {
           const isCurrent = plan.id === currentPlan;
@@ -172,23 +164,6 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     color: colors.textSecondary,
     marginTop: 4,
-  },
-  policyNoticeCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.peachLight,
-    padding: spacing.md,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.peachBorder,
-    marginBottom: spacing.lg,
-  },
-  policyNoticeText: {
-    flex: 1,
-    fontSize: fontSize.xs,
-    color: colors.textPrimary,
-    lineHeight: 16,
-    marginLeft: spacing.xs,
   },
   planCard: {
     backgroundColor: '#FFFFFF',

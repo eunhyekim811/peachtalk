@@ -4,9 +4,9 @@ import type { MainTabParamList, RootStackParamList } from '../types/navigation';
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 export const useNavigation = () => ({
-  navigate: <K extends keyof RootStackParamList>(name: K, params?: RootStackParamList[K]) => {
+  navigate: <K extends keyof RootStackParamList>(name: K, params?: RootStackParamList[K], options?: { pop?: boolean }) => {
     if (navigationRef.isReady()) {
-      navigationRef.dispatch(CommonActions.navigate(name, params));
+      navigationRef.dispatch(CommonActions.navigate(name, params, options));
     }
   },
   goBack: () => {

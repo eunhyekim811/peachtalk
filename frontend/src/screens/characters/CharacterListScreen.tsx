@@ -47,11 +47,11 @@ export const CharacterListScreen: React.FC = () => {
           accessibilityLabel="마이페이지 열기"
         >
           <Avatar
-            size={56}
+            size={64}
             name={user.name}
             isUserPlaceholder
             imageUrl={user.avatarImageUri}
-            backgroundColor={user.avatarPlaceholderColor || '#CBD5E1'}
+            backgroundColor={user.avatarPlaceholderColor || colors.avatarPlaceholder}
           />
           <View style={styles.userInfo}>
             <Text style={styles.userName}>{user.name}</Text>
@@ -84,13 +84,6 @@ export const CharacterListScreen: React.FC = () => {
             />
           ))}
         </View>
-
-        {/* 하단 여백 및 추가 안내 */}
-        <View style={styles.footerGuide}>
-          <Text style={styles.footerGuideText}>
-            피치톡은 피치걸스 멤버 3명과의 공식 1:1 대화만 제공합니다.
-          </Text>
-        </View>
       </ScrollView>
     </View>
   );
@@ -111,7 +104,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.xl,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderLight,
     backgroundColor: colors.background,
@@ -122,21 +115,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   userName: {
-    fontSize: fontSize.title,
+    fontSize: fontSize.largeHeading,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
   userStatus: {
-    fontSize: fontSize.xs,
+    fontSize: fontSize.body,
     color: colors.textSecondary,
-    marginTop: 2,
+    marginTop: 6,
   },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.xxl,
     paddingBottom: spacing.xs,
   },
   sectionTitleRow: {
@@ -144,28 +137,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sectionTitle: {
-    fontSize: fontSize.base,
+    fontSize: fontSize.heading,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
   sectionCount: {
-    fontSize: fontSize.sm,
+    fontSize: fontSize.title,
     color: colors.peachPrimary,
     fontWeight: fontWeight.bold,
     marginLeft: 6,
   },
   characterList: {
     marginTop: spacing.xs,
-  },
-  footerGuide: {
-    marginTop: spacing.xl,
-    paddingHorizontal: spacing.lg,
-    alignItems: 'center',
-  },
-  footerGuideText: {
-    fontSize: fontSize.caption,
-    color: colors.textMuted,
-    textAlign: 'center',
   },
 });
 

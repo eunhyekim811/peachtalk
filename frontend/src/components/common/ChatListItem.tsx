@@ -49,7 +49,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         accessibilityLabel={`${character.name} 프로필 보기`}
       >
         <Avatar
-          size={52}
+          size={60}
           name={character.name}
           imageSource={characterImages[character.id]}
           backgroundColor={character.avatarBg}
@@ -65,7 +65,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         accessibilityLabel={`${character.name} 대화방 열기`}
       >
         <View style={styles.topRow}>
-          <Text style={styles.characterName}>{roomName || character.name}</Text>
+          <Text style={styles.characterName} numberOfLines={1}>{roomName || character.name}</Text>
           <Text style={styles.timeText}>{timeText}</Text>
         </View>
 
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.xl,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -106,7 +106,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   characterName: {
-    fontSize: fontSize.base,
+    flex: 1,
+    marginRight: spacing.sm,
+    fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
@@ -127,16 +129,16 @@ const styles = StyleSheet.create({
   },
   unreadPill: {
     backgroundColor: colors.peachPrimary,
-    borderRadius: 10,
-    minWidth: 18,
-    height: 18,
+    borderRadius: 12,
+    minWidth: 24,
+    height: 24,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 5,
   },
   unreadText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
   },
 });
