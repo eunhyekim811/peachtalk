@@ -101,8 +101,13 @@ class ContextRequest(BaseModel):
     user_id: int
     character_id: int
     query: str | None = Field(default=None, max_length=2000, description="현재 사용자 메시지. 관련 기억 선별에 사용")
-    max_items: int = Field(default=10, ge=1, le=50, description="기억 개수 예산")
-    max_chars: int = Field(default=1500, ge=100, le=8000, description="기억 전체 글자 수 예산")
+    max_items: int = Field(default=10, ge=1, le=50, description="facts 최대 개수")
+    max_chars: int = Field(
+        default=1500,
+        ge=100,
+        le=8000,
+        description="facts의 content 글자 수 합계 상한. event_at 등 다른 필드는 세지 않는다",
+    )
 
 
 class MemoryFact(BaseModel):
@@ -118,7 +123,8 @@ class MemoryFact(BaseModel):
     event_at: datetime | None = None
     source_message_id: int = Field(description="근거 메시지. 답변에서 출처 확인 가능")
     pending_review: bool = Field(
-        default=False, description="미해결 정정이 있어 확정적으로 쓰면 안 되는 기억"
+        default=False,
+        description="이 사건에 아직 반영하지 못한 정정 후보(needs_review)가 있음. 내용이 바뀌었을 수 있으니 단정하지 않는다",
     )
 
 
