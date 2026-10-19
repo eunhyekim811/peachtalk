@@ -13,6 +13,9 @@ from sqlalchemy import create_engine, pool, text
 from app.core.config import get_settings
 from app.core.models import AI_SCHEMA, Base
 
+# 모델 모듈을 import해야 Base.metadata에 테이블이 등록되어 autogenerate·check가 동작한다.
+import app.memory.models  # noqa: F401
+
 config = context.config
 
 if config.config_file_name is not None:
