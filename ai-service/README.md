@@ -2,25 +2,70 @@
 
 장기기억·페르소나·가드레일 등 AI 기능을 제공하는 FastAPI 서버다.
 
-- 관련 Jira: https://ssafy.atlassian.net/browse/S15P31C109-28
-- 현재 범위: 로컬 실행과 상태 확인(`GET /health`)
+- 관련 Jira: [S15P31C109-28](https://ssafy.atlassian.net/browse/S15P31C109-28) 실행 환경, [S15P31C109-29](https://ssafy.atlassian.net/browse/S15P31C109-29) 구조·공통 설정
+- 현재 범위: 모듈 구조, 공통 설정, 공통 오류 형식, 자동 테스트
 - DB 연결·AI 기능·Docker 배포 설정은 아직 포함하지 않는다.
+
+## 구조
+
+```text
+ai-service/
+├── main.py                 입구. 설정 읽기, 오류 규칙 등록, 모듈 라우터 연결
+├── .env.example            필요한 설정 변수 견본 (.env로 복사해 사용)
+├── requirements.txt        실행용 의존성
+├── requirements-dev.txt    개발·테스트용 의존성
+├── pytest.ini              테스트 설정
+├── app/
+│   ├── core/               공통 (담당: 윤성용)
+│   │   ├── config.py       .env 기반 설정
+│   │   └── errors.py       공통 오류 응답 형식
+│   ├── memory/             장기기억 (담당: 윤성용)      /memory/...
+│   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
+│   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...
+└── tests/                  자동 테스트
+```
+
+### 모듈 안 파일 규칙
+
+| 파일 | 역할 |
+| --- | --- |
+| `router.py` | API 주소 정의. `main.py`가 모듈 접두사(`/memory` 등)를 붙여 연결한다. |
+| `schemas.py` | 요청·응답 형식(Pydantic 모델). DB 스키마와 다른 개념이다. |
+| `service.py` | 실제 처리 로직. 라우터는 얇게 두고 로직은 여기에 둔다. |
+
+각 담당자는 자기 모듈 폴더만 수정한다. `app/core`와 `main.py` 변경은 담당자(윤성용)와 상의한다.
+
+### 내 모듈에 API 추가하기
+
+1. `app/<모듈>/router.py`의 `router`에 함수를 추가한다.
+
+   ```python
+   @router.post("/extract")
+   def extract(body: ExtractRequest) -> ExtractResponse:
+       return service.extract(body)
+   ```
+
+2. 요청·응답 형식은 `schemas.py`, 로직은 `service.py`에 둔다.
+3. 서버를 실행해 http://127.0.0.1:8000/docs 에서 모듈 태그 아래 주소가 보이는지 확인한다.
+4. `tests/`에 테스트를 추가하고 `pytest`를 통과시킨다.
 
 ## 사전 조건
 
 - Python 3.11 이상
 - 아래 명령은 `ai-service/` 폴더의 Git Bash에서 실행한다.
 
-## 처음 한 번: 가상환경과 의존성 설치
+## 처음 한 번: 가상환경·의존성·설정
 
 ```bash
 python -m venv .venv
 source .venv/Scripts/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+cp .env.example .env
 ```
 
 macOS·Linux에서는 `source .venv/bin/activate`를 사용한다.  
-활성화되면 프롬프트 앞에 `(.venv)`가 표시된다.
+활성화되면 프롬프트 앞에 `(.venv)`가 표시된다.  
+`.env`에는 실제 값을 채우며 git에 올리지 않는다. 새 설정 변수를 추가할 때는 `app/core/config.py`의 `Settings`와 `.env.example`을 함께 수정한다.
 
 ## 실행
 
@@ -35,9 +80,35 @@ fastapi dev main.py
 
 | 주소 | 기대 결과 |
 | --- | --- |
-| http://127.0.0.1:8000/health | `{"status":"ok"}` |
-| http://127.0.0.1:8000/docs | API 문서 화면(Swagger UI) |
+| http://127.0.0.1:8000/health | `{"status":"ok","env":"local"}` |
+| http://127.0.0.1:8000/memory/ping | `{"module":"memory"}` (persona·guardrail도 동일) |
+| http://127.0.0.1:8000/docs | API 문서 화면. 모듈별 태그로 구분 |
+
+## 테스트
+
+```bash
+pytest
+```
+
+## 오류 응답 형식
+
+모든 오류는 아래 모양으로 응답한다. (Spring 연동 담당과 합의)
+
+```json
+{"error": {"code": "MEMORY_NOT_FOUND", "message": "기억을 찾을 수 없습니다."}}
+```
+
+모듈에서는 `app.core.errors.AppError`를 던지면 된다.
+
+```python
+from app.core.errors import AppError
+
+raise AppError("MEMORY_NOT_FOUND", "기억을 찾을 수 없습니다.", status_code=404)
+```
+
+- `code`: 대문자 스네이크 케이스, 모듈 접두사 포함 (`MEMORY_`, `PERSONA_`, `GUARDRAIL_`)
+- 요청 형식 오류는 `VALIDATION_ERROR`(422), 없는 주소는 `HTTP_404`로 자동 변환된다.
 
 ## 의존성 추가 시
 
-새 라이브러리를 설치하면 `requirements.txt`에 버전을 고정해 추가하고 같은 MR에 포함한다.
+새 라이브러리를 설치하면 `requirements.txt`(실행용) 또는 `requirements-dev.txt`(개발용)에 버전을 고정해 추가하고 같은 MR에 포함한다. 두 파일은 한글 없이 작성한다. Windows의 pip가 시스템 인코딩으로 읽기 때문이다.
