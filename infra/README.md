@@ -132,3 +132,53 @@ docker compose -f ./infra/compose.yaml logs --tail=50 web
 
 실제 서비스 구성은 팀의 실행 규격을 확인한 뒤 별도로 구축한다.
 이 파일이 `dev`에 반영되어도 실제 서비스 인프라가 구축된 것은 아니다.
+
+## 로컬 PostgreSQL·Redis 검증 환경
+
+서버용 최종 설정이 아닌 로컬 검증용 구성이다.
+버전은 팀 최종 확정 전이며, DB 계정은 로컬 테스트 전용이다.
+Redis는 인증 미설정 상태이므로 공용 서버에 그대로 사용하지 않는다.
+
+### 실행
+
+Docker Desktop 실행 후 저장소 최상위의 Git Bash에서 수행한다.
+
+```bash
+docker compose -f ./infra/compose.local.yaml config --quiet
+docker compose -f ./infra/compose.local.yaml up -d
+docker compose -f ./infra/compose.local.yaml ps
+```
+
+이 파일은 PostgreSQL과 Redis만 실행한다. Nginx는 포함하지 않는다.
+
+### 연결
+
+- PostgreSQL: PC에서 `127.0.0.1:5432`로 접속
+- 포트 변경: 실행 시 `DB_PORT` 지정 및 앱의 DB 접속 포트도 변경
+- Redis: 호스트 포트 미공개
+- 같은 Compose 네트워크의 컨테이너에서는 `db:5432`, `redis:6379` 사용
+- PC에서 직접 실행하는 Spring은 현재 설정으로 Redis에 바로 접속할 수 없음
+
+### 검증 결과
+
+- PostgreSQL 17.11 접속·상태 검사 정상
+- pgvector 0.8.7 사용 가능, 확장은 아직 활성화하지 않음
+- PostgreSQL 재시작 후 SQL 접속 정상
+- Redis 상태 검사와 PING 응답 정상
+- Redis 테스트 키 저장 후 정상 재시작했을 때 값 유지 확인
+- 검증용 Redis 키 삭제 완료
+
+AI 스키마와 pgvector 활성화는 AI 담당자의 마이그레이션 절차를 따른다.
+AI 마이그레이션·Spring 연결·토큰 기능·비정상 종료 시 보존은 미검증이다.
+
+### 종료와 데이터 보존
+
+```bash
+docker compose -f ./infra/compose.local.yaml down
+```
+
+일반 종료에서는 데이터 볼륨이 유지된다.
+`down -v`는 데이터 볼륨까지 삭제하므로 일반 종료에 사용하지 않는다.
+
+기존 `infra/compose.yaml`과 프로젝트 이름을 공유하므로 두 구성을
+함께 운영하거나 정리할 때는 실행 대상과 영향을 확인한다.
