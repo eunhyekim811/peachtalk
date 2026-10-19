@@ -15,12 +15,12 @@
 
 # 주의: down -v는 데이터 볼륨까지 삭제하므로 일반 종료에 사용하지 않는다.
 
+name: peachtalk-local
 x-redis-image: &redis-image redis:7.4
 
 services:
   db:
     image: pgvector/pgvector:0.8.7-pg17
-    container_name: peachtalk-db
     environment:
       POSTGRES_DB: peachtalk
       POSTGRES_USER: peachtalk

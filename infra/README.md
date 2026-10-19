@@ -180,5 +180,15 @@ docker compose -f ./infra/compose.local.yaml down
 일반 종료에서는 데이터 볼륨이 유지된다.
 `down -v`는 데이터 볼륨까지 삭제하므로 일반 종료에 사용하지 않는다.
 
-기존 `infra/compose.yaml`과 프로젝트 이름을 공유하므로 두 구성을
-함께 운영하거나 정리할 때는 실행 대상과 영향을 확인한다.
+### 프로젝트 분리
+
+이 구성은 `name: peachtalk-local`을 사용해 기존 Nginx 구성과
+Compose 프로젝트를 분리한다.
+
+고정 `container_name`을 사용하지 않으며, 컨테이너 이름은 Compose가 생성한다.
+서비스에 명령을 실행할 때는 `docker compose ... exec db` 또는
+`docker compose ... exec redis`를 사용한다.
+
+프로젝트 이름 변경으로 새 데이터 볼륨을 사용한다.
+이전 `infra` 프로젝트의 데이터는 자동 이전되지 않으며,
+기존 볼륨은 별도로 삭제하지 않았다.
