@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
+import { useNavigation as useStackNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { CharacterStackParamList } from '../../types/navigation';
 import { Image, ImageBackground, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Avatar } from '../../components/common/Avatar';
+import { AppHeader } from '../../components/common/AppHeader';
 import { Icon } from '../../components/common/Icon';
 import { characterImages } from '../../assets/characterImages';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -24,9 +28,9 @@ const SocialLogo: React.FC<{ brand: 'YouTube' | 'Instagram' }> = ({ brand }) => 
   }
   return (
     <Svg width={25} height={25} viewBox="0 0 24 24" fill="none">
-      <Rect x={2} y={2} width={20} height={20} rx={5} stroke="#E4405F" strokeWidth={2.3} />
-      <Circle cx={12} cy={12} r={4.2} stroke="#E4405F" strokeWidth={2.3} />
-      <Circle cx={18} cy={6} r={1.3} fill="#E4405F" />
+      <Rect x={2} y={2} width={20} height={20} rx={5} stroke={colors.peachPrimary} strokeWidth={2.3} />
+      <Circle cx={12} cy={12} r={4.2} stroke={colors.peachPrimary} strokeWidth={2.3} />
+      <Circle cx={18} cy={6} r={1.3} fill={colors.peachPrimary} />
     </Svg>
   );
 };
@@ -55,6 +59,7 @@ const POSTS = [
 export const PeachGirlsScreen: React.FC = () => {
   const { characters } = useApp();
   const navigation = useNavigation();
+  const characterNavigation = useStackNavigation<NativeStackNavigationProp<CharacterStackParamList>>();
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
 
   const openLink = async (url: string) => {
@@ -67,6 +72,7 @@ export const PeachGirlsScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
+      <AppHeader title="피치걸스" onBack={() => characterNavigation.goBack()} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <ImageBackground
           source={require('../../../assets/group/peach-girls.png')}
@@ -104,7 +110,7 @@ export const PeachGirlsScreen: React.FC = () => {
           </View>
           <TouchableOpacity
             style={styles.allMembersButton}
-            onPress={() => navigation.switchTab('MembersTab')}
+            onPress={() => characterNavigation.popTo('CharacterList')}
             accessibilityRole="button"
           >
             <Text style={styles.allMembersText}>멤버 목록 보기</Text>
@@ -174,7 +180,7 @@ const styles = StyleSheet.create({
   content: { paddingBottom: 36 },
   hero: { height: 300, justifyContent: 'flex-end', backgroundColor: '#22242A' },
   heroImage: { width: '100%' },
-  heroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.28)' },
+  heroShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.28)' },
   heroText: { paddingHorizontal: 24, paddingBottom: 26 },
   eyebrow: { color: '#FFD2DA', fontSize: 12, fontWeight: '700', letterSpacing: 2 },
   heroTitle: { color: '#FFFFFF', fontSize: 34, fontWeight: '800', marginTop: 4 },
@@ -189,18 +195,18 @@ const styles = StyleSheet.create({
   allMembersButton: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     paddingVertical: 13, marginTop: 22, borderWidth: 1,
-    borderColor: colors.borderLight, borderRadius: 12,
+    borderColor: colors.peachBorder, borderRadius: 12,
   },
   allMembersText: { color: colors.peachPrimary, fontSize: 14, fontWeight: '700', marginRight: 3 },
   socialLinks: { flexDirection: 'row', gap: 10, marginTop: 16 },
   socialButton: {
     flex: 1, minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 14, borderWidth: 1, borderColor: colors.borderLight, borderRadius: 12,
+    paddingHorizontal: 14, borderWidth: 1, borderColor: colors.peachBorder, borderRadius: 12,
   },
   socialText: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },
   videoPreview: { marginTop: 18 },
   thumbnailWrap: { aspectRatio: 16 / 9, borderRadius: 12, overflow: 'hidden', backgroundColor: '#1E2024' },
-  thumbnail: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
+  thumbnail: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   videoTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '600', lineHeight: 21, marginTop: 10 },
   videoHint: { color: colors.textSecondary, fontSize: 12, marginTop: 4 },
   mockLabel: { color: colors.textMuted, fontSize: 12, marginTop: 5, marginBottom: 12 },

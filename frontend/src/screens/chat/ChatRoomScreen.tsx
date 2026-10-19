@@ -7,6 +7,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Keyboard,
+  useWindowDimensions,
 } from 'react-native';
 import { ChatMessage } from '../../types/chat';
 import { useApp } from '../../state/AppContext';
@@ -21,10 +23,16 @@ import { ChatInput } from '../../components/common/ChatInput';
 import { ReportModal } from '../../components/common/ReportModal';
 import { ActionSheet, ActionSheetOption } from '../../components/common/ActionSheet';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { Avatar } from '../../components/common/Avatar';
+import { characterImages } from '../../assets/characterImages';
+import { PopupMenu } from '../../components/common/PopupMenu';
+import { CinemaChatView } from '../../components/chat/CinemaChatView';
+import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
 
 export const ChatRoomScreen: React.FC = () => {
-  const { characters, chatRoomSettings, reopenChatRoom } = useApp();
+  const { characters, user, chatRoomSettings, reopenChatRoom } = useApp();
   const navigation = useNavigation();
+  const { width } = useWindowDimensions();
   const route = useRoute<{ characterId: string }>();
 
   const characterId = (route.params?.characterId as any) || 'komi';
@@ -33,6 +41,8 @@ export const ChatRoomScreen: React.FC = () => {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [viewMode, setViewMode] = useState<'chat' | 'cinema'>('chat');
+  const isCinema = viewMode === 'cinema';
 
   // 모달 및 시트 상태
   const [selectedMessageForAction, setSelectedMessageForAction] = useState<ChatMessage | null>(null);
@@ -40,8 +50,48 @@ export const ChatRoomScreen: React.FC = () => {
   const [isReportModalVisible, setIsReportModalVisible] = useState(false);
   const [isResetConfirmVisible, setIsResetConfirmVisible] = useState(false);
   const [isRoomMenuVisible, setIsRoomMenuVisible] = useState(false);
+  const [isSearchVisible, setIsSearchVisible] = useState(false);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
+  const headerRef = useRef<View>(null);
+  const [menuTop, setMenuTop] = useState(64);
+  const searchScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSearch = useRef<{ id: string; attempts: number } | null>(null);
+
+  const scrollToSearchResult = () => {
+    if (!pendingSearch.current) return;
+    const index = messages.findIndex((message) => message.id === pendingSearch.current?.id);
+    if (index >= 0) flatListRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.45 });
+  };
+
+  useEffect(() => {
+    if (!isCinema && !isSearchVisible && highlightedMessageId) {
+      searchScrollTimer.current = setTimeout(scrollToSearchResult, 120);
+    }
+    return () => {
+      if (searchScrollTimer.current) clearTimeout(searchScrollTimer.current);
+    };
+  }, [viewMode, highlightedMessageId, messages, isSearchVisible]);
+
+  const selectSearchResult = (message: ChatMessage) => {
+    pendingSearch.current = { id: message.id, attempts: 0 };
+    setHighlightedMessageId(message.id);
+    setIsSearchVisible(false);
+    setViewMode('chat');
+  };
+
+  const openRoomMenu = () => {
+    Keyboard.dismiss();
+    if (headerRef.current) {
+      headerRef.current.measureInWindow((_x, y, _width, height) => {
+        setMenuTop(y + height + 4);
+        setIsRoomMenuVisible(true);
+      });
+    } else {
+      setIsRoomMenuVisible(true);
+    }
+  };
 
   // 메시지 로드
   const loadMessages = async () => {
@@ -56,8 +106,15 @@ export const ChatRoomScreen: React.FC = () => {
 
   // 메시지 전송
   const handleSendMessage = async (text: string) => {
+    if (isLoading) return;
     const clientMessageId = `msg-user-${Date.now()}`;
+    pendingSearch.current = null;
+    setHighlightedMessageId(null);
     setIsLoading(true);
+    setMessages((previous) => [...previous, {
+      id: clientMessageId, characterId: character.id, sender: 'user', text,
+      createdAt: new Date().toISOString(), status: 'sending', voiceState: 'none',
+    }]);
 
     try {
       await chatService.sendMessage({
@@ -68,7 +125,7 @@ export const ChatRoomScreen: React.FC = () => {
       await loadMessages();
       // 스크롤 최하단 이동
       setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
+        if (!pendingSearch.current) flatListRef.current?.scrollToEnd({ animated: true });
       }, 100);
     } catch (err: any) {
       await loadMessages();
@@ -141,20 +198,20 @@ export const ChatRoomScreen: React.FC = () => {
   // 상단 우측 메뉴 옵션
   const roomMenuOptions: ActionSheetOption[] = [
     {
+      key: 'view-mode',
+      label: isCinema ? '채팅 버전으로 전환' : '시네마 버전으로 전환',
+      icon: isCinema ? 'chat' : 'film',
+      onPress: () => setViewMode(isCinema ? 'chat' : 'cinema'),
+    },
+    {
       key: 'settings',
       label: '채팅방 설정',
       icon: 'settings',
       onPress: () => navigation.navigate('ChatRoomSettings', { characterId: character.id }),
     },
     {
-      key: 'profile',
-      label: `${character.name} 프로필 보기`,
-      icon: 'user',
-      onPress: () => navigation.navigate('CharacterProfile', { characterId: character.id }),
-    },
-    {
       key: 'memory',
-      label: '기억 목록 및 관리 (팀원 연동용)',
+      label: '기억 목록 및 관리',
       icon: 'sparkles',
       onPress: () =>
         alert(
@@ -176,31 +233,58 @@ export const ChatRoomScreen: React.FC = () => {
       style={styles.container}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
     >
-      <AppHeader
+      <View ref={headerRef} collapsable={false}>
+        <AppHeader
         title={roomSettings.roomName}
+        subtitle="● 대화 중"
+        subtitleColor={colors.peachPrimary}
+        leading={isCinema ? undefined : <Avatar size={42} imageSource={characterImages[character.id]} name={character.name} />}
+        backgroundColor={colors.backgroundSecondary}
         onBack={() => navigation.goBack()}
         rightActions={[
+          ...(isCinema ? [{
+            icon: 'history' as const,
+            text: width < 420 ? undefined : '이전 대화',
+            onPress: () => setViewMode('chat'),
+            accessibilityLabel: '이전 대화를 채팅 버전에서 보기',
+            color: colors.textSecondary,
+          }] : []),
           {
-            icon: 'settings',
-            onPress: () => navigation.navigate('ChatRoomSettings', { characterId: character.id }),
-            accessibilityLabel: '채팅방 설정',
+            icon: 'search',
+            onPress: () => setIsSearchVisible(true),
+            accessibilityLabel: '대화 검색',
           },
           {
-            icon: 'menu',
-            onPress: () => setIsRoomMenuVisible(true),
+            icon: 'more-vertical',
+            onPress: openRoomMenu,
             accessibilityLabel: '채팅방 메뉴',
           },
         ]}
       />
+      </View>
 
-      <View style={[styles.messageArea, { backgroundColor: roomSettings.backgroundColor }]}>
+      {isCinema ? (
+        <CinemaChatView
+          key={`cinema-${character.id}`}
+          character={character}
+          user={user}
+          messages={messages}
+          settings={roomSettings}
+          isLoading={isLoading}
+          onPlayAudio={handlePlayAudio}
+          onLongPress={handleLongPressMessage}
+          onRetry={handleRetry}
+        />
+      ) : (
+        <View style={[styles.messageArea, { backgroundColor: roomSettings.backgroundColor }]}>
         {roomSettings.backgroundImageUri ? (
-          <Image
-            source={{ uri: roomSettings.backgroundImageUri }}
-            style={StyleSheet.absoluteFillObject}
-            resizeMode="cover"
-            pointerEvents="none"
-          />
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <Image
+              source={{ uri: roomSettings.backgroundImageUri }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+          </View>
         ) : null}
         {/* 날짜 구분선 */}
         <View style={styles.dateHeader}>
@@ -222,18 +306,45 @@ export const ChatRoomScreen: React.FC = () => {
             onRetry={handleRetry}
             onPlayAudio={handlePlayAudio}
             onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: character.id })}
+            isHighlighted={item.id === highlightedMessageId}
           />
         )}
         contentContainerStyle={styles.listContent}
-        onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListFooterComponent={isLoading ? <Text style={styles.typingText}>{character.name}가 입력하고 있어요…</Text> : null}
+        onContentSizeChange={() => {
+          if (pendingSearch.current) scrollToSearchResult();
+          else if (!highlightedMessageId) flatListRef.current?.scrollToEnd({ animated: false });
+        }}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          const request = pendingSearch.current;
+          if (!request || request.attempts >= 4) return;
+          request.attempts += 1;
+          flatListRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+          if (searchScrollTimer.current) clearTimeout(searchScrollTimer.current);
+          searchScrollTimer.current = setTimeout(scrollToSearchResult, 150);
+        }}
         />
       </View>
+      )}
 
       {/* 둥근 Capsule 형태의 입력창 */}
       <ChatInput
         onSend={handleSendMessage}
         isLoading={isLoading}
         remainingQuota={30}
+      />
+
+      <ChatSearchModal
+        key={`search-${character.id}`}
+        visible={isSearchVisible}
+        roomName={roomSettings.roomName}
+        characterName={character.name}
+        userName={user.name}
+        messages={messages}
+        onSelect={selectSearchResult}
+        onClose={() => setIsSearchVisible(false)}
       />
 
       {/* 메시지 롱프레스 옵션 시트 */}
@@ -245,10 +356,10 @@ export const ChatRoomScreen: React.FC = () => {
         onClose={() => setIsActionSheetVisible(false)}
       />
 
-      {/* 상단 햄버거 채팅방 메뉴 시트 */}
-      <ActionSheet
+      {/* 헤더 바로 아래 오른쪽에 표시되는 작은 더보기 메뉴 */}
+      <PopupMenu
         visible={isRoomMenuVisible}
-        title={`${character.name} 대화방 메뉴`}
+        top={menuTop}
         options={roomMenuOptions}
         onClose={() => setIsRoomMenuVisible(false)}
       />
@@ -271,6 +382,8 @@ export const ChatRoomScreen: React.FC = () => {
         isDestructive
         onConfirm={() => {
           chatService.resetChat(character.id);
+          pendingSearch.current = null;
+          setHighlightedMessageId(null);
           loadMessages();
           setIsResetConfirmVisible(false);
         }}
@@ -291,10 +404,10 @@ const styles = StyleSheet.create({
     marginVertical: spacing.sm,
   },
   datePill: {
-    backgroundColor: colors.backgroundSecondary,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
+    backgroundColor: colors.surfaceGlass,
+    paddingHorizontal: 18,
+    paddingVertical: 7,
+    borderRadius: 18,
   },
   dateText: {
     fontSize: fontSize.caption,
@@ -304,6 +417,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingVertical: spacing.sm,
   },
+  typingText: { padding: spacing.lg, color: colors.textSecondary, fontSize: fontSize.xs },
 });
 
 export default ChatRoomScreen;

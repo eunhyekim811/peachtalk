@@ -91,9 +91,9 @@ export const ProfileEditScreen: React.FC = () => {
         }]}
       />
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <View style={[styles.cover, { backgroundColor: user.avatarBgColor || '#E7EDF3' }]}>
+        <View style={[styles.cover, { backgroundColor: user.avatarBgColor || colors.backgroundTertiary }]}>
           {backgroundImageUri ? (
-            <Image source={{ uri: backgroundImageUri }} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+            <Image source={{ uri: backgroundImageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
           ) : null}
           <TouchableOpacity
             style={styles.coverCamera}
@@ -113,7 +113,7 @@ export const ProfileEditScreen: React.FC = () => {
                 name={name}
                 imageUrl={avatarImageUri}
                 isUserPlaceholder
-                backgroundColor={user.avatarPlaceholderColor || '#EDEDED'}
+                backgroundColor={user.avatarPlaceholderColor || colors.avatarPlaceholder}
               />
             </View>
             <TouchableOpacity
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     position: 'absolute', right: 2, bottom: 8,
     width: 42, height: 42, borderRadius: 21,
     alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#2384BE', borderWidth: 2, borderColor: '#FFFFFF',
+    backgroundColor: colors.peachPrimary, borderWidth: 2, borderColor: colors.background,
   },
   fields: { paddingHorizontal: spacing.xl },
   fieldRow: {

@@ -168,12 +168,12 @@ export const DevScenarioModal: React.FC = () => {
 const styles = StyleSheet.create({
   floatingDevBtn: {
     position: 'absolute',
-    top: 10,
+    bottom: 112,
     right: 12,
     zIndex: 9999,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1E2024',
+    backgroundColor: colors.charcoalCard,
     paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 14,

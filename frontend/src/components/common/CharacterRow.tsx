@@ -26,7 +26,7 @@ export const CharacterRow: React.FC<CharacterRowProps> = ({
       accessibilityLabel={`${character.name} 프로필 보기`}
     >
       <Avatar
-        size={54}
+        size={64}
         name={character.name}
         imageUrl={character.outfits.profile}
         imageSource={characterImages[character.id]}
@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.lg,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.background,
   },
@@ -67,15 +67,16 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     marginBottom: spacing.xs,
   },
   name: {
-    fontSize: fontSize.subtitle,
+    fontSize: fontSize.heading,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
   englishName: {
-    fontSize: fontSize.xs,
+    fontSize: fontSize.sm,
     color: colors.textSecondary,
     marginLeft: spacing.xs,
     fontWeight: fontWeight.medium,

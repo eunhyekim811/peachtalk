@@ -11,6 +11,7 @@ import { DEFAULT_USER_PROFILE } from '../mocks/user';
 import { CHARACTER_LIST } from '../mocks/characters';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
+import { colors } from '../theme/colors';
 
 const backgroundStorageKey = (characterId: CharacterId) => `chat-background-${characterId}`;
 
@@ -44,9 +45,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [currentPlan, setCurrentPlan] = useState<PlanTier>('PRO');
   const [devScenario, setDevScenarioState] = useState<DevScenarioType>('NORMAL');
   const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({
-    aya: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF', backgroundImageUri: null },
-    komi: { roomName: '코미와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF', backgroundImageUri: null },
-    nia: { roomName: '니아와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: '#FFFFFF', backgroundImageUri: null },
+    aya: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
+    komi: { roomName: '코미와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
+    nia: { roomName: '니아와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
   });
   const [hiddenChatIds, setHiddenChatIds] = useState<CharacterId[]>([]);
 

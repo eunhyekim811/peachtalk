@@ -35,7 +35,7 @@ export const MoreScreen: React.FC = () => {
               accessibilityRole="button"
               accessibilityLabel="환경 설정"
             >
-              <Icon name="settings" size={27} color={colors.textPrimary} />
+              <Icon name="settings" size={25} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
 
@@ -50,7 +50,7 @@ export const MoreScreen: React.FC = () => {
               size={128}
               isUserPlaceholder
               imageUrl={user.avatarImageUri}
-              backgroundColor={user.avatarPlaceholderColor || '#EDEDED'}
+              backgroundColor={user.avatarPlaceholderColor || colors.avatarPlaceholder}
             />
             <Text style={styles.userName}>{user.name}</Text>
             <Text style={styles.userEmail}>{user.email}</Text>
@@ -67,9 +67,9 @@ export const MoreScreen: React.FC = () => {
               accessibilityRole="button"
               accessibilityLabel={item.title}
             >
-              <Icon name={item.icon} size={25} color={colors.textPrimary} />
+              <Icon name={item.icon} size={27} color={colors.textMuted} />
               <Text style={styles.menuTitle}>{item.title}</Text>
-              <Icon name="chevron-right" size={22} color="#3B89BB" />
+              <Icon name="chevron-right" size={24} color={colors.peachPrimary} />
             </TouchableOpacity>
           ))}
         </View>
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   hero: {
-    backgroundColor: '#EEF6FC',
+    backgroundColor: colors.background,
     paddingHorizontal: 22,
     paddingTop: 24,
     paddingBottom: 38,
@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: colors.textPrimary,
-    fontSize: 32,
+    fontSize: 36,
     fontWeight: '800',
     letterSpacing: -1,
   },
@@ -113,17 +113,17 @@ const styles = StyleSheet.create({
   },
   profile: {
     alignItems: 'center',
-    paddingTop: 22,
+    paddingTop: 28,
   },
   userName: {
     color: colors.textPrimary,
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '700',
     marginTop: 18,
   },
   userEmail: {
     color: colors.textSecondary,
-    fontSize: 15,
+    fontSize: 16,
     marginTop: 6,
   },
   menu: {

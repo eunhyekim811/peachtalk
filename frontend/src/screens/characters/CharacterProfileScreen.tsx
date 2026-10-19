@@ -1,31 +1,28 @@
 import React from 'react';
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { characterImages } from '../../assets/characterImages';
-import { Avatar } from '../../components/common/Avatar';
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { characterImages, characterMiniImages } from '../../assets/characterImages';
 import { Icon } from '../../components/common/Icon';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
 import type { CharacterId } from '../../types/character';
-
-const profileBackgrounds: Record<CharacterId, string> = {
-  aya: '#604A68',
-  komi: '#A34451',
-  nia: '#35446F',
-};
+import { colors } from '../../theme/colors';
 
 export const CharacterProfileScreen: React.FC = () => {
   const { characters } = useApp();
+  const { width } = useWindowDimensions();
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
   const image = characterImages[character.id];
-  const backgroundColor = profileBackgrounds[character.id];
+  const openOfficialChannel = () => navigation.navigate('MainTabs', {
+    screen: 'CharactersTab',
+    params: { screen: 'PeachGirls', initial: false },
+  }, { pop: true });
 
   return (
-    <View style={[styles.container, { backgroundColor }]}>
-      <StatusBar style="light" backgroundColor={backgroundColor} />
-      <View style={styles.background}>
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Image source={image} style={[styles.portrait, { height: width / 0.88 }]} resizeMode="cover" accessibilityLabel={`${character.name} 프로필 사진`} />
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.headerButton}
@@ -33,25 +30,42 @@ export const CharacterProfileScreen: React.FC = () => {
             accessibilityRole="button"
             accessibilityLabel="캐릭터 목록으로 돌아가기"
           >
-            <Icon name="chevron-down" size={30} color="#FFFFFF" />
+            <Icon name="chevron-down" size={28} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
         <View style={styles.profile}>
-          <View style={styles.avatarFrame}>
-            <Avatar size={138} imageSource={image} name={character.name} />
+          <View style={[styles.profileHeading, width < 360 && styles.profileHeadingCompact]}>
+            <View style={styles.nameRow}>
+              <Text style={styles.name}>{character.name}</Text>
+              <Text style={styles.englishName}>{character.englishName}</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.channelPreview}
+              onPress={() => navigation.navigate('CharacterChannel', { characterId: character.id })}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`${character.name} 미니 캐릭터와 말풍선으로 채널 열기`}
+              accessibilityHint={`${character.name}의 채널 페이지로 이동합니다`}
+            >
+              <View style={styles.speechBubble}>
+                <Text style={styles.speechText}>{character.channelPreviewText || '새로운 소식\n보러 와요!'}</Text>
+                <View style={styles.speechTail} />
+              </View>
+              <View style={styles.miniFrame}>
+                <Image source={characterMiniImages[character.id]} style={styles.miniCharacter} resizeMode="contain" />
+              </View>
+            </TouchableOpacity>
           </View>
-          <Text style={styles.name}>{character.name}</Text>
-          <Text style={styles.englishName}>{character.englishName}</Text>
-          <Text style={styles.bio} numberOfLines={2}>{character.shortBio}</Text>
+          <Text style={styles.bio}>{character.shortBio}</Text>
         </View>
 
         <View style={styles.actions}>
           <TouchableOpacity
             style={[styles.actionButton, styles.channelButton]}
-            onPress={() => navigation.navigate('CharacterChannel', { characterId: character.id })}
+            onPress={openOfficialChannel}
             accessibilityRole="button"
-            accessibilityLabel={`${character.name} 채널 바로가기`}
+            accessibilityLabel={`${character.name} 프로필에서 피치걸스 공식 채널 바로가기`}
           >
             <Text style={styles.actionText}>채널 바로가기</Text>
           </TouchableOpacity>
@@ -64,76 +78,91 @@ export const CharacterProfileScreen: React.FC = () => {
             <Text style={styles.actionText}>1:1 대화하기</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  background: {
-    flex: 1,
-    justifyContent: 'space-between',
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, paddingBottom: 16 },
+  portrait: { width: '100%', flexGrow: 1, backgroundColor: colors.peachLight },
   header: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    paddingTop: 12,
+    position: 'absolute', top: 12, left: 16,
   },
   headerButton: {
     width: 48,
     height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.surfaceGlass,
     alignItems: 'center',
     justifyContent: 'center',
   },
   profile: {
-    alignItems: 'center',
-    paddingHorizontal: 30,
+    paddingHorizontal: 24,
+    paddingTop: 26,
+    paddingBottom: 24,
+    backgroundColor: colors.background,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    marginTop: -24,
   },
-  avatarFrame: {
-    borderRadius: 74,
-    borderWidth: 3,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    overflow: 'hidden',
+  profileHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  profileHeadingCompact: { flexDirection: 'column', alignItems: 'stretch', gap: 12 },
+  nameRow: { flexShrink: 1, flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' },
+  channelPreview: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-end', minHeight: 60 },
+  speechBubble: {
+    borderWidth: 1.5, borderColor: colors.peachPrimary, backgroundColor: colors.card,
+    borderRadius: 22, paddingHorizontal: 12, paddingVertical: 8,
   },
+  speechText: { fontSize: 12, lineHeight: 16, color: colors.peachPrimary, fontWeight: '700', textAlign: 'center' },
+  speechTail: {
+    position: 'absolute', right: -5, top: '50%', width: 8, height: 8,
+    backgroundColor: colors.card, borderTopWidth: 1.5, borderRightWidth: 1.5,
+    borderColor: colors.peachPrimary, transform: [{ rotate: '45deg' }],
+  },
+  miniFrame: {
+    width: 58, height: 58, borderRadius: 29, backgroundColor: colors.peachLight,
+    borderWidth: 1, borderColor: colors.peachBorder, overflow: 'hidden',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  miniCharacter: { width: 54, height: 54 },
   name: {
-    marginTop: 18,
-    color: '#FFFFFF',
-    fontSize: 26,
+    color: colors.textPrimary,
+    fontSize: 32,
     fontWeight: '700',
   },
   englishName: {
-    marginTop: 5,
-    color: 'rgba(255, 255, 255, 0.82)',
-    fontSize: 13,
+    color: colors.textSecondary,
+    fontSize: 20,
+    fontWeight: '600',
   },
   bio: {
     marginTop: 12,
-    color: 'rgba(255, 255, 255, 0.9)',
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 19,
+    color: colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 22,
   },
   actions: {
     flexDirection: 'row',
     gap: 10,
     paddingHorizontal: 18,
-    paddingBottom: 30,
+    paddingBottom: 14,
   },
   actionButton: {
     flex: 1,
     minHeight: 62,
-    borderRadius: 10,
+    borderRadius: 18,
+    paddingHorizontal: 8,
+    paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   channelButton: {
-    backgroundColor: '#4A4A54',
+    backgroundColor: colors.charcoalCard,
   },
   chatButton: {
-    backgroundColor: '#FA4669',
+    backgroundColor: colors.peachPrimary,
   },
   actionText: {
     color: '#FFFFFF',

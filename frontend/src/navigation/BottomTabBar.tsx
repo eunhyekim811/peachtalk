@@ -13,8 +13,7 @@ interface TabItemConfig {
 }
 
 const TABS: TabItemConfig[] = [
-  { key: 'CharactersTab', label: '피치걸스', icon: 'peach' },
-  { key: 'MembersTab', label: '멤버 목록', icon: 'user' },
+  { key: 'CharactersTab', label: '캐릭터', icon: 'user' },
   { key: 'ChatTab', label: '채팅', icon: 'chat' },
   { key: 'MoreTab', label: '더보기', icon: 'more-vertical' },
 ];
@@ -50,7 +49,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ state, navigation })
             <View style={styles.iconContainer}>
               <Icon
                 name={tab.icon}
-                size={26}
+                size={29}
                 color={color}
                 strokeWidth={isFocused ? 2.2 : 1.7}
               />
@@ -71,7 +70,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ state, navigation })
 
 const styles = StyleSheet.create({
   container: {
-    height: 64,
+    height: 68,
     flexDirection: 'row',
     backgroundColor: colors.tabBarBg,
     borderTopWidth: 1,
@@ -90,19 +89,21 @@ const styles = StyleSheet.create({
   },
   badgeDot: {
     position: 'absolute',
-    top: -3,
+    top: -5,
     right: -10,
     backgroundColor: colors.peachPrimary,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: colors.tabBarBg,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 3,
   },
   badgeText: {
     color: '#FFFFFF',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
   },
 });

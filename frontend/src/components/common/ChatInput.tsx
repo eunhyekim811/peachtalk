@@ -34,15 +34,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     onSend(toSend);
   };
 
-  const dynamicPlaceholder =
-    placeholder || (remainingQuota !== undefined
-      ? `메시지 입력 ${remainingQuota}회 가능`
-      : '메시지를 입력하세요');
+  const dynamicPlaceholder = placeholder || '메시지를 입력하세요…';
 
   const canSend = text.trim().length > 0 && !isLoading;
 
   return (
     <View style={styles.container}>
+      <View style={styles.quotaRow}>
+        <Icon name="heart" size={17} color={colors.peachPrimary} />
+        <Text style={styles.quotaText}>메시지 {remainingQuota}회 남음</Text>
+      </View>
       <View style={styles.capsule}>
         <TextInput
           style={styles.input}
@@ -69,11 +70,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           activeOpacity={0.7}
           accessibilityLabel="메시지 전송"
           accessibilityRole="button"
+          accessibilityState={{ disabled: !canSend }}
         >
           <Icon
             name="send"
-            size={18}
-            color={canSend ? '#FFFFFF' : colors.textMuted}
+            size={22}
+            color={colors.white}
           />
         </TouchableOpacity>
       </View>
@@ -83,33 +85,35 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
-    backgroundColor: colors.background,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderLight,
+    backgroundColor: colors.backgroundSecondary,
   },
+  quotaRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: spacing.sm, marginBottom: 8 },
+  quotaText: { color: colors.textSecondary, fontSize: fontSize.xs },
   capsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 24,
+    backgroundColor: colors.surfaceGlass,
+    borderWidth: 1,
+    borderColor: colors.white,
+    borderRadius: 30,
     paddingHorizontal: spacing.md,
     paddingVertical: Platform.OS === 'ios' ? spacing.xs : 2,
-    minHeight: 44,
+    minHeight: 58,
   },
   input: {
     flex: 1,
     fontSize: fontSize.base,
     color: colors.textPrimary,
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.sm,
     maxHeight: 100,
   },
   sendButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.borderLight,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.peachBorder,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: spacing.xs,

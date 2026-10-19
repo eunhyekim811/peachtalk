@@ -1,9 +1,13 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { CharacterId } from './character';
 
+export type CharacterStackParamList = {
+  CharacterList: undefined;
+  PeachGirls: undefined;
+};
+
 export type MainTabParamList = {
-  CharactersTab: undefined;
-  MembersTab: undefined;
+  CharactersTab: NavigatorScreenParams<CharacterStackParamList> | undefined;
   ChatTab: undefined;
   MoreTab: undefined;
 };

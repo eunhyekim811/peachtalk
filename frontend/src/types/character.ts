@@ -23,4 +23,5 @@ export interface Character {
   unreadCount: number;         // 읽지 않은 메시지 수
   personaPromptStub: string;   // [FastAPI/LLM 연동용] 캐릭터 페르소나 및 세계관 프롬프트 자리
   initialMessage: string;      // 대화 시작 시 첫 환영 메시지
+  channelPreviewText?: string; // 프로필의 미니 캐릭터 말풍선에 표시할 채널 안내
 }

@@ -145,9 +145,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.peachPrimary,
   },
   btnOutline: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: colors.peachPrimary,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.peachBorder,
   },
   btnSecondary: {
     backgroundColor: colors.backgroundSecondary,
@@ -156,8 +156,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.error,
   },
   btnDisabled: {
-    backgroundColor: colors.borderLight,
-    borderColor: colors.borderLight,
+    opacity: 0.45,
   },
   baseText: {
     fontSize: fontSize.base,

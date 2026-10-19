@@ -1,5 +1,5 @@
 import React from 'react';
-import { ImageBackground, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ImageBackground, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { characterImages } from '../../assets/characterImages';
 import { AppHeader } from '../../components/common/AppHeader';
 import { Avatar } from '../../components/common/Avatar';
@@ -10,6 +10,7 @@ import type { CharacterId } from '../../types/character';
 
 export const CharacterChannelScreen: React.FC = () => {
   const { characters } = useApp();
+  const { width } = useWindowDimensions();
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
@@ -19,9 +20,7 @@ export const CharacterChannelScreen: React.FC = () => {
     <View style={styles.container}>
       <AppHeader title={`${character.name} 채널`} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={styles.content}>
-        <ImageBackground source={image} style={styles.cover} resizeMode="cover">
-          <View style={styles.coverOverlay} />
-        </ImageBackground>
+        <ImageBackground source={image} style={[styles.cover, { height: width / 1.65 }]} resizeMode="cover" accessibilityLabel={`${character.name} 채널 사진`} />
         <View style={styles.profileRow}>
           <Avatar size={70} imageSource={image} name={character.name} />
           <View style={styles.profileText}>
@@ -50,17 +49,16 @@ export const CharacterChannelScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 32 },
-  cover: { height: 210, justifyContent: 'flex-end' },
-  coverOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.22)' },
+  cover: { width: '100%', backgroundColor: colors.peachLight },
   profileRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 20 },
   profileText: { marginLeft: 14, flex: 1 },
   name: { fontSize: 22, fontWeight: '700', color: colors.textPrimary },
-  role: { marginTop: 4, fontSize: 13, color: colors.textSecondary },
-  bio: { marginHorizontal: 20, marginTop: 18, fontSize: 15, lineHeight: 23, color: colors.textSecondary },
-  notice: { marginHorizontal: 20, marginTop: 28, padding: 20, borderRadius: 14, backgroundColor: colors.backgroundSecondary },
+  role: { marginTop: 6, fontSize: 14, color: colors.textSecondary },
+  bio: { marginHorizontal: 20, marginTop: 22, fontSize: 15, lineHeight: 26, color: colors.textSecondary },
+  notice: { marginHorizontal: 20, marginTop: 28, padding: 22, borderRadius: 20, backgroundColor: colors.backgroundSecondary },
   noticeTitle: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
   noticeText: { marginTop: 8, fontSize: 14, lineHeight: 20, color: colors.textSecondary },
-  chatButton: { marginHorizontal: 20, marginTop: 28, minHeight: 54, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FA4669' },
+  chatButton: { marginHorizontal: 20, marginTop: 20, minHeight: 58, paddingVertical: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.peachPrimary },
   chatButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
 });
 
