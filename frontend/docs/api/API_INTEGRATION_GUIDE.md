@@ -267,6 +267,17 @@ API 메서드·경로는 API 목록에서 관리한다. 이 문서는 구현 담
 
 ## 5. 오류·상태별 프론트 처리 협의
 
+오류 응답은 Spring Boot 명세에 맞춰 최상위에 `code`, `message`를 반환한다 (`S15P31C109-105`, 2026-10-20 변경).
+
+```json
+{
+  "code": "HTTP_404",
+  "message": "Not Found"
+}
+```
+
+HTTP 서비스는 응답 본문의 `code`, `message`를 읽어 오류 상태로 매핑한다. HTTP 상태 코드도 함께 유지하며 `error.code`, `error.message`로 감싼 구조를 기대하지 않는다.
+
 | 상황 | API 계약 제안 | 프론트 연결 시 동작 |
 | --- | --- | --- |
 | 인증 만료 | HTTP 401 + 식별 가능한 오류 코드 | 합의한 갱신 또는 로그인 화면 이동 |
@@ -278,7 +289,7 @@ API 메서드·경로는 API 목록에서 관리한다. 이 문서는 구현 담
 | 음성 생성 중/실패 | `state: generating/failed` | 대기 또는 재시도 UI. 성공으로 표시하지 않음 |
 | 검색 결과 없음 | HTTP 200 + 빈 `items` | 정상적인 빈 결과 안내 |
 
-오류 코드 예시는 협의용이다. 기존 FastAPI의 `AppError`, `VALIDATION_ERROR`, `HTTP_404` 등은 [errors.py](../../../ai-service/app/core/errors.py)를 참고한다. 현재 앱은 주로 `Error.message`를 사용하므로 HTTP 상태·오류 코드를 화면 상태로 변환하는 공통 처리가 필요하다.
+표의 업무별 오류 코드는 별도 협의 대상이다. FastAPI의 `AppError`, `VALIDATION_ERROR`, `HTTP_404` 등은 [errors.py](../../../ai-service/app/core/errors.py)를 참고한다. 현재 앱은 주로 JavaScript `Error.message`를 사용하므로 서버 응답의 `message`와 `code`, HTTP 상태를 앱 오류 객체와 화면 상태로 변환하는 공통 처리가 필요하다.
 
 ## 6. 프론트에서 우선 연결할 순서
 
