@@ -4,6 +4,7 @@ DB 테이블(models.py)이 "저장하는 모양"이라면 여기는 "주고받�
 
 - 기억 후보(MemoryCandidate, ExtractionResult): LLM 추출 결과 → 저장 로직 입력
 - 기억 Context(ContextRequest, MemoryContext): 기억 모듈 → 페르소나 모듈 (답변 생성 입력)
+- 기억 저장·조회(MemoryEventCreate, MemoryEventList, MemoryEventHistory): /memory/events API 입출력
 
 형식·근거·정책 검증 중 "형식"을 여기서 맡는다. 근거·정책 검증은 service에서 한다.
 설계 배경은 docs/memory-schema.md, 페르소나 쪽 계약은 docs/memory-context-contract.md 참고.
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MemoryKind = Literal["schedule", "preference", "fact"]
 CandidateAction = Literal["create", "correct", "cancel", "delete"]
 ContextStatus = Literal["ok", "empty", "unavailable"]
+VersionStatus = Literal["active", "superseded", "cancelled"]
 
 
 def _require_timezone(value: datetime | None) -> datetime | None:
@@ -151,3 +153,77 @@ class MemoryContext(BaseModel):
         if self.status == "unavailable" and not self.message:
             raise ValueError("status가 unavailable이면 message에 원인을 적어야 합니다.")
         return self
+
+
+# ---------------------------------------------------------------------------
+# 기억 저장·조회: /memory/events API (S15P31C109-77)
+# ---------------------------------------------------------------------------
+
+
+class MemoryEventCreate(BaseModel):
+    """새 사건 1개와 첫 버전(v1, active)을 저장하는 요청.
+
+    같은 사건인지 판단하지 않는다. 같은 요청을 두 번 보내면 사건이 2개 생긴다.
+    기존 사건 확인은 추출 단계(S15P31C109-79), 정정·취소·삭제는 S15P31C109-78에서 한다.
+    """
+
+    # str_strip_whitespace: 앞뒤 공백을 지운 뒤 길이를 검사한다. "   "는 빈 값으로 거부된다.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    user_id: int = Field(gt=0)
+    character_id: int = Field(gt=0)
+    kind: MemoryKind
+    event_key: str = Field(min_length=1, max_length=100, description="후보 검색용 힌트. 사건 확정 근거가 아니다")
+    content: str = Field(min_length=1, max_length=500, description="자연어 사실")
+    event_at: datetime | None = Field(default=None, description="schedule이면 필수, 그 외에는 넣지 않는다. 시간대 포함")
+    source_message_id: int = Field(gt=0, description="근거가 된 사용자 메시지 ID")
+
+    @field_validator("event_at")
+    @classmethod
+    def _tz(cls, value: datetime | None) -> datetime | None:
+        return _require_timezone(value)
+
+    @model_validator(mode="after")
+    def _check_event_at(self) -> "MemoryEventCreate":
+        if self.kind == "schedule" and self.event_at is None:
+            raise ValueError("schedule 기억에는 event_at이 필요합니다.")
+        if self.kind != "schedule" and self.event_at is not None:
+            raise ValueError(f"{self.kind} 기억에는 event_at을 넣지 않습니다.")
+        return self
+
+
+class MemoryEventList(BaseModel):
+    """사용자·캐릭터별 활성 기억 목록. 삭제된 사건과 active가 아닌 버전은 빠진다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int
+    character_id: int
+    facts: list[MemoryFact] = Field(default_factory=list)
+
+
+class MemoryVersionItem(BaseModel):
+    """사건 이력의 버전 하나."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: int
+    version: int
+    content: str
+    event_at: datetime | None = None
+    status: VersionStatus
+    source_message_id: int
+    created_at: datetime
+
+
+class MemoryEventHistory(BaseModel):
+    """사건 하나의 전체 버전 이력 (version 오름차순). 삭제된 사건은 조회되지 않는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: int
+    user_id: int
+    character_id: int
+    kind: MemoryKind
+    event_key: str
+    versions: list[MemoryVersionItem]
