@@ -71,12 +71,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   name: {
-    fontSize: fontSize.heading,
+    fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
   englishName: {
-    fontSize: fontSize.sm,
+    fontSize: fontSize.xs,
     color: colors.textSecondary,
     marginLeft: spacing.xs,
     fontWeight: fontWeight.medium,

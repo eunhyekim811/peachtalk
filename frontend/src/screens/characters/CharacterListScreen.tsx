@@ -115,12 +115,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   userName: {
-    fontSize: fontSize.largeHeading,
+    fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
   userStatus: {
-    fontSize: fontSize.body,
+    fontSize: fontSize.sm,
     color: colors.textSecondary,
     marginTop: 6,
   },
@@ -137,12 +137,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sectionTitle: {
-    fontSize: fontSize.heading,
+    fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
   sectionCount: {
-    fontSize: fontSize.title,
+    fontSize: fontSize.xs,
     color: colors.peachPrimary,
     fontWeight: fontWeight.bold,
     marginLeft: 6,
