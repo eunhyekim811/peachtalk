@@ -133,10 +133,10 @@ pytest
 
 ## 오류 응답 형식
 
-모든 오류는 아래 모양으로 응답한다. (Spring 연동 담당과 합의)
+모든 오류는 아래 모양으로 응답한다. Spring 쪽 API 명세와 같은 모양이다. (2026-10-20 변경, S15P31C109-105)
 
 ```json
-{"error": {"code": "MEMORY_NOT_FOUND", "message": "기억을 찾을 수 없습니다."}}
+{"code": "MEMORY_NOT_FOUND", "message": "기억을 찾을 수 없습니다."}
 ```
 
 모듈에서는 `app.core.errors.AppError`를 던지면 된다.
