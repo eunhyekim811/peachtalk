@@ -1,15 +1,52 @@
 """장기기억 모듈 API. 담당: 윤성용
 
 주소는 main.py에서 /memory 접두사로 연결된다.
-입출력 형식은 schemas.py, 처리 로직은 service.py에 둔다.
+입출력 형식은 schemas.py, 처리 로직은 service.py에 둔다. 라우터는 값을 꺼내 넘기기만 한다.
 """
 
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, status
+from sqlalchemy.orm import Session
+
+from app.core.db import get_session
+from app.memory import service
+from app.memory.schemas import MemoryEventCreate, MemoryEventHistory, MemoryEventList, MemoryFact
 
 router = APIRouter()
+
+SessionDep = Annotated[Session, Depends(get_session)]
+UserId = Annotated[int, Query(gt=0, description="사용자 ID")]
+CharacterId = Annotated[int, Query(gt=0, description="캐릭터 ID")]
 
 
 @router.get("/ping")
 def ping() -> dict[str, str]:
-    """모듈 연결 확인용. 실제 기능은 S15P31C109-31 이후 추가한다."""
+    """모듈 연결 확인용."""
     return {"module": "memory"}
+
+
+@router.post("/events", status_code=status.HTTP_201_CREATED)
+def create_event(body: MemoryEventCreate, session: SessionDep) -> MemoryFact:
+    """사건 1개와 첫 버전(v1, active)을 저장한다. 같은 사건인지는 판단하지 않는다."""
+    return service.create_event(session, body)
+
+
+@router.get("/events")
+def list_active_events(user_id: UserId, character_id: CharacterId, session: SessionDep) -> MemoryEventList:
+    """이 사용자·캐릭터의 활성 기억 목록. 없으면 빈 목록(200)이다."""
+    return service.list_active_events(session, user_id, character_id)
+
+
+@router.get(
+    "/events/{event_id}/versions",
+    responses={404: {"description": "남의 사건, 삭제된 사건, 없는 사건 (구분하지 않음)"}},
+)
+def get_event_history(
+    event_id: Annotated[int, Path(gt=0, description="사건 ID")],
+    user_id: UserId,
+    character_id: CharacterId,
+    session: SessionDep,
+) -> MemoryEventHistory:
+    """사건 하나의 전체 버전 이력 (version 오름차순)."""
+    return service.get_event_history(session, event_id, user_id, character_id)
