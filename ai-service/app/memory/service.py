@@ -8,15 +8,18 @@
 규칙 (자세한 내용은 docs/memory-schema.md)
 - 조회는 항상 user_id·character_id를 함께 조건으로 건다. 다른 사용자·캐릭터의 기억은 보이지 않는다.
 - 남의 사건, 삭제된 사건, 없는 사건은 모두 같은 404로 답한다. 존재 여부를 드러내지 않기 위해서다.
+- 응답의 시각은 설정 시간대(APP_TIMEZONE)로 바꿔 내보낸다. DB는 UTC로 돌려줄 수 있다.
 """
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.memory.models import MemoryEvent, MemoryVersion
 from app.memory.schemas import (
@@ -41,6 +44,11 @@ def _db_errors() -> Iterator[None]:
         ) from exc
 
 
+def _to_app_tz(value: datetime | None) -> datetime | None:
+    """같은 순간을 설정 시간대로 표시한다. 예: 05:00Z → 14:00+09:00"""
+    return value.astimezone(get_settings().tz) if value is not None else None
+
+
 def _to_fact(event: MemoryEvent, version: MemoryVersion) -> MemoryFact:
     return MemoryFact(
         event_id=event.id,
@@ -48,7 +56,7 @@ def _to_fact(event: MemoryEvent, version: MemoryVersion) -> MemoryFact:
         version=version.version,
         kind=event.kind,
         content=version.content,
-        event_at=version.event_at,
+        event_at=_to_app_tz(version.event_at),
         source_message_id=version.source_message_id,
         # 보류 중인 정정을 기록하는 곳이 아직 없다. S15P31C109-79에서 채운다.
         pending_review=False,
@@ -130,10 +138,10 @@ def get_event_history(
                 version_id=v.id,
                 version=v.version,
                 content=v.content,
-                event_at=v.event_at,
+                event_at=_to_app_tz(v.event_at),
                 status=v.status,
                 source_message_id=v.source_message_id,
-                created_at=v.created_at,
+                created_at=_to_app_tz(v.created_at),
             )
             for v in event.versions  # models.py에서 version 순으로 정렬해 둠
         ]

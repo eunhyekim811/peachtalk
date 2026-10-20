@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.memory import service
 from app.memory.models import MemoryEvent, MemoryVersion
@@ -61,12 +62,25 @@ def test_create_event_saves_first_active_version(db_session: Session) -> None:
     assert [(v.version, v.status) for v in event.versions] == [(1, "active")]
 
 
-def test_event_at_keeps_the_same_moment(db_session: Session) -> None:
-    fact = service.create_event(db_session, _message_101()[0])
+def test_event_at_is_shown_in_app_timezone_after_db_round_trip(db_session: Session) -> None:
+    service.create_event(db_session, _message_101()[0])
 
-    # DB는 UTC로 돌려줄 수 있다. 표시 시간대가 아니라 같은 순간인지 비교한다.
+    fact = service.list_active_events(db_session, USER_A, CHAR_1).facts[0]
+
+    # 개발 DB는 UTC로 돌려준다. 응답은 같은 순간을 설정 시간대(기본 Asia/Seoul)로 표시해야 한다.
+    assert fact.event_at.isoformat() == "2026-10-19T14:00:00+09:00"
+
+
+def test_app_timezone_setting_changes_display_not_moment(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service.create_event(db_session, _message_101()[0])
+    monkeypatch.setattr(get_settings(), "app_timezone", "UTC")
+
+    fact = service.list_active_events(db_session, USER_A, CHAR_1).facts[0]
+
+    assert fact.event_at.isoformat() == "2026-10-19T05:00:00+00:00"
     assert fact.event_at == datetime(2026, 10, 19, 14, 0, tzinfo=KST)
-    assert fact.event_at.tzinfo is not None
 
 
 # --- 활성 조회 --------------------------------------------------------------------
