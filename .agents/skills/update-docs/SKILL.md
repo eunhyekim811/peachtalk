@@ -18,7 +18,7 @@ description: 세션 중 바뀐 결정 사항을 명세서(docs/specs)와 아키�
 ## 2. 구버전 보관
 - 현재 버전은 문서 제목의 `(현재 기준: vN, 날짜)`에서 확인하고, 새 버전은 vN+1로 한다.
 - 명세서: `docs/specs/spec_latest.md` → `docs/specs/archive/spec_vN.md`로 복사
-- 아키텍처: `architecture_latest.md`, `architecture_latest.png` → `docs/architecture/archive/architecture_vN.md`, `.png`로 복사
+- 아키텍처: `docs/architecture/architecture_latest.md`, `docs/architecture/architecture_latest.png` → `docs/architecture/archive/architecture_vN.md`, `.png`로 복사
 - 영향이 없는 문서는 보관하지 않는다.
 - 보관 대상이 이미 있으면 덮어쓰지 말고 버전 충돌을 알린다. 원본이 누락되면 임의로 생성하지 않는다.
 
@@ -30,7 +30,7 @@ description: 세션 중 바뀐 결정 사항을 명세서(docs/specs)와 아키�
 - 아키텍처의 `아직 그림에 없거나 미확정인 것`에서 확정된 항목은 지운다.
 
 ## 4. 사용자에게 알릴 것
-- 이 프로젝트의 운영 방침에 따라 png 다이어그램은 사람이 수정한다. 그림 수정이 필요하면 바뀐 부분을 알려 주고, `architecture_latest.png`가 아직 이전 그림이라고 알린다.
+- 이 프로젝트의 운영 방침에 따라 png 다이어그램은 사람이 수정한다. 그림 수정이 필요하면 바뀐 부분을 알려 주고, `docs/architecture/architecture_latest.png`가 아직 이전 그림이라고 알린다.
 - `docs/team.md`의 기능 담당표가 영향을 받으면 알린다. 직접 수정하지 않는다.
 
 ## 5. 마무리
