@@ -31,6 +31,7 @@ ai-service/
 │   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
 │   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...
 ├── docs/                   설계 문서·SQL 연습 파일
+├── eval/scenarios/         기억 평가 시나리오 (형식·채점: docs/memory-eval-guide.md)
 └── tests/                  자동 테스트
 ```
 
