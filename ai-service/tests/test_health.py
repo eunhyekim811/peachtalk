@@ -26,4 +26,4 @@ def test_unknown_route_uses_common_error_format() -> None:
     response = client.get("/does-not-exist")
 
     assert response.status_code == 404
-    assert response.json() == {"error": {"code": "HTTP_404", "message": "Not Found"}}
+    assert response.json() == {"code": "HTTP_404", "message": "Not Found"}

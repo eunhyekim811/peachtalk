@@ -23,7 +23,7 @@ def test_health_db_without_database_url(monkeypatch: pytest.MonkeyPatch) -> None
     response = client.get("/health/db")
 
     assert response.status_code == 503
-    assert response.json()["error"]["code"] == "DB_NOT_CONFIGURED"
+    assert response.json()["code"] == "DB_NOT_CONFIGURED"
 
 
 def test_health_db_when_database_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -33,4 +33,4 @@ def test_health_db_when_database_is_down(monkeypatch: pytest.MonkeyPatch) -> Non
     response = client.get("/health/db")
 
     assert response.status_code == 503
-    assert response.json()["error"]["code"] == "DB_UNAVAILABLE"
+    assert response.json()["code"] == "DB_UNAVAILABLE"

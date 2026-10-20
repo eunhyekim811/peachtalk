@@ -1,8 +1,9 @@
 """공통 오류 응답 형식.
 
-모든 오류는 다음 모양으로 응답한다. (Spring 연동 담당과 합의, 2026-10-19)
+모든 오류는 다음 모양으로 응답한다. Spring 쪽 API 명세(오양호 Notion 가이드)와 같은 모양이다.
+(2026-10-20 변경, S15P31C109-105. 이전에는 {"error": {...}}로 한 번 감쌌다.)
 
-    {"error": {"code": "MEMORY_NOT_FOUND", "message": "기억을 찾을 수 없습니다."}}
+    {"code": "MEMORY_NOT_FOUND", "message": "기억을 찾을 수 없습니다."}
 
 각 모듈은 AppError를 던지기만 하면 되고, 응답 변환은 register_error_handlers가 맡는다.
 """
@@ -31,7 +32,7 @@ class AppError(Exception):
 def error_response(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
-        content={"error": {"code": code, "message": message}},
+        content={"code": code, "message": message},
     )
 
 
