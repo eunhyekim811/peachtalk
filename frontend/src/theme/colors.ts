@@ -7,6 +7,10 @@ export const colors = {
   cardSubtle: '#FFFAFC',
   surfaceGlass: 'rgba(255, 250, 252, 0.92)',
   white: '#FFFFFF',
+  authAccent: '#FF478B',
+  authLabel: '#6F626A',
+  authCopyright: '#BD8FA3',
+  authInputBorder: '#FFB5D2',
   avatarPlaceholder: '#F7D1E3',
   chatBackground: '#FCE6EF',
 
