@@ -1,6 +1,6 @@
 # Jenkins 검증 파이프라인 (115번)
 
-관련 Jira: S15P31C109-115. 기준 dev: 8fa22d7. 설계는 [114번 문서](../docs/cicd-pipeline-design.md)를 따른다.
+관련 Jira: S15P31C109-115. 기준 dev: 6a824ed, 아키텍처 v3. 설계는 [114번 문서](../docs/cicd-pipeline-design.md)를 따른다.
 
 ## 현재 구현 범위
 
@@ -53,3 +53,12 @@ DB 데이터는 tmpfs이며 종료 시 폐기된다. 비밀번호는 CI에서만
 현재 가능한 검증은 Bash 문법·Compose 구성 검사·소스 대조다. Jenkins 전용 DSL은 일반 Groovy 구문 검사만으로 검증 완료라고 하지 않는다.
 
 공식 근거: [Jenkins Pipeline 문법](https://www.jenkins.io/doc/book/pipeline/syntax/), [JUnit 결과](https://www.jenkins.io/doc/pipeline/steps/junit/), [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/).
+
+## 아키텍처 v3 적용 (2026-10-21)
+
+- public은 Spring·Batch, ai는 FastAPI만 읽고 쓴다. FastAPI가 public을 조회하는 테스트·설정을 인프라에서 추가하지 않는다. 페르소나·대화 이력은 메인 API 요청으로 전달한다.
+- CI는 임시 DB의 공통 테스트 계정으로 담당자 테스트를 실행한다. 이 테스트 성공은 서비스별 DB 계정 권한·스키마 접근 차단 검증을 의미하지 않는다. 서버용 권한은 별도 설정·검증한다.
+- AI 입력·출력 안전성과 차단 판단은 FastAPI, 이용 정책·메시지 상태 저장은 Spring 책임이다. 해당 업무 테스트는 담당자 산출물을 사용한다.
+- 현재 채팅 흐름에서 TTS·S3는 후속이다. 단위·DB 테스트 단계에 실제 GMS·TTS·S3 키를 요구하거나 제공하지 않는다. 향후 외부 연동 테스트는 별도 자격증명·격리 조건을 확보한 뒤 구성한다.
+- 기억 추출·저장은 응답 후 비동기다. /health와 단일 채팅 응답만으로 비동기 처리 완료를 주장하지 않는다. 기능 완료 검증은 담당자 테스트로 확인한다.
+- 별도 Batch 실행 정보는 계속 인수 대기다. Jenkins 테스트 준비 때문에 실행 방식을 임의 구현하지 않는다.
