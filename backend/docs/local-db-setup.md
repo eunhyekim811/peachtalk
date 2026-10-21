@@ -1,6 +1,6 @@
 # 백엔드 로컬 DB·Redis·Flyway 설정
 
-## 1. 한 일
+## 1. 설정
 
 ### 의존성 추가 (`pom.xml`)
 
@@ -78,14 +78,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 Spring은 Redis를 처음 사용할 때 연결하므로 시작 로그만으로는 확인되지 않는다. 팀 compose에서 Redis 호스트 포트(6379)가 열린 뒤 별도로 확인한다. **(미확인)**
 
-## 4. 겪은 문제
-
-| 증상 | 원인 | 해결 |
-| --- | --- | --- |
-| `ports are not available ... 127.0.0.1:5432` | PC에 설치된 PostgreSQL 서비스(`postgresql-x64-18`)가 5432 사용 중 | 해당 서비스를 중지한 뒤 compose 재실행 |
-| `Port 8080 was already in use` | 다른 프로젝트 컨테이너가 8080 사용 중 | 그 컨테이너를 중지 |
-
-## 5. 참고
+## 4. 참고
 
 - 기존 테스트 `PeachtalkApplicationTests`는 앱 전체를 띄우므로 이제 DB가 실행 중이어야 통과한다.
 - Spring의 `public` 스키마 사용은 AI 쪽 문서의 가정이며 백엔드에서 최종 확인이 필요하다. AI 서비스는 `ai` 스키마를 쓴다.
