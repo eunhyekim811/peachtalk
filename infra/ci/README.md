@@ -8,7 +8,7 @@
 JUnit 결과와 소스 SHA를 보관하고 성공·실패·취소 후 이 빌드의 CI 프로젝트만 정리한다.
 62번의 Batch 답변을 기다리더라도 메인 API·AI 검증은 준비할 수 있다.
 
-실제 Jenkins 잡 실행은 아직 미검증이다. Jenkins 컨트롤러를 설치하거나 임의 주소로 연결하지 않는다.
+2026-10-21 로컬 WSL Jenkins #1에서 성공 경로를 검증했다. 상세 결과와 남은 검증은 아래 실제 잡 검증 결과를 참고한다.
 GitLab 상태·실행 링크 보고는 116번에서 채택 플러그인/API와 정확한 커밋 SHA로 연결한다. 현재 보고가 구현됐다는 뜻은 아니다.
 이미지 push·EC2 배포·자격증명 주입·Batch 실행은 포함하지 않는다. 115번 전체 완료는 실제 잡 검증과 남은 이미지 빌드 연결을 확인한 뒤 판단한다.
 
@@ -50,7 +50,7 @@ DB 데이터는 tmpfs이며 종료 시 폐기된다. 비밀번호는 CI에서만
 4. 서로 다른 빌드·로컬 DB의 포트/프로젝트가 분리되는지 확인한다. 중단·daemon 장애로 정리가 실패하면 `.ci-state/ci-services.txt`와 정확한 CI 프로젝트를 확인해 관리자가 정리한다.
 5. 67번 입력이 준비되면 이미지 옵션 활성화 후 빌드 결과를 확인한다. 이 단계 전까지 이미지 검증 완료로 처리하지 않는다.
 
-현재 가능한 검증은 Bash 문법·Compose 구성 검사·소스 대조다. Jenkins 전용 DSL은 일반 Groovy 구문 검사만으로 검증 완료라고 하지 않는다.
+Bash 문법·Compose 구성 검사·소스 대조에 더해 Jenkins 실제 잡 성공 경로를 확인했다. 별도 Declarative linter 실행과 실패·중단 경로 검증은 아직 수행하지 않았다.
 
 공식 근거: [Jenkins Pipeline 문법](https://www.jenkins.io/doc/book/pipeline/syntax/), [JUnit 결과](https://www.jenkins.io/doc/pipeline/steps/junit/), [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/).
 
@@ -66,4 +66,13 @@ DB 데이터는 tmpfs이며 종료 시 폐기된다. 비밀번호는 CI에서만
 
 ## WSL 수동 검증 결과 (2026-10-21)
 
-사용자 실행으로 preflight, CI DB·Redis 준비, BE BUILD SUCCESS, AI pytest passed 및 cleanup을 확인했다. Python 실행 바로가기 경로로 venv를 생성할 때 ensurepip가 실패하여, 실제 설치 경로를 해석한 Python으로 생성하도록 수정했다. uv 설치 자체는 CI 필수 조건이 아니다. Jenkins 잡·리포트 수집·실패 경로 및 이미지 빌드는 아직 검증 전이다.
+사용자 실행으로 preflight, CI DB·Redis 준비, BE BUILD SUCCESS, AI pytest passed 및 cleanup을 확인했다. Python 실행 바로가기 경로로 venv를 생성할 때 ensurepip가 실패하여, 실제 설치 경로를 해석한 Python으로 생성하도록 수정했다. uv 설치 자체는 CI 필수 조건이 아니다. 이후 Jenkins 잡·리포트 수집·Stages 검증 결과는 아래에 기록한다. 실패 경로 및 이미지 빌드는 아직 검증 전이다.
+
+## Jenkins 실제 잡 검증 결과 (2026-10-21)
+
+- 사용자 제공 Jenkins #1 콘솔·Test Result·Stages 기준, 실행 커밋 b2a6078에서 Finished: SUCCESS.
+- 환경 확인 → 격리 DB·Redis Healthy → BE 2개 통과 → AI Alembic 0002 및 63개 통과 → 이미지 조건부 건너뜀 → Post Actions 정리 순으로 실행했다.
+- JUnit 화면 총 65개, 실패·건너뜀 0개. 결과 수집·산출물 보관 로그 및 Stages 단계 표시를 확인했다. 이미지 단계만 회색 건너뜀으로 표시됐다.
+- CI 컨테이너 2개와 네트워크 삭제 완료. 성공 경로의 정리를 검증한 것이며 실패·중단 경로까지 검증한 것은 아니다.
+- 로컬 Built-In Node 검증이며 운영용 에이전트 분리 검증이 아니다. 원격 GitLab의 115번 브랜치를 Jenkins 전용 workspace에 체크아웃했다.
+- 남은 작업: 실패·중단 시 후속 단계 중단/정리 확인, 67번 입력 확보 후 이미지 빌드 확인. GitLab 상태 보고·실행 링크 연결은 116번, 실제 서버 배포는 EC2 확보 후 별도 수행한다.
