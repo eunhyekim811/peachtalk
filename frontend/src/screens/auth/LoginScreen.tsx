@@ -1,3 +1,4 @@
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
 import {
   View,
@@ -5,8 +6,6 @@ import {
   TextInput,
   StyleSheet,
   TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   Image,
 } from 'react-native';
@@ -52,13 +51,12 @@ export const LoginScreen: React.FC = () => {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <KeyboardScreen
       style={styles.container}
     >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       >
         <View style={styles.brandContainer}>
           <Image
@@ -153,7 +151,7 @@ export const LoginScreen: React.FC = () => {
           </View>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 };
 

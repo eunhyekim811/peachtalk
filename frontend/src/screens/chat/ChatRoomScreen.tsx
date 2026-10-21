@@ -1,15 +1,16 @@
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   Image,
   Keyboard,
   useWindowDimensions,
 } from 'react-native';
+import { ErrorState, LoadingState } from '../../components/common/FeedbackStates';
 import { ChatMessage } from '../../types/chat';
 import { useApp } from '../../state/AppContext';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
@@ -19,6 +20,7 @@ import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { MessageBubble } from '../../components/common/MessageBubble';
+import { SlideDownNotice } from '../../components/common/SlideDownNotice';
 import { ChatInput } from '../../components/common/ChatInput';
 import { ReportModal } from '../../components/common/ReportModal';
 import { ActionSheet, ActionSheetOption } from '../../components/common/ActionSheet';
@@ -29,18 +31,30 @@ import { PopupMenu } from '../../components/common/PopupMenu';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
 
+// A route change starts a separate screen state, so a delayed response from the
+// previous character cannot replace this room's messages.
 export const ChatRoomScreen: React.FC = () => {
+  const route = useRoute<{ characterId: string }>();
+  return <ChatRoomContent key={route.params?.characterId} />;
+};
+
+const ChatRoomContent: React.FC = () => {
   const { characters, user, chatRoomSettings, reopenChatRoom } = useApp();
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const route = useRoute<{ characterId: string }>();
 
-  const characterId = (route.params?.characterId as any) || 'komi';
+  const characterId = route.params?.characterId;
   const character = characters.find((c) => c.id === characterId) || characters[0];
   const roomSettings = chatRoomSettings[character.id];
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const sendLock = useRef(false);
+  const [showSendNotice, setShowSendNotice] = useState(false);
   const [viewMode, setViewMode] = useState<'chat' | 'cinema'>('chat');
   const isCinema = viewMode === 'cinema';
 
@@ -99,14 +113,37 @@ export const ChatRoomScreen: React.FC = () => {
     setMessages(list);
   };
 
+  const reloadHistory = async () => {
+    setIsHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      await loadMessages();
+    } catch {
+      setHistoryError('대화를 불러오지 못했어요. 다시 시도해주세요.');
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  };
+
   useEffect(() => {
+    let active = true;
     reopenChatRoom(character.id);
-    loadMessages();
+    setMessages([]);
+    setIsHistoryLoading(true);
+    setHistoryError(null);
+    chatService.getMessages(character.id).then((list) => {
+      if (active) setMessages(list);
+    }).catch(() => {
+      if (active) setHistoryError('대화를 불러오지 못했어요. 다시 시도해주세요.');
+    }).finally(() => {
+      if (active) setIsHistoryLoading(false);
+    });
+    return () => { active = false; };
   }, [character.id]);
 
   // 메시지 전송
-  const handleSendMessage = async (text: string) => {
-    if (isLoading) return;
+  const sendAcceptedMessage = async (text: string) => {
+    setSendError(null);
     const clientMessageId = `msg-user-${Date.now()}`;
     pendingSearch.current = null;
     setHighlightedMessageId(null);
@@ -127,20 +164,39 @@ export const ChatRoomScreen: React.FC = () => {
       setTimeout(() => {
         if (!pendingSearch.current) flatListRef.current?.scrollToEnd({ animated: true });
       }, 100);
-    } catch (err: any) {
-      await loadMessages();
+    } catch {
+      setMessages((previous) => previous.map((message) =>
+        message.id === clientMessageId ? { ...message, status: 'failed' } : message));
+      setSendError('메시지를 보내지 못했어요. 말풍선 옆 재시도를 눌러주세요.');
     } finally {
+      sendLock.current = false;
       setIsLoading(false);
     }
   };
 
+  // state 반영을 기다리지 않고 첫 클릭에서 잠근다. 후속 입력은 큐에 넣지 않는다.
+  const handleSendMessage = (text: string): boolean => {
+    if (sendLock.current) { setShowSendNotice(true); return false; }
+    if (isHistoryLoading || historyError || !text.trim()) return false;
+    sendLock.current = true;
+    void sendAcceptedMessage(text);
+    return true;
+  };
+
   // 재전송 핸들러
   const handleRetry = async (failedMsg: ChatMessage) => {
+    if (sendLock.current) { setShowSendNotice(true); return; }
+    sendLock.current = true;
+    setIsLoading(true);
+    setSendError(null);
     try {
       await chatService.retryMessage(character.id, failedMsg.id);
       await loadMessages();
     } catch (err: any) {
-      alert(err?.message || '재전송에 실패했습니다.');
+      setSendError(err?.message || '재전송에 실패했습니다. 다시 시도해주세요.');
+    } finally {
+      sendLock.current = false;
+      setIsLoading(false);
     }
   };
 
@@ -174,6 +230,7 @@ export const ChatRoomScreen: React.FC = () => {
     },
     ...(selectedMessageForAction?.sender === 'ai'
       ? [
+          /* 음성 기능 정책 확정 전 임시 숨김
           {
             key: 'audio',
             label: '캐릭터 음성으로 듣기',
@@ -182,6 +239,7 @@ export const ChatRoomScreen: React.FC = () => {
               if (selectedMessageForAction) handlePlayAudio(selectedMessageForAction);
             },
           },
+          */
           {
             key: 'report',
             label: '메시지 신고하기',
@@ -228,10 +286,8 @@ export const ChatRoomScreen: React.FC = () => {
   ];
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <KeyboardScreen
       style={styles.container}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
     >
       <View ref={headerRef} collapsable={false}>
         <AppHeader
@@ -263,7 +319,9 @@ export const ChatRoomScreen: React.FC = () => {
       />
       </View>
 
-      {isCinema ? (
+      {isHistoryLoading ? <LoadingState message="대화를 불러오고 있어요…" /> : historyError ? (
+        <ErrorState message={historyError} onRetry={reloadHistory} />
+      ) : isCinema ? (
         <CinemaChatView
           key={`cinema-${character.id}`}
           character={character}
@@ -286,19 +344,20 @@ export const ChatRoomScreen: React.FC = () => {
             />
           </View>
         ) : null}
-        {/* 날짜 구분선 */}
-        <View style={styles.dateHeader}>
-          <View style={styles.datePill}>
-            <Text style={styles.dateText}>2026년 10월 12일 월요일</Text>
-          </View>
-        </View>
-
         {/* 대화 메시지 목록 FlatList */}
         <FlatList
         ref={flatListRef}
         data={messages}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
+          <View>
+          {(index === 0 || new Date(messages[index - 1].createdAt).toDateString() !== new Date(item.createdAt).toDateString()) && (
+            <View style={styles.dateHeader}><View style={styles.datePill}>
+              <Text style={styles.dateText}>{new Date(item.createdAt).toLocaleDateString('ko-KR', {
+                year: 'numeric', month: 'long', day: 'numeric', weekday: 'long',
+              })}</Text>
+            </View></View>
+          )}
           <MessageBubble
             message={item}
             character={character}
@@ -308,11 +367,19 @@ export const ChatRoomScreen: React.FC = () => {
             onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: character.id })}
             isHighlighted={item.id === highlightedMessageId}
           />
+          </View>
         )}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        ListEmptyComponent={<Text style={styles.emptyText}>첫 메시지를 보내 대화를 시작해보세요.</Text>}
         ListFooterComponent={isLoading ? <Text style={styles.typingText}>{character.name}가 입력하고 있어요…</Text> : null}
+        onLayout={() => {
+          // 키보드로 보이는 높이가 줄어도 마지막 메시지가 입력창 위에 오게 한다.
+          if (!pendingSearch.current && !highlightedMessageId) {
+            flatListRef.current?.scrollToEnd({ animated: false });
+          }
+        }}
         onContentSizeChange={() => {
           if (pendingSearch.current) scrollToSearchResult();
           else if (!highlightedMessageId) flatListRef.current?.scrollToEnd({ animated: false });
@@ -329,11 +396,20 @@ export const ChatRoomScreen: React.FC = () => {
       </View>
       )}
 
+      {sendError && <Text style={styles.sendError} accessibilityRole="alert">{sendError}</Text>}
       {/* 둥근 Capsule 형태의 입력창 */}
       <ChatInput
         onSend={handleSendMessage}
         isLoading={isLoading}
+        disabled={isHistoryLoading || !!historyError}
+        onSendBlocked={() => setShowSendNotice(true)}
         remainingQuota={30}
+      />
+
+      <SlideDownNotice
+        visible={showSendNotice}
+        onHidden={() => setShowSendNotice(false)}
+        message="잠시 후에 이용해주세요."
       />
 
       <ChatSearchModal
@@ -389,7 +465,7 @@ export const ChatRoomScreen: React.FC = () => {
         }}
         onCancel={() => setIsResetConfirmVisible(false)}
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 };
 
@@ -417,6 +493,8 @@ const styles = StyleSheet.create({
   listContent: {
     paddingVertical: spacing.sm,
   },
+  emptyText: { padding: spacing.xxl, textAlign: 'center', color: colors.textSecondary },
+  sendError: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, color: colors.error, backgroundColor: colors.backgroundSecondary, fontSize: fontSize.xs },
   typingText: { padding: spacing.lg, color: colors.textSecondary, fontSize: fontSize.xs },
 });
 

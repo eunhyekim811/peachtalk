@@ -1,8 +1,7 @@
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
 import {
   Image,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -80,7 +79,7 @@ export const ProfileEditScreen: React.FC = () => {
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
+    <KeyboardScreen style={styles.container}>
       <AppHeader
         title="프로필 편집"
         onBack={() => navigation.goBack()}
@@ -90,7 +89,7 @@ export const ProfileEditScreen: React.FC = () => {
           accessibilityLabel: '프로필 저장',
         }]}
       />
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={[styles.cover, { backgroundColor: user.avatarBgColor || colors.backgroundTertiary }]}>
           {backgroundImageUri ? (
             <Image source={{ uri: backgroundImageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
@@ -172,7 +171,7 @@ export const ProfileEditScreen: React.FC = () => {
           </View>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 };
 

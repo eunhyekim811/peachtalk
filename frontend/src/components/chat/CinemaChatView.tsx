@@ -80,7 +80,8 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
             </TouchableOpacity>
           )}
           {!tiny && <View style={styles.controls}>
-            {hasVoice ? (
+            {/* 정책 확정 전 임시 숨김. 확정 후 주석을 해제합니다.
+{hasVoice ? (
               <TouchableOpacity
                 style={styles.audioButton}
                 onPress={() => onPlayAudio(message)}
@@ -94,6 +95,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
                 </Text>
               </TouchableOpacity>
             ) : <View style={styles.controlsSpacer} />}
+            */}
             <View style={styles.paging}>
               <TouchableOpacity
                 style={styles.previous}
@@ -128,7 +130,7 @@ const styles = StyleSheet.create({
   scene: { flex: 1, minHeight: 0, justifyContent: 'flex-end', overflow: 'hidden' },
   portrait: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   pinkWash: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', backgroundColor: 'rgba(255, 226, 239, 0.28)' },
-  dialogueWrap: { marginHorizontal: 12, marginBottom: 12, paddingTop: 22 },
+  dialogueWrap: { marginHorizontal: 12, marginBottom: 14, paddingTop: 22 },
   dialogueWrapCompact: { marginBottom: 6, paddingTop: 16 },
   speaker: {
     position: 'absolute', zIndex: 1, top: 0, left: 18, flexDirection: 'row', alignItems: 'center',
@@ -136,7 +138,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5, borderColor: colors.white,
   },
   speakerName: { color: colors.white, fontSize: 16, fontWeight: '700', maxWidth: 140 },
-  dialogueCard: { backgroundColor: colors.surfaceGlass, borderRadius: 26, borderWidth: 1.5, borderColor: colors.white, paddingHorizontal: 18, paddingTop: 30, paddingBottom: 14 },
+  dialogueCard: { backgroundColor: colors.surfaceGlass, borderRadius: 26, borderWidth: 1.5, borderColor: colors.white, paddingHorizontal: 18, paddingTop: 32, paddingBottom: 18 },
   dialogueCardCompact: { paddingTop: 18, paddingBottom: 6 },
   dialogueContent: { paddingBottom: 8 },
   dialogueText: { color: colors.textPrimary, fontSize: 18, lineHeight: 29, letterSpacing: -0.3 },

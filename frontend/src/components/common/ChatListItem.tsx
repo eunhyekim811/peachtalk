@@ -88,7 +88,8 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.xl,
+    minHeight: 108,
+    paddingVertical: spacing.xl + 2,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -96,7 +97,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     flex: 1,
-    marginLeft: spacing.md,
+    marginLeft: spacing.lg,
     justifyContent: 'center',
   },
   topRow: {
