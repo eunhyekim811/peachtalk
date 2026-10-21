@@ -1,47 +1,42 @@
 # BE 서비스 실행 정보 인수 기록
 
-- 관련 Jira: S15P31C109-62 / 후속 구성: S15P31C109-67
-- 확인일: 2026-10-20, 저장소 기준: origin/dev 25f295c (S15P31C109-108 병합 포함)
-- 근거: 사용자 전달 BE 담당자 답변, Docker 실행 확정 및 최신 dev 코드 정적 검토
-- 범위: 현재 확보한 실행 정보 정리. 빌드·기동·기능 테스트는 수행하지 않았다.
+- Jira: S15P31C109-62 / 후속: S15P31C109-67
+- 확인일: 2026-10-21 / 소스 기준: dev 8fa22d7
+- 근거: BE 담당자 답변과 저장소 정적 검토. 이번 문서 작업에서 빌드·서비스 실행은 하지 않았다.
 
-## 1. 확인된 정보
+## 1. 메인 API 정보 확보 완료
 
-| 항목 | 확인 내용 |
+| 항목 | 인수 내용·근거 |
 |---|---|
-| Java | 21 ([pom.xml](../../backend/pom.xml)에서 확인). 상세 이미지·패치 버전은 컨테이너 구성 시 확인 |
-| Spring Boot | 4.1.1 (pom.xml의 parent에서 담당자 전달값과 일치 확인) |
-| Maven | 3.9.15. mvnw·mvnw.cmd 및 [.mvn/wrapper/maven-wrapper.properties](../../backend/.mvn/wrapper/maven-wrapper.properties)의 distributionUrl 확인 |
-| Spring 포트 | 8080, context-path /api ([application.properties](../../backend/src/main/resources/application.properties)에서 확인) |
-| PostgreSQL 포트 | 기존 컨테이너 내부 5432. 같은 Compose 네트워크에서 db:5432 사용 |
-| 개발 실행 방향 | Spring도 Docker로 실행하고 기존 Redis·PostgreSQL에 연결하는 방향으로 확정. 실제 구성·연결은 67번에서 검증 |
-| Redis 연결 | 같은 Compose 네트워크의 redis:6379 사용. 이 방식에는 PC 접속용 Redis 포트 추가가 필요하지 않음 |
+| 코드·빌드 | backend/, Java 21·Spring Boot 4.1.1, Maven Wrapper 3.9.15. [pom.xml](../../backend/pom.xml), [.mvn/wrapper/maven-wrapper.properties](../../backend/.mvn/wrapper/maven-wrapper.properties) |
+| 실행·테스트 | backend/에서 ./mvnw spring-boot:run / ./mvnw test. [실행 안내](../../backend/docs/local-db-setup.md), MR !37에서 확인. 앱 전체 테스트는 DB 필요 |
+| 프로파일·포트 | 기본 local, 8080, context-path /api. [application.properties](../../backend/src/main/resources/application.properties) |
+| 설정 주입 | [backend/.env.example](../../backend/.env.example) 및 [application-local.properties](../../backend/src/main/resources/application-local.properties). OS 환경변수로 주입 가능 |
+| DB 변수 | DB_HOST, DB_PORT, DB_NAME, DB_USERNAME, DB_PASSWORD |
+| Redis 변수 | REDIS_HOST, REDIS_PORT |
+| Docker 연결 방향 | Spring도 Docker로 실행. 같은 Compose 네트워크에서 DB_HOST=db, DB_PORT=5432, REDIS_HOST=redis, REDIS_PORT=6379. Redis 호스트 포트 추가 불필요 |
 
-## 2. 기존 DB·Redis 준비 상태
+현재 .env.example의 localhost는 PC 직접 실행 예시다. 컨테이너에서는 위 내부 주소로 주입한다. 실제 비밀값은 문서·Git에 기록하지 않는다.
 
-근거: [로컬 Compose](../compose.local.yaml), [실행 안내](../README.md).
+## 2. 초기화·스키마·확인 방법 인수 완료
 
-- 프로젝트 이름 peachtalk-local, DB·Redis 컨테이너와 개별 데이터 볼륨이 구성되어 있다.
-- Redis 7.4는 로컬 검증값이며 AOF·/data 볼륨·PING 헬스체크를 사용한다. 호스트 포트와 인증은 미설정이다.
-- Redis 정상 재시작 후 테스트 값 유지까지 확인된 상태다. Spring 연결·토큰 업무 기능은 아직 검증하지 않았다.
-- 이전 BE 답변 기준 Redis는 로그인 토큰 및 로그아웃·탈퇴·차단 토큰 블랙리스트 용도이며 보존을 희망한다. 대화 횟수 카운터는 미정이다.
-- 위 로컬 설정을 공용 서버의 최종 인증·보존 정책으로 확정한 것은 아니다.
+- 담당자 답변: 별도 수동 초기화 없음. Spring 시작 시 Flyway가 제공된 SQL을 public 스키마에 적용하며 Redis는 초기화 불필요.
+- Spring의 public/Flyway 관리는 설정 및 담당자 답변으로 확인했다. AI는 ai/Alembic을 사용한다. 실행 문서의 'public 최종 확인 필요'는 답변 이전 문구로 구분하며 같은 질문을 반복하지 않는다.
+- 현재 backend/src/main/resources/db/migration/에는 .gitkeep만 있다. 아직 업무 SQL이 없으므로 업무 테이블 생성 완료로 표시하지 않는다. 추가 SQL은 담당자 산출물을 그대로 사용한다.
+- GET /api/health의 status UP은 서버 생존 확인이다. DB·Redis 연결 성공을 보장하지 않는다.
+- DB 시작 로그와 public.flyway_schema_history는 DB/Flyway 동작 근거다. 해당 이력 테이블만으로 모든 업무 테이블 생성 완료를 판단하지 않는다.
+- Redis는 지연 연결하므로 Spring 시작 로그만으로 검증하지 않는다. 실제 Spring Redis 접속 확인은 67번에서 수행하고, 인프라 PING과 토큰 기능 검증을 구분한다.
+- 현재 구성·격리된 CI 테스트 준비를 위해 테이블 목록이나 Flyway 초기화를 추가로 질문할 필요 없다. 실제 오류·상충 근거가 생기면 먼저 저장소와 결과를 대조한다.
 
-## 3. 아직 받을 내용
+## 3. 남은 외부 인수: 별도 Batch
 
-| 항목 | 현재 상태·다음 처리 |
-|---|---|
-| BE 코드·실행 README | backend/ 초기 코드·pom.xml·Wrapper·기본 설정을 수령했다. backend/README.md는 아직 없으며 담당자가 설정 완료 후 공유 예정 |
-| 빌드·실행 명세 | Maven Wrapper 및 Spring Boot Maven 플러그인 존재 확인. 담당자 실행 안내·프로파일·산출물 실행 절차는 README 수령 후 확인. 이번 작업에서 빌드하지 않음 |
-| 연결 설정 | 현재 pom.xml에는 DB·Redis 클라이언트 의존성이 없으며 application.properties에도 연결 설정이 없다. 담당자 구현·환경변수명 수령 후 반영. 비밀값은 기록하지 않음 |
-| 배치 실행 방식 | 답변 미수령. 현재 아키텍처는 별도 Spring Batch 서버를 표시하지만 실제 구현·실행 단위는 BE 담당자 확인 후 구성 |
-| 상태 확인 | [HealthController](../../backend/src/main/java/com/peachfive/peachtalk/common/HealthController.java)에서 GET /api/health → HTTP 200, status: UP 확인. DB 확인은 S15P31C109-110 후속으로 명시돼 있으며 현재 서버 응답 확인용이다. 실제 호출은 미수행 |
+최신 아키텍처 MD는 별도 Spring Batch 서버의 선제발화 계획 생성·저장, FastAPI 메시지 생성 요청, FCM 푸시 발송을 명시한다. 분리 여부를 다시 질문하지 않는다.
 
-이미 답변받은 버전·포트·Docker 실행 여부는 반복 질문하지 않는다. README 수령 후 부족한 실행 필수 정보만 확인한다.
+- 양호님 답변 대기: 코드 위치·실행 명령/프로파일·자동 예약 또는 외부 호출 조건·필수 환경변수.
+- 담당자가 README·.env.example·MR로 공유하면 먼저 읽고 없는 필수 정보만 확인한다.
+- Batch 준비가 끝나기 전 메인 API·AI 테스트용 Jenkinsfile 작성까지 중단할 필요는 없다.
 
-## 4. 역할과 후속 작업
+## 4. 역할·완료 범위
 
-- 62번: 현재 수령한 정보는 기록 완료. BE 초기 코드는 수령했고 README·필수 연결 설정 인수는 남아 있으며 티켓 전체 완료를 의미하지 않는다.
-- 67번: 인프라 담당이 수령한 실행 명세로 Dockerfile·.dockerignore·Compose를 작성하고 빌드·연결을 검증한다.
-- BE 담당: 애플리케이션·Redis 클라이언트·토큰 로직·스키마·마이그레이션·기능 테스트를 담당한다. 인프라에서 임의 구현하지 않는다.
-- 이번 변경은 문서만 포함하며 기존 Compose·데이터 볼륨·Redis 포트를 변경하지 않는다.
+62번은 메인 API 입력 정보 확보, Batch 인수 대기 상태다. 티켓 전체 완료나 상태 자동 변경은 하지 않는다.
+인프라는 67번 Dockerfile·Compose 및 115번 격리된 테스트 환경을 구성·검증한다. 앱·SQL·업무 테스트를 임의 변경하지 않는다.
