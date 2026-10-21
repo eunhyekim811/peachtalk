@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
+  TouchableOpacity,
   StyleSheet,
   FlatList,
   Platform,
@@ -72,6 +73,9 @@ const ChatRoomContent: React.FC = () => {
   const [menuTop, setMenuTop] = useState(64);
   const searchScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSearch = useRef<{ id: string; attempts: number } | null>(null);
+  const refreshLock = useRef(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
   const scrollToSearchResult = () => {
     if (!pendingSearch.current) return;
@@ -111,6 +115,34 @@ const ChatRoomContent: React.FC = () => {
   const loadMessages = async () => {
     const list = await chatService.getMessages(character.id);
     setMessages(list);
+  };
+
+  // 목록 조회 실패는 이미 성공한 전송을 실패로 바꾸지 않는다.
+  const refreshMessages = async () => {
+    if (refreshLock.current) return;
+    refreshLock.current = true;
+    setIsRefreshing(true);
+    try {
+      await loadMessages();
+      setRefreshError(null);
+    } catch {
+      setRefreshError('최신 대화를 불러오지 못했어요.');
+    } finally {
+      refreshLock.current = false;
+      setIsRefreshing(false);
+    }
+  };
+
+  const retryRefresh = () => {
+    if (!sendLock.current) void refreshMessages();
+  };
+
+  const showSentReply = (clientMessageId: string, reply: ChatMessage) => {
+    setMessages((previous) => {
+      const sent = previous.map((message) => message.id === clientMessageId
+        ? { ...message, status: 'sent' as const } : message);
+      return sent.some((message) => message.id === reply.id) ? sent : [...sent, reply];
+    });
   };
 
   const reloadHistory = async () => {
@@ -154,12 +186,13 @@ const ChatRoomContent: React.FC = () => {
     }]);
 
     try {
-      await chatService.sendMessage({
+      const reply = await chatService.sendMessage({
         characterId: character.id,
         text,
         clientMessageId,
       });
-      await loadMessages();
+      showSentReply(clientMessageId, reply);
+      await refreshMessages();
       // 스크롤 최하단 이동
       setTimeout(() => {
         if (!pendingSearch.current) flatListRef.current?.scrollToEnd({ animated: true });
@@ -177,7 +210,7 @@ const ChatRoomContent: React.FC = () => {
   // state 반영을 기다리지 않고 첫 클릭에서 잠근다. 후속 입력은 큐에 넣지 않는다.
   const handleSendMessage = (text: string): boolean => {
     if (sendLock.current) { setShowSendNotice(true); return false; }
-    if (isHistoryLoading || historyError || !text.trim()) return false;
+    if (isHistoryLoading || historyError || refreshLock.current || !text.trim()) return false;
     sendLock.current = true;
     void sendAcceptedMessage(text);
     return true;
@@ -186,13 +219,19 @@ const ChatRoomContent: React.FC = () => {
   // 재전송 핸들러
   const handleRetry = async (failedMsg: ChatMessage) => {
     if (sendLock.current) { setShowSendNotice(true); return; }
+    if (refreshLock.current) return;
     sendLock.current = true;
     setIsLoading(true);
     setSendError(null);
+    setMessages((previous) => previous.map((message) =>
+      message.id === failedMsg.id ? { ...message, status: 'sending' } : message));
     try {
-      await chatService.retryMessage(character.id, failedMsg.id);
-      await loadMessages();
+      const reply = await chatService.retryMessage(character.id, failedMsg.id);
+      showSentReply(failedMsg.id, reply);
+      await refreshMessages();
     } catch (err: any) {
+      setMessages((previous) => previous.map((message) =>
+        message.id === failedMsg.id ? { ...message, status: 'failed' } : message));
       setSendError(err?.message || '재전송에 실패했습니다. 다시 시도해주세요.');
     } finally {
       sendLock.current = false;
@@ -396,12 +435,27 @@ const ChatRoomContent: React.FC = () => {
       </View>
       )}
 
+      {refreshError && (
+        <View style={styles.refreshNotice}>
+          <Text style={styles.refreshText} accessibilityRole="alert">{refreshError}</Text>
+          <TouchableOpacity
+            onPress={retryRefresh}
+            disabled={isRefreshing || isLoading}
+            accessibilityRole="button"
+            accessibilityLabel="다시 불러오기"
+            accessibilityState={{ disabled: isRefreshing || isLoading, busy: isRefreshing }}
+            style={styles.refreshButton}
+          >
+            <Text style={styles.refreshButtonText}>{isRefreshing ? '불러오는 중…' : '다시 불러오기'}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       {sendError && <Text style={styles.sendError} accessibilityRole="alert">{sendError}</Text>}
       {/* 둥근 Capsule 형태의 입력창 */}
       <ChatInput
         onSend={handleSendMessage}
         isLoading={isLoading}
-        disabled={isHistoryLoading || !!historyError}
+        disabled={isHistoryLoading || !!historyError || isRefreshing}
         onSendBlocked={() => setShowSendNotice(true)}
         remainingQuota={30}
       />
@@ -494,6 +548,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   emptyText: { padding: spacing.xxl, textAlign: 'center', color: colors.textSecondary },
+  refreshNotice: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
+    paddingHorizontal: spacing.lg, backgroundColor: colors.backgroundSecondary },
+  refreshText: { flexShrink: 1, color: colors.textSecondary, fontSize: fontSize.sm },
+  refreshButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
+  refreshButtonText: { color: colors.peachPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
   sendError: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, color: colors.error, backgroundColor: colors.backgroundSecondary, fontSize: fontSize.xs },
   typingText: { padding: spacing.lg, color: colors.textSecondary, fontSize: fontSize.xs },
 });

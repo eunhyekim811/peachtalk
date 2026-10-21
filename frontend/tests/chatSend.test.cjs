@@ -24,7 +24,7 @@ function load(relative, imports, suffix = '') {
   }, module, module.exports);
   return module.exports;
 }
-const native = { View: 'View', Text: 'Text', TextInput: 'TextInput', TouchableOpacity: 'Button',
+const native = { FlatList: 'FlatList', View: 'View', Text: 'Text', TextInput: 'TextInput', TouchableOpacity: 'Button',
   KeyboardAvoidingView: 'KeyboardAvoidingView', Platform: { OS: 'android' },
   StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width: 400 }) };
 const find = (tree, type) => {
@@ -46,7 +46,9 @@ async function main() {
   assert.equal(find(renderInput(busy), 'TextInput').props.editable, true);
   // 실제 화면 핸들러를 같은 렌더의 콜백으로 100번 호출: state 재렌더 전 경쟁을 재현한다.
   slots = []; cursor = 0;
-  let resolveSend, calls = 0;
+  let resolveSend, calls = 0, failRefresh = true;
+  const reply = { id: 'ai-1', characterId: 'komi', sender: 'ai', text: '안녕!', status: 'sent' };
+  let refreshed = [reply];
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
     'react-native': native,
@@ -54,7 +56,7 @@ async function main() {
     '../../state/AppContext': { useApp: () => ({ characters: [{ id: 'komi', name: '코미' }],
       user: { name: '신' }, chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }), useNavigation: () => ({}) },
-    '../../services/chatService': { chatService: { sendMessage: () => { calls++; return sending; }, getMessages: async () => [] } },
+    '../../services/chatService': { chatService: { sendMessage: () => { calls++; return sending; }, getMessages: async () => { if (failRefresh) throw new Error('synthetic refresh failure'); return refreshed; } } },
   }, '\nexports.testContent = ChatRoomContent;').testContent;
   slots[2] = false;
   const renderScreen = () => { cursor = 0; return screen({}); };
@@ -63,8 +65,27 @@ async function main() {
   for (let i = 0; i < 100; i++) assert.equal(send('후속 메시지'), false);
   assert.equal(calls, 1);
   assert.equal(find(renderScreen(), 'SlideDownNotice').props.visible, true);
-  resolveSend(); await new Promise(resolve => setImmediate(resolve));
+  resolveSend(reply); await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(renderScreen(), 'ChatInput').props.isLoading, false);
+  let tree = renderScreen();
+  const shown = find(tree, 'FlatList').props.data;
+  assert.equal(shown.find(message => message.sender === 'user').status, 'sent');
+  assert.equal(shown.find(message => message.sender === 'ai').text, '안녕!');
+  const refreshButton = find(tree, 'Button');
+  assert.equal(refreshButton.props.accessibilityLabel, '다시 불러오기');
+  assert.ok(JSON.stringify(tree).includes('최신 대화를 불러오지 못했어요.'));
+  assert.ok(!JSON.stringify(tree).includes('메시지를 보내지 못했어요.'));
+  refreshButton.props.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 1); // 조회 재시도 실패여도 POST는 늘어나지 않는다.
+  assert.equal(find(renderScreen(), 'FlatList').props.data.length, shown.length);
+  failRefresh = false;
+  refreshed = shown;
+  find(renderScreen(), 'Button').props.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 1);
+  assert.ok(!JSON.stringify(renderScreen()).includes('최신 대화를 불러오지 못했어요.'));
+
   assert.equal(find(renderScreen(), 'ChatInput').props.onSend('다음 정상 메시지'), true);
   assert.equal(calls, 2);
   console.log('Send UI checks passed: first-only concurrency, rejection draft, busy notice, unlock. Hook harness; no device rendering.');
