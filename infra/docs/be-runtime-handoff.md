@@ -1,7 +1,7 @@
 # BE 서비스 실행 정보 인수 기록
 
 - Jira: S15P31C109-62 / 후속: S15P31C109-67
-- 확인일: 2026-10-21 / 소스 기준: dev 8fa22d7
+- 확인일: 2026-10-21 / 소스 기준: dev 6a824ed (아키텍처 v3)
 - 근거: BE 담당자 답변과 저장소 정적 검토. 이번 문서 작업에서 빌드·서비스 실행은 하지 않았다.
 
 ## 1. 메인 API 정보 확보 완료
@@ -21,7 +21,7 @@
 ## 2. 초기화·스키마·확인 방법 인수 완료
 
 - 담당자 답변: 별도 수동 초기화 없음. Spring 시작 시 Flyway가 제공된 SQL을 public 스키마에 적용하며 Redis는 초기화 불필요.
-- Spring의 public/Flyway 관리는 설정 및 담당자 답변으로 확인했다. AI는 ai/Alembic을 사용한다. 실행 문서의 'public 최종 확인 필요'는 답변 이전 문구로 구분하며 같은 질문을 반복하지 않는다.
+- Spring의 public/Flyway 관리는 설정 및 담당자 답변으로 확인했다. AI는 ai/Alembic을 사용한다. 아키텍처 v3 기준 public은 Spring·Batch만 읽고 쓰며 FastAPI는 public을 읽지 않는다. 페르소나·대화 이력은 Spring이 FastAPI 요청으로 전달한다. 실행 문서의 'public 최종 확인 필요'는 답변 이전 문구로 구분하며 같은 질문을 반복하지 않는다.
 - 현재 backend/src/main/resources/db/migration/에는 .gitkeep만 있다. 아직 업무 SQL이 없으므로 업무 테이블 생성 완료로 표시하지 않는다. 추가 SQL은 담당자 산출물을 그대로 사용한다.
 - GET /api/health의 status UP은 서버 생존 확인이다. DB·Redis 연결 성공을 보장하지 않는다.
 - DB 시작 로그와 public.flyway_schema_history는 DB/Flyway 동작 근거다. 해당 이력 테이블만으로 모든 업무 테이블 생성 완료를 판단하지 않는다.
