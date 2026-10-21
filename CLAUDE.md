@@ -16,6 +16,7 @@ S15P31C109/
     ├── architecture/                  # 시스템 아키텍처
     │   ├── architecture_latest.md     # ★ 현재 아키텍처 설명 + 변경 이력
     │   ├── architecture_latest.png    # 위 md와 같은 버전의 다이어그램
+    │   ├── chat-flow_latest.png       # 채팅 한 번의 처리 흐름 다이어그램 (md와 같은 버전)
     │   └── archive/                   # 구버전 아키텍처 보관 폴더 (md/png 한 쌍씩, 요청 시에만 읽을 것)
     ├── mockup/                        # 프론트 화면 목업 이미지 (팀원 작성). UI 작업 시에만 참고, 수정 금지
     ├── weekly-report/                 # 주간 KPT. week-NN/<이름>-kpt.md. Jira 키 예외, 규칙은 docs/weekly-report/README.md
