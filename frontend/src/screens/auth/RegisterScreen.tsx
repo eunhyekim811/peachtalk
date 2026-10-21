@@ -1,3 +1,4 @@
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
 import {
   View,
@@ -5,8 +6,6 @@ import {
   TextInput,
   StyleSheet,
   TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
@@ -60,8 +59,7 @@ export const RegisterScreen: React.FC = () => {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <KeyboardScreen
       style={styles.container}
     >
       <AppHeader
@@ -71,7 +69,7 @@ export const RegisterScreen: React.FC = () => {
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       >
         <Text style={styles.introTitle}>피치톡에 오신 것을 환영해요 🍑</Text>
         <Text style={styles.introSubtitle}>
@@ -154,7 +152,7 @@ export const RegisterScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 };
 

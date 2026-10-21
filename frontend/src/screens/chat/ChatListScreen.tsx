@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -9,6 +10,7 @@ import {
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { chatService } from '../../services/chatService';
+import type { CharacterId } from '../../types/character';
 import { ChatMessage } from '../../types/chat';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -22,6 +24,7 @@ export const ChatListScreen: React.FC = () => {
 
   const [lastMessages, setLastMessages] = useState<Record<string, ChatMessage>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadLatestMessages = async () => {
     const results: Record<string, ChatMessage> = {};
@@ -34,36 +37,46 @@ export const ChatListScreen: React.FC = () => {
     setLastMessages(results);
   };
 
-  useEffect(() => {
-    loadLatestMessages();
-  }, [characters]);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    Promise.all(characters.map(async (character) => {
+      const messages = await chatService.getMessages(character.id);
+      return [character.id, messages[messages.length - 1]] as const;
+    })).then((entries) => {
+      if (active) {
+        setLastMessages(Object.fromEntries(entries.filter((entry) => entry[1])));
+        setLoadError(null);
+      }
+    }).catch(() => {
+      if (active) setLoadError('대화 목록을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.');
+    });
+    return () => { active = false; };
+  }, [characters]));
 
   const onRefresh = async () => {
     setIsRefreshing(true);
-    await loadLatestMessages();
-    setIsRefreshing(false);
+    try {
+      await loadLatestMessages();
+      setLoadError(null);
+    } catch {
+      setLoadError('대화 목록을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.');
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
-  const handleOpenChat = (charId: any) => {
+  const handleOpenChat = (charId: CharacterId) => {
     markCharacterRead(charId);
     navigation.navigate('ChatRoom', { characterId: charId });
   };
 
   return (
     <View style={styles.container}>
-      <AppHeader
-        title="채팅"
-        rightActions={[
-          {
-            icon: 'settings',
-            onPress: () => navigation.navigate('Settings'),
-            accessibilityLabel: '설정 바로가기',
-          },
-        ]}
-      />
+      <AppHeader title="채팅" />
 
       <ScrollView
         style={styles.scrollView}
+        alwaysBounceVertical
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -72,6 +85,7 @@ export const ChatListScreen: React.FC = () => {
           />
         }
       >
+        {loadError && <Text style={styles.errorText} accessibilityRole="alert">{loadError}</Text>}
         <View style={styles.listContainer}>
           {characters.filter((char) => !hiddenChatIds.includes(char.id)).map((char) => (
             <ChatListItem
@@ -107,6 +121,7 @@ const styles = StyleSheet.create({
   listContainer: {
     backgroundColor: colors.background,
   },
+  errorText: { padding: spacing.lg, color: colors.error, fontSize: fontSize.sm },
   infoFooter: {
     marginTop: spacing.xxl,
     paddingHorizontal: spacing.lg,

@@ -1,3 +1,4 @@
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useRef, useState } from 'react';
 import {
   View,
@@ -5,9 +6,7 @@ import {
   TextInput,
   StyleSheet,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   ScrollView,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
@@ -67,8 +66,7 @@ export const LoginScreen: React.FC = () => {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <KeyboardScreen
       style={styles.container}
       testID="login-screen"
     >
@@ -198,7 +196,7 @@ export const LoginScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 };
 

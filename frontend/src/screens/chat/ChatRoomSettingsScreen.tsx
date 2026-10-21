@@ -1,3 +1,4 @@
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
 import { View, Text, TextInput, Image, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -56,9 +57,9 @@ export const ChatRoomSettingsScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardScreen style={styles.container}>
       <AppHeader title="채팅방 설정" onBack={() => navigation.goBack()} />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <Text style={styles.intro}>{character.name}와의 대화방</Text>
         <SectionCard title="채팅방 이름">
           <View style={styles.nameRow}>
@@ -107,6 +108,7 @@ export const ChatRoomSettingsScreen: React.FC = () => {
                   onPress={() => updateChatRoomSettings(character.id, { backgroundColor: color, backgroundImageUri: null })}
                   accessibilityRole="button"
                   accessibilityLabel={`${color} 배경 선택`}
+                  accessibilityState={{ selected: !settings.backgroundImageUri && settings.backgroundColor === color }}
                 />
               ))}
             </View>
@@ -151,24 +153,24 @@ export const ChatRoomSettingsScreen: React.FC = () => {
           navigation.switchTab('ChatTab');
         }}
       />
-    </View>
+    </KeyboardScreen>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.backgroundSecondary },
-  content: { paddingVertical: spacing.md, paddingBottom: spacing.xxl },
+  content: { paddingVertical: spacing.lg, paddingBottom: spacing.xxl },
   intro: { marginHorizontal: spacing.lg, marginBottom: spacing.md, color: colors.textSecondary, fontSize: fontSize.sm },
-  nameRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
+  nameRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.lg, gap: spacing.sm },
   nameInput: { flex: 1, padding: spacing.sm, color: colors.textPrimary, borderBottomWidth: 1, borderBottomColor: colors.borderMedium, fontSize: fontSize.base },
-  nameSave: { backgroundColor: colors.peachPrimary, borderRadius: 8, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  nameSave: { backgroundColor: colors.peachPrimary, borderRadius: 8, paddingHorizontal: spacing.md, paddingVertical: spacing.md, minHeight: 44 },
   nameSaveText: { color: '#FFFFFF', fontWeight: fontWeight.bold },
   nicknameSection: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
   nicknameInput: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: colors.borderMedium, borderRadius: 10, color: colors.textPrimary, fontSize: fontSize.base },
   backgroundSection: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
   sectionText: { fontSize: fontSize.base, color: colors.textPrimary, fontWeight: fontWeight.medium },
-  swatches: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md },
-  swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.borderMedium },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.md },
+  swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.borderMedium },
   selectedSwatch: { borderWidth: 3, borderColor: colors.peachPrimary },
   photoButton: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md, minHeight: 48 },
   photoPreview: { width: 48, height: 48, borderRadius: 8 },

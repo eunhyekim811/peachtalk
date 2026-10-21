@@ -1,5 +1,6 @@
+import { KeyboardScreen } from '../common/KeyboardScreen';
 import React, { useMemo, useRef, useState } from 'react';
-import { FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, Keyboard, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ChatMessage } from '../../types/chat';
 import { colors } from '../../theme/colors';
@@ -44,7 +45,7 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
   return (
     <Modal visible transparent={false} animationType="fade" onRequestClose={onClose} onShow={() => inputRef.current?.focus()}>
       <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardScreen style={styles.container}>
           <AppHeader title="대화 검색" subtitle={roomName} rightActions={[{ icon: 'close', onPress: onClose, accessibilityLabel: '대화 검색 닫기' }]} />
           <View style={styles.searchField}>
             <Icon name="search" size={20} color={colors.peachPrimary} />
@@ -99,7 +100,7 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
               </View>
             }
           />
-        </KeyboardAvoidingView>
+        </KeyboardScreen>
       </SafeAreaView>
     </Modal>
   );

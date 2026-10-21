@@ -13,8 +13,10 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { Icon } from './Icon';
 
 interface ChatInputProps {
-  onSend: (text: string) => void;
+  onSend: (text: string) => boolean | void;
   isLoading?: boolean;
+  disabled?: boolean;
+  onSendBlocked?: () => void;
   remainingQuota?: number; // 남은 무료 대화 횟수 등
   placeholder?: string;
 }
@@ -22,28 +24,34 @@ interface ChatInputProps {
 export const ChatInput: React.FC<ChatInputProps> = ({
   onSend,
   isLoading = false,
+  disabled = false,
+  onSendBlocked,
   remainingQuota = 30,
   placeholder,
 }) => {
   const [text, setText] = useState('');
 
   const handleSend = () => {
-    if (!text.trim() || isLoading) return;
+    if (disabled) return;
+    if (isLoading) { onSendBlocked?.(); return; }
+    if (!text.trim()) return;
     const toSend = text.trim();
-    setText('');
-    onSend(toSend);
+    // 동기 승인 결과를 보고 지운다. 렌더 전 연속 클릭도 초안을 잃지 않는다.
+    if (onSend(toSend) !== false) setText('');
   };
 
   const dynamicPlaceholder = placeholder || '메시지를 입력하세요…';
 
-  const canSend = text.trim().length > 0 && !isLoading;
+  const canSend = text.trim().length > 0 && !isLoading && !disabled;
 
   return (
     <View style={styles.container}>
-      <View style={styles.quotaRow}>
+      {/* 정책 확정 전 임시 숨김. 확정 후 주석을 해제합니다.
+<View style={styles.quotaRow}>
         <Icon name="heart" size={17} color={colors.peachPrimary} />
         <Text style={styles.quotaText}>메시지 {remainingQuota}회 남음</Text>
       </View>
+            */}
       <View style={styles.capsule}>
         <TextInput
           style={styles.input}
@@ -53,7 +61,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           onChangeText={setText}
           multiline
           maxLength={500}
-          editable={!isLoading}
+          editable={!disabled}
           returnKeyType={Platform.OS === 'web' ? 'default' : 'send'}
           onSubmitEditing={() => {
             if (Platform.OS !== 'web') {
@@ -66,11 +74,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         <TouchableOpacity
           style={[styles.sendButton, canSend && styles.sendButtonActive]}
           onPress={handleSend}
-          disabled={!canSend}
+          disabled={disabled || (!isLoading && !text.trim())}
           activeOpacity={0.7}
           accessibilityLabel="메시지 전송"
           accessibilityRole="button"
-          accessibilityState={{ disabled: !canSend }}
+          accessibilityState={{ disabled, busy: isLoading }}
         >
           <Icon
             name="send"
