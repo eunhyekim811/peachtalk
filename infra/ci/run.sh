@@ -51,7 +51,9 @@ case "$action" in
         ;;
     ai)
         ports
-        python3.11 -m venv .ci-state/venv
+        # Resolve launcher symlinks (e.g. uv's ~/.local/bin) before creating venv.
+        python_base="$(python3.11 -c 'import os,sys; print(os.path.realpath(sys.executable))')"
+        "$python_base" -m venv .ci-state/venv
         python_bin="$PWD/.ci-state/venv/bin/python"
         "$python_bin" -m pip install --disable-pip-version-check -r ai-service/requirements-dev.txt
         # Apply the AI owner's existing migrations only to this disposable CI DB.
