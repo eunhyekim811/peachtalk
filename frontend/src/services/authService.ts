@@ -21,8 +21,8 @@ export interface AuthService {
 }
 
 class MockAuthService implements AuthService {
-  private currentUser: UserProfile | null = { ...DEFAULT_USER_PROFILE };
-  private token: string | null = 'mock-jwt-token-peachtalk-user';
+  private currentUser: UserProfile | null = null;
+  private token: string | null = null;
 
   async login(params: LoginParams): Promise<AuthSession> {
     if (!API_CONFIG.useMock) {

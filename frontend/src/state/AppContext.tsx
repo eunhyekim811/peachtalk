@@ -40,7 +40,7 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile>(DEFAULT_USER_PROFILE);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true); // 기본 로그인 상태로 스켈레톤 진입 용이
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [characters, setCharacters] = useState<Character[]>(CHARACTER_LIST);
   const [currentPlan, setCurrentPlan] = useState<PlanTier>('PRO');
   const [devScenario, setDevScenarioState] = useState<DevScenarioType>('NORMAL');

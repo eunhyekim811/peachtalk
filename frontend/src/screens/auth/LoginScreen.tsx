@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,9 +6,9 @@ import {
   StyleSheet,
   TouchableOpacity,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
-  Image,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -17,245 +17,255 @@ import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
+import { AuthCopyright, AuthLogo } from '../../components/auth/AuthBrand';
+import { API_CONFIG } from '../../services/apiConfig';
+import { DEFAULT_USER_PROFILE } from '../../mocks/user';
 
 export const LoginScreen: React.FC = () => {
   const { login } = useApp();
   const navigation = useNavigation();
+  const passwordInput = useRef<TextInput>(null);
+  const isSubmitting = useRef(false);
 
-  const [email, setEmail] = useState('user@example.com');
-  const [password, setPassword] = useState('peachtalk123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [showPasswordHelp, setShowPasswordHelp] = useState(false);
+
+  const submitLogin = async (loginEmail: string, loginPassword: string) => {
+    if (isSubmitting.current) return;
+    isSubmitting.current = true;
+    setErrorMessage('');
+    setIsLoading(true);
+    try {
+      await login(loginEmail, loginPassword);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '로그인에 실패했습니다. 다시 시도해주세요.');
+    } finally {
+      isSubmitting.current = false;
+      setIsLoading(false);
+    }
+  };
 
   const handleLogin = async () => {
     if (!email.trim() || !password.trim()) {
       setErrorMessage('이메일과 비밀번호를 모두 입력해주세요.');
       return;
     }
-
-    if (!email.includes('@')) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setErrorMessage('올바른 이메일 형식을 입력해주세요.');
       return;
     }
+    await submitLogin(email.trim(), password);
+  };
 
-    setErrorMessage('');
-    setIsLoading(true);
-
-    try {
-      await login(email.trim(), password);
-    } catch (err: any) {
-      setErrorMessage(err?.message || '로그인에 실패했습니다.');
-    } finally {
-      setIsLoading(false);
-    }
+  const handlePreview = async () => {
+    if (!API_CONFIG.useMock) return;
+    await submitLogin(DEFAULT_USER_PROFILE.email, 'mock-preview');
   };
 
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.container}
+      testID="login-screen"
     >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
-        <View style={styles.brandContainer}>
-          <Image
-            source={require('../../../assets/peachtalk-logo.png')}
-            style={styles.brandLogo}
-            resizeMode="contain"
-            accessibilityLabel="피치톡 로고"
-          />
-          <Text style={styles.brandDescription}>
-            피치걸스(아야 · 코미 · 니아)와 함께하는{'\n'}특별한 1:1 AI 팬채팅 서비스
-          </Text>
-        </View>
+        <View style={styles.main}>
+          <View style={styles.formContainer}>
+            <View style={styles.brandContainer}><AuthLogo /></View>
+            <Text style={styles.title} accessibilityRole="header">로그인</Text>
 
-        <View style={styles.formContainer}>
-          {/* 이메일 입력 */}
-          <Text style={styles.inputLabel}>이메일 주소</Text>
-          <View style={styles.inputWrapper}>
-            <Icon name="mail" size={18} color={colors.textSecondary} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="user@example.com"
-              placeholderTextColor={colors.textMuted}
-              value={email}
-              onChangeText={(val) => {
-                setEmail(val);
-                if (errorMessage) setErrorMessage('');
-              }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-
-          {/* 비밀번호 입력 */}
-          <Text style={styles.inputLabel}>비밀번호</Text>
-          <View style={styles.inputWrapper}>
-            <Icon name="lock" size={18} color={colors.textSecondary} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="비밀번호를 입력하세요"
-              placeholderTextColor={colors.textMuted}
-              value={password}
-              onChangeText={(val) => {
-                setPassword(val);
-                if (errorMessage) setErrorMessage('');
-              }}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-            />
-            <TouchableOpacity
-              onPress={() => setShowPassword(!showPassword)}
-              style={styles.eyeBtn}
-              accessibilityLabel={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
-            >
-              <Icon
-                name={showPassword ? 'eye-off' : 'eye'}
-                size={18}
-                color={colors.textSecondary}
+            <Text style={styles.inputLabel}>이메일</Text>
+            <View style={styles.inputWrapper}>
+              <TextInput
+                style={styles.textInput}
+                placeholder="이메일을 입력해 주세요"
+                placeholderTextColor={colors.textMuted}
+                accessibilityLabel="이메일"
+                value={email}
+                onChangeText={(value) => { setEmail(value); setErrorMessage(''); }}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                textContentType="username"
+                returnKeyType="next"
+                onSubmitEditing={() => passwordInput.current?.focus()}
+                submitBehavior="submit"
+                editable={!isLoading}
               />
-            </TouchableOpacity>
-          </View>
-
-          {errorMessage ? (
-            <View style={styles.errorContainer}>
-              <Icon name="alert" size={14} color={colors.error} />
-              <Text style={styles.errorText}>{errorMessage}</Text>
             </View>
-          ) : null}
 
-          <PrimaryButton
-            title="로그인"
-            onPress={handleLogin}
-            isLoading={isLoading}
-            size="lg"
-            style={styles.loginBtn}
-          />
+            <Text style={[styles.inputLabel, styles.passwordLabel]}>비밀번호</Text>
+            <View style={styles.inputWrapper}>
+              <TextInput
+                ref={passwordInput}
+                style={styles.textInput}
+                placeholder="비밀번호를 입력해 주세요"
+                placeholderTextColor={colors.textMuted}
+                accessibilityLabel="비밀번호"
+                value={password}
+                onChangeText={(value) => { setPassword(value); setErrorMessage(''); }}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="current-password"
+                textContentType="password"
+                returnKeyType="go"
+                onSubmitEditing={handleLogin}
+                editable={!isLoading}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword((previous) => !previous)}
+                style={styles.eyeButton}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+                disabled={isLoading}
+              >
+                <Icon name={showPassword ? 'eye-off' : 'eye'} size={22} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
 
-          <View style={styles.signupPrompt}>
-            <Text style={styles.promptText}>아직 피치톡 계정이 없으신가요?</Text>
             <TouchableOpacity
-              onPress={() => navigation.navigate('Register')}
-              style={styles.signupLink}
+              style={styles.forgotPassword}
+              onPress={() => setShowPasswordHelp(true)}
+              accessibilityRole="button"
+              disabled={isLoading}
             >
-              <Text style={styles.signupLinkText}>회원가입</Text>
+              <Text style={styles.linkText}>비밀번호 찾기</Text>
             </TouchableOpacity>
-          </View>
 
-          <View style={styles.mockNoticeBox}>
-            <Text style={styles.mockNoticeText}>
-              💡 개발 테스트용 Mock 계정 정보가 미리 입력되어 있습니다. [로그인] 버튼을 누르면 즉시 캐릭터 화면으로 이동합니다.
-            </Text>
+            {errorMessage ? (
+              <View style={styles.errorContainer} accessibilityLiveRegion="polite" role="alert">
+                <Icon name="alert" size={16} color={colors.error} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : null}
+
+            <PrimaryButton
+              title="로그인"
+              onPress={handleLogin}
+              isLoading={isLoading}
+              size="lg"
+              style={styles.loginButton}
+              textStyle={styles.loginButtonText}
+            />
+
+            <View style={styles.signupPrompt}>
+              <Text style={styles.linkText}>아직 회원이 아니신가요?</Text>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Register')}
+                style={styles.signupLink}
+                accessibilityRole="button"
+                disabled={isLoading}
+              >
+                <Text style={styles.signupLinkText}>회원가입</Text>
+              </TouchableOpacity>
+            </View>
+            {API_CONFIG.useMock && (
+              <PrimaryButton
+                title="목업 바로 보기"
+                onPress={handlePreview}
+                variant="outline"
+                disabled={isLoading}
+                style={styles.previewButton}
+              />
+            )}
           </View>
         </View>
+
+        <View style={styles.footer}><AuthCopyright /></View>
       </ScrollView>
+
+      <Modal
+        visible={showPasswordHelp}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowPasswordHelp(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.helpCard} accessibilityViewIsModal>
+            <Text style={styles.helpTitle} accessibilityRole="header">비밀번호 찾기</Text>
+            <Text style={styles.helpMessage}>비밀번호 재설정은 준비 중이에요.</Text>
+            <PrimaryButton title="확인" onPress={() => setShowPasswordHelp(false)} />
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  container: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xxl,
-    paddingVertical: spacing.xxxl,
+    paddingHorizontal: 28,
+    paddingTop: 64,
+    paddingBottom: 44,
   },
-  brandContainer: {
-    alignItems: 'center',
+  main: { flexGrow: 1, justifyContent: 'center' },
+  formContainer: { width: '100%', maxWidth: 440, alignSelf: 'center' },
+  brandContainer: { alignItems: 'center', marginBottom: spacing.xxxl },
+  title: {
+    color: colors.authAccent,
+    fontSize: 32,
+    fontWeight: fontWeight.bold,
+    lineHeight: 44,
+    textAlign: 'center',
     marginBottom: spacing.xxl,
   },
-  brandLogo: {
-    width: 144,
-    height: 144,
-    marginBottom: spacing.md,
-  },
-  brandDescription: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: spacing.sm,
-    lineHeight: 20,
-  },
-  formContainer: {
-    width: '100%',
-  },
   inputLabel: {
-    fontSize: fontSize.xs,
+    color: colors.authLabel,
+    fontSize: fontSize.body,
     fontWeight: fontWeight.semibold,
-    color: colors.textSecondary,
-    marginBottom: 6,
-    marginTop: spacing.md,
+    lineHeight: 20,
+    marginBottom: spacing.sm,
+    marginLeft: 3,
   },
+  passwordLabel: { marginTop: spacing.xl },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 14,
-    paddingHorizontal: spacing.md,
-    height: 50,
+    minHeight: 48,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.authInputBorder,
+    backgroundColor: colors.white,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.xs,
   },
   textInput: {
     flex: 1,
-    fontSize: fontSize.base,
+    minWidth: 0,
+    minHeight: 46,
     color: colors.textPrimary,
-    marginLeft: spacing.sm,
+    fontSize: fontSize.base,
+    paddingVertical: spacing.md,
+    paddingRight: spacing.sm,
   },
-  eyeBtn: {
-    padding: spacing.xs,
-  },
-  errorContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing.sm,
-  },
-  errorText: {
-    color: colors.error,
-    fontSize: fontSize.xs,
-    marginLeft: 4,
-  },
-  loginBtn: {
-    marginTop: spacing.xl,
-  },
-  signupPrompt: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: spacing.lg,
-  },
-  promptText: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  signupLink: {
-    marginLeft: spacing.xs,
-    paddingVertical: 2,
-  },
-  signupLinkText: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.bold,
-    color: colors.peachPrimary,
-  },
-  mockNoticeBox: {
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 10,
-    padding: spacing.md,
-    marginTop: spacing.xl,
-  },
-  mockNoticeText: {
-    fontSize: fontSize.caption,
-    color: colors.textSecondary,
-    lineHeight: 16,
-  },
+  eyeButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  forgotPassword: { minHeight: 44, alignSelf: 'flex-end', justifyContent: 'center', marginBottom: spacing.xs },
+  linkText: { color: colors.authLabel, fontSize: fontSize.sm, lineHeight: 20 },
+  errorContainer: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginBottom: spacing.md },
+  errorText: { flex: 1, color: colors.error, fontSize: fontSize.sm, lineHeight: 20 },
+  loginButton: { backgroundColor: colors.authAccent, borderRadius: 16, minHeight: 48, paddingVertical: 10 },
+  loginButtonText: { fontSize: fontSize.title },
+  signupPrompt: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: spacing.md },
+  signupLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
+  signupLinkText: { color: colors.authAccent, fontSize: fontSize.sm, fontWeight: fontWeight.bold },
+  previewButton: { minHeight: 44, marginTop: spacing.sm },
+  footer: { paddingTop: spacing.xxxl },
+  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xxl, backgroundColor: 'rgba(16, 36, 64, 0.3)' },
+  helpCard: { width: '100%', maxWidth: 340, backgroundColor: colors.background, borderRadius: 20, padding: spacing.xxl },
+  helpTitle: { color: colors.textPrimary, fontSize: fontSize.title, fontWeight: fontWeight.bold, marginBottom: spacing.md },
+  helpMessage: { color: colors.textSecondary, fontSize: fontSize.base, lineHeight: 24, marginBottom: spacing.xl },
 });
 
 export default LoginScreen;
