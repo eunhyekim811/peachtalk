@@ -14,6 +14,10 @@ import { File } from 'expo-file-system';
 import { colors } from '../theme/colors';
 
 const backgroundStorageKey = (characterId: CharacterId) => `chat-background-${characterId}`;
+const LEGACY_BACKGROUND_STORAGE_KEYS: Partial<Record<CharacterId, string>> = {
+  ayaa: 'chat-background-aya',
+  niah: 'chat-background-nia',
+};
 
 interface AppContextType {
   user: UserProfile;
@@ -45,9 +49,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [currentPlan, setCurrentPlan] = useState<PlanTier>('PRO');
   const [devScenario, setDevScenarioState] = useState<DevScenarioType>('NORMAL');
   const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({
-    aya: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
+    ayaa: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
     komi: { roomName: '코미와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
-    nia: { roomName: '니아와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
+    niah: { roomName: '니아와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
   });
   const [hiddenChatIds, setHiddenChatIds] = useState<CharacterId[]>([]);
 
@@ -60,7 +64,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   useEffect(() => {
     let active = true;
     Promise.all(CHARACTER_LIST.map(async ({ id }) => {
-      const uri = await AsyncStorage.getItem(backgroundStorageKey(id));
+      const key = backgroundStorageKey(id);
+      let uri = await AsyncStorage.getItem(key);
+      // 이전 캐릭터 코드로 저장한 배경 사진은 새 저장 키로 한 번 이관한다.
+      const legacyKey = LEGACY_BACKGROUND_STORAGE_KEYS[id];
+      if (legacyKey && uri === null) {
+        const legacyUri = await AsyncStorage.getItem(legacyKey);
+        if (legacyUri) {
+          await AsyncStorage.setItem(key, legacyUri);
+          await AsyncStorage.removeItem(legacyKey);
+          uri = legacyUri;
+        }
+      }
       return [id, uri && new File(uri).exists ? uri : null] as const;
     })).then((saved) => {
       if (!active) return;

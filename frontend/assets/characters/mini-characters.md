@@ -4,9 +4,9 @@
 
 | 저장 파일 | 참고 이미지 | 이름 | 캐릭터 묘사 |
 | --- | --- | --- | --- |
-| `aya-mini.png` | `aya.png` | 아야 | long golden blonde hair, blue eyes, white shirt and burgundy bow, gently cheerful smile, holding a little microphone |
+| `ayaa-mini.png` | `ayaa.png` | 아야 | long golden blonde hair, blue eyes, white shirt and burgundy bow, gently cheerful smile, holding a little microphone |
 | `komi-mini.png` | `komi.png` | 코미 | long vivid red hair with straight bangs, rose-pink eyes, white shirt and burgundy bow, playful cheerful grin, one hand waving |
-| `nia-mini.png` | `nia.png` | 니아 | short navy blue bob hair with straight bangs, blue eyes, white shirt and burgundy bow, gentle relaxed smile, hands making a tiny heart |
+| `niah-mini.png` | `niah.png` | 니아 | short navy blue bob hair with straight bangs, blue eyes, white shirt and burgundy bow, gentle relaxed smile, hands making a tiny heart |
 
 투명 배경 옵션을 사용했다. 아래 프롬프트의 `{name}`, `{description}`에 표의 이름과 캐릭터 묘사를 넣어 각각 호출했다.
 

@@ -37,7 +37,7 @@ flowchart LR
 | 필드 네이밍 | 앱 요청·응답 JSON, 쿼리, multipart 필드명은 `camelCase`. 서버 내부 통신과 변환 책임은 [네이밍 컨벤션](NAMING_CONVENTION.md) 참고 |
 | 인증 | `getHeaders()`는 토큰이 있으면 `Authorization: Bearer <access-token>` 추가. 서버의 토큰 형식·만료·갱신 정책은 미확정 |
 | 사용자 범위 | 로그인 사용자에 종속된 데이터는 서버가 인증 정보로 사용자를 식별. 앱이 보낸 임의의 `userId`를 권한 근거로 사용하지 않음 |
-| ID | JSON에서 문자열로 취급. `aya`, `komi`, `nia`는 현재 목업 ID이며 서버 ID 체계와 매핑 필요 |
+| ID | JSON에서 문자열로 취급. `ayaa`, `komi`, `niah`는 현재 목업 ID이며 서버 ID 체계와 매핑 필요 |
 | 날짜 | 메시지 시각은 시간대가 포함된 ISO 8601, 생일은 `YYYY-MM-DD` 제안. 날짜만인 값과 시각을 구분 |
 | 성공 응답 | 우선 아래 데이터 객체를 직접 반환하는 예시를 사용. 공통 `data` 래퍼 사용 여부는 백엔드와 합의 후 서비스에서 변환 |
 | 오류 응답 | JSON 최상위에 `{ "code": "...", "message": "..." }` 반환. Spring Boot 명세에 맞춘 공통 형식 (`S15P31C109-105`, 2026-10-20 변경) |
@@ -106,7 +106,7 @@ flowchart LR
   "clientMessageId": "client-message-001",
   "userMessage": {
     "id": "message-100",
-    "characterId": "aya",
+    "characterId": "ayaa",
     "sender": "user",
     "text": "오늘 하루는 어땠어요?",
     "createdAt": "2026-10-19T06:00:00Z",
@@ -115,7 +115,7 @@ flowchart LR
   },
   "aiMessage": {
     "id": "message-101",
-    "characterId": "aya",
+    "characterId": "ayaa",
     "sender": "ai",
     "text": "오늘도 연습하고 왔어요. 당신의 하루도 궁금해요!",
     "createdAt": "2026-10-19T06:00:02Z",
