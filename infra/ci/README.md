@@ -104,7 +104,7 @@ Bash 문법·Compose 구성 검사·소스 대조에 더해 Jenkins 실제 잡 �
 
 ## 이미지 빌드 포함 실제 잡 결과 (2026-10-22)
 
-- 사장님 확인: 모든 테스트 통과, 콘솔 마지막 Finished: SUCCESS, Service image build 단계가 건너뛰지 않고 실행됨.
+- 채원 확인: 모든 테스트 통과, 콘솔 마지막 Finished: SUCCESS, Service image build 단계가 건너뛰지 않고 실행됨.
 - 검증 대상으로 안내한 소스는 41d028e다. 실제 Checkout SHA·빌드 번호·전체 콘솔·테스트 개수·개별 이미지 ID는 전달받지 않아 임의 기입하지 않는다.
 - run.sh images는 AI·BE Compose build와 이미지 inspect 성공을 요구하고 images.txt를 남기도록 구현돼 있다. 따라서 사용자 보고 기준 이미지 빌드 포함 잡 성공으로 기록한다. 실제 이미지 ID 원문을 직접 검토했다는 의미는 아니다.
 - 이번 실행의 정리 콘솔은 직접 수령하지 않았다. 기존 성공·실패·정상 Abort의 정리 검증과 이번 전체 잡 SUCCESS를 구분해 보관한다.

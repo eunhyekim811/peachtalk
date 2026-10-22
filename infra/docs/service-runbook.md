@@ -24,7 +24,7 @@ docker compose -f ./infra/compose.local.yaml config --services
 | MR !48의 compose.prod.yaml | EC2용 준비 파일, services:{} | 배포 불가. config/build/up 안내 대상 아님 |
 | 115번 CI 구성 | [MR !40](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/40)의 infra/ci/README.md 및 run.sh | 폐기되는 CI DB와 테스트. local을 CI 정리 명령으로 삭제하지 않음 |
 
-local과 prod를 여러 -f로 병합하지 않는다. EC2는 수령했지만 사장님 방침에 따라 서버 설정은 사전 작업 후 수행한다. !48 README/prod 주석의 서버 미수령 문구는 과거 기록이며 현재 서버 미수령으로 해석하지 않는다. 실제 서버 배포·HTTPS·레지스트리 이미지 교체 절차는 아직 미검증이다.
+local과 prod를 여러 -f로 병합하지 않는다. EC2는 수령했지만 채원 방침에 따라 서버 설정은 사전 작업 후 수행한다. !48 README/prod 주석의 서버 미수령 문구는 과거 기록이며 현재 서버 미수령으로 해석하지 않는다. 실제 서버 배포·HTTPS·레지스트리 이미지 교체 절차는 아직 미검증이다.
 
 ## 2. 필수 설정·연결
 
