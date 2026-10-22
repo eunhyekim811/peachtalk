@@ -42,6 +42,11 @@ const navigationTheme = {
   },
 };
 
+const authNavigationTheme = {
+  ...navigationTheme,
+  colors: { ...navigationTheme.colors, background: 'transparent' },
+};
+
 function CharacterScreens() {
   return (
     <Characters.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
@@ -65,8 +70,8 @@ export function AppNavigator() {
   const { isAuthenticated } = useApp();
 
   return (
-    <NavigationContainer ref={navigationRef} theme={navigationTheme}>
-      <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+    <NavigationContainer ref={navigationRef} theme={isAuthenticated ? navigationTheme : authNavigationTheme}>
+      <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: isAuthenticated ? colors.background : 'transparent' } }}>
         {isAuthenticated ? (
           <>
             <Stack.Screen name="MainTabs" component={MainTabs} />

@@ -1,3 +1,4 @@
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
 import {
   View,
@@ -36,14 +37,14 @@ export const CustomerSupportScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardScreen style={styles.container}>
       <AppHeader
         title="피치톡 고객센터"
         onBack={() => navigation.goBack()}
         backgroundColor={colors.backgroundSecondary}
       />
 
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
         {/* 자주 묻는 질문 (FAQ) */}
         <Text style={styles.sectionTitle}>자주 묻는 질문</Text>
         <View style={styles.faqCard}>
@@ -98,7 +99,7 @@ export const CustomerSupportScreen: React.FC = () => {
           />
         </View>
       </ScrollView>
-    </View>
+    </KeyboardScreen>
   );
 };
 
