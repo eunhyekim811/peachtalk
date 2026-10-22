@@ -1,13 +1,13 @@
 # GitLab·Jenkins 연결 [S15P31C109-116]
 
-- 기준: 2026-10-22, dev 29f2b08 및 115번 7bd5c06. 116번 브랜치에서 두 이력을 통합하며 115번 브랜치는 변경하지 않는다.
+- 기준: 2026-10-22, 최신 dev 2cd82b6(115번 MR !40 병합) 및 115번 최종 기록 55dcb36. 116번 브랜치에서 두 이력을 통합하며 115번 브랜치는 변경하지 않는다.
 - GitLab 저장소 인증·기존 테스트는 [115번 README](../ci/README.md)를 재사용한다. 전체 설계는 [CI/CD 설계](cicd-pipeline-design.md), 실행 안내는 [68번 문서](service-runbook.md)를 따른다.
 
 ## 기존 완료와 이번 변경
 
 | 항목 | 근거·상태 |
 | --- | --- |
-| 저장소 읽기·체크아웃 | 기존 peachtalk-ci-115 수동 잡에서 검증. 읽기용 Credential 유지 |
+| 저장소 읽기·체크아웃 | 기존 peachtalk-ci-115 수동 잡에서 검증. 이미지 빌드 포함 테스트·Finished: SUCCESS도 사장님 확인 후 dev에 병합됨. 읽기용 Credential 유지 |
 | BE·AI 및 정리 | 기존 Jenkins #1 성공, 실패/정상 Abort 후 정리 검증. 최신 dev 코드의 재실행 성공과 구분 |
 | GitLab 플러그인 | 사장님 설치 완료 보고 |
 | 결과 보고 API 연결 | 결과 보고용 API token Credential gitlab-peachtalk-status, 연결 이름 gitlab-peachtalk-status. 재입력 후 Test Connection 성공·저장 보고 |
@@ -26,12 +26,12 @@
 
 ## 다음 수동 검증 — 사장님 실행
 
-1. 기존 잡의 Configure → Pipeline SCM Branch Specifier만 */chore/S15P31C109-116-gitlab-status로 변경한다. Script Path Jenkinsfile과 기존 저장소 읽기 Credentials는 유지한다. 원래 */chore/S15P31C109-115-jenkins-pipeline 값을 기록한다.
+1. Jenkins New Item에서 peachtalk-ci-116을 만들고 Copy from에 peachtalk-ci-115를 지정한다. 복사본의 Configure → Pipeline SCM Branch Specifier만 */chore/S15P31C109-116-gitlab-status로 변경한다. Script Path Jenkinsfile과 저장소 읽기 Credentials는 유지한다. 원본 115번 잡은 변경하지 않는다.
 2. GitLab connection은 gitlab-peachtalk-status, BUILD_SERVICE_IMAGES는 false로 두고 수동 빌드한다. 자동 트리거는 켜지 않는다.
 3. 콘솔 Checkout 커밋·.ci-state/source-sha.txt·GitLab status가 같은 SHA인지 확인한다. GitLab status의 실행 링크가 해당 Jenkins 빌드로 연결되는지 확인한다.
 4. 성공 후 Replay로만 실패/정상 Abort를 재검증하고 failed/canceled가 같은 실행 SHA와 연결되는지 확인한다. 검증용 error/sleep을 저장소 Jenkinsfile에 커밋하지 않는다. 구체적인 Replay 수정은 기존 115번 방법을 재사용한다.
 5. 결과에는 빌드 번호·SHA·Jenkins 결과·GitLab context/상태·링크·보고 오류 유무를 기록한다. 실제 키나 토큰은 기록하지 않는다.
-6. 검증 후 필요하면 SCM 브랜치를 원래 115번 값으로 되돌린다. 115번 원격 브랜치와 파일은 그대로 유지된다.
+6. 115번 원본 잡과 검증 결과는 그대로 유지한다. 결과 보고 확인은 복사본 116번 잡에서 수행하며 두 잡의 status context는 JOB_NAME으로 구분한다.
 
 ## 웹훅·트리거는 별도 검증 대기
 
