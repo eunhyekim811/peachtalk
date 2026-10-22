@@ -2,6 +2,7 @@
 pipeline {
     agent { label 'peachtalk-ci' }
     options {
+        gitLabConnection('gitlab-peachtalk-status')
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
         skipStagesAfterUnstable()
@@ -16,7 +17,21 @@ pipeline {
         stage('Checkout') {
             steps {
                 deleteDir()
-                checkout scm
+                script {
+                    def checkoutResult = checkout scm
+                    String actualSha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    if (!(actualSha ==~ /[0-9a-f]{40}/) || checkoutResult.GIT_COMMIT != actualSha) {
+                        error('SCM revision does not match the checked-out source; status reporting stopped.')
+                    }
+                    // Automatic event checkout is not enabled by this change.
+                    if (env.gitlabAfter && env.gitlabAfter != actualSha) {
+                        error('GitLab event SHA differs from checkout; do not report another revision.')
+                    }
+                    env.GITLAB_STATUS_SHA = actualSha
+                    // Serial builds + a job-specific context keep other jobs separate.
+                    env.GITLAB_STATUS_CONTEXT = "jenkins/${env.JOB_NAME}"
+                    updateGitlabCommitStatus name: env.GITLAB_STATUS_CONTEXT, state: 'running'
+                }
                 script {
                     env.CI_PROJECT = sh(returnStdout: true, script: '''
                         printf '%s' "$JENKINS_URL:$JOB_NAME:$BUILD_NUMBER" | sha256sum | cut -c1-20
@@ -56,6 +71,23 @@ pipeline {
             }
             junit testResults: 'backend/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
             archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
+        }
+        cleanup {
+            script {
+                if (env.GITLAB_STATUS_SHA) {
+                    String actualSha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    if (actualSha != env.GITLAB_STATUS_SHA) {
+                        error('Source changed during the build; final status reporting stopped.')
+                    }
+                    String result = currentBuild.currentResult
+                    String state = result == 'SUCCESS' ? 'success' :
+                        (result == 'ABORTED' ? 'canceled' : 'failed')
+                    echo "GitLab status target: ${env.GITLAB_STATUS_SHA}; result: ${state}"
+                    updateGitlabCommitStatus name: env.GITLAB_STATUS_CONTEXT, state: state
+                } else {
+                    echo 'Checkout was not verified; no GitLab final status was sent.'
+                }
+            }
         }
     }
 }
