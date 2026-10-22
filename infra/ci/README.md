@@ -1,6 +1,6 @@
 # Jenkins 검증 파이프라인 (115번)
 
-관련 Jira: S15P31C109-115. 기준 dev: 6a824ed, 아키텍처 v3. 설계는 [114번 문서](../docs/cicd-pipeline-design.md)를 따른다.
+관련 Jira: S15P31C109-115. 최신 동기화 dev: 29f2b08 (최초 작성 기준 6a824ed), 아키텍처 v3. 설계는 [114번 문서](../docs/cicd-pipeline-design.md)를 따른다.
 
 ## 현재 구현 범위
 
@@ -31,7 +31,7 @@ GitLab 상태·실행 링크 보고는 116번에서 채택 플러그인/API와 �
 DB·Redis PC 접속 포트는 loopback의 임의 빈 포트로 할당한다. 스크립트가 실제 포트를 조회하므로 개발용 5432·6379와 충돌하지 않는다.
 DB 데이터는 tmpfs이며 종료 시 폐기된다. 비밀번호는 CI에서만 쓰는 공개 테스트 값이다.
 
-- BE: 담당자 설정대로 테스트 컨텍스트 시작 시 Flyway 실행. public 소유 SQL은 수정하지 않으며 현재 업무 SQL이 없는 상태도 정상 입력이다.
+- BE: 담당자 설정대로 테스트 컨텍스트 시작 시 Flyway 실행. public 소유 SQL은 수정하지 않으며 최신 dev에는 V1~V3 업무 SQL이 제공되어 있으며 이번 재실행에서 적용 결과를 확인한다.
 - AI: 기존 담당자 Alembic 명령을 **폐기되는 CI DB에만** 적용한 뒤 pytest 실행. 개발·공용 DB에는 적용하지 않는다. SQL·테스트를 새로 만들거나 수정하지 않는다.
 - Redis PING은 CI 서버 준비 확인이며 Spring Redis 클라이언트·토큰 업무 로직 성공을 뜻하지 않는다.
 - pytest가 skip한 테스트는 Jenkins 보고서에서 그대로 확인한다. 보고서 생성 자체가 전체 기능 통합 성공을 뜻하지 않는다.
@@ -89,3 +89,15 @@ Bash 문법·Compose 구성 검사·소스 대조에 더해 Jenkins 실제 잡 �
 이는 정상적인 Jenkins 예외·사용자 Abort에서 후속 테스트 중단과 post always 정리를 확인한 것이다. 실행 중인 테스트 프로세스 중단, 강제 프로세스 종료·daemon 장애·호스트 종료까지 검증한 것은 아니다. 빌드 번호·전체 콘솔은 미수령이며 사용자 보고를 근거로 기록한다.
 
 남은 115번 작업은 67번 build 입력 준비 후 이미지 빌드 검증과 병합 전 최신 dev 동기화·충돌 해결 및 필요한 재검증이다. GitLab 결과·실행 링크 연결은 116번이며 EC2 배포는 별도 후속이다.
+
+## 67번 빌드 입력 반영 및 다음 Jenkins 검증 (2026-10-22)
+
+- 115번 브랜치에 최신 dev 29f2b08과 67번 a425077의 Dockerfile·ignore·local Compose를 통합했다. 원본 67번 브랜치는 변경하지 않았다. 116번 결과 보고 코드는 포함하지 않는다.
+- 고정 115번 잡의 SCM Branch Specifier는 */chore/S15P31C109-115-jenkins-pipeline, Script Path는 Jenkinsfile로 유지한다. 116번으로 바꾼 경우 115번 검증 시 이 값으로 복원한다.
+- Configure에서 GitLab connection을 선택했더라도 기존 115번 Jenkinsfile에는 결과 보고 step이 없다. 이 검증의 목적은 테스트·이미지 빌드다.
+- Build with Parameters에서 BUILD_SERVICE_IMAGES=true를 선택해 실행한다. 이미지 push·EC2 배포·운영 자격증명 주입은 하지 않는다.
+- 최초 파라미터가 보이지 않으면 현재 소스로 수동 빌드 1회 후 잡을 새로고침해 파라미터를 확인한다. 이 실행이 false였으면 이미지 검증 완료로 기록하지 않는다.
+- 확인: 실제 Checkout SHA가 최신 115번 push 커밋과 일치 → BE/AI 테스트 결과 → Service image build 단계 실행 → .ci-state/images.txt에 CI 프로젝트별 ai/backend 이미지 ID → Finished: SUCCESS → CI 컨테이너·네트워크 정리.
+- 이미지는 build가 끝나도 Docker에 남는다. 기존 cleanup은 테스트 컨테이너·네트워크 정리이며 이미지 삭제가 아니다. 전역 prune을 추가하지 않는다.
+- 최신 SQL·예외 처리 테스트가 추가돼 과거 BE 2/AI 63개를 새 실행의 고정 정답으로 사용하지 않는다. 실제 JUnit 수치·skip·실패를 기록한다. 실제 잡 결과는 아직 미수령이다.
+- 실패하면 소스 SHA·실패 stage·오류 전후 콘솔·cleanup 결과를 확인하고 업무 SQL/테스트를 인프라에서 임의 수정하지 않는다.
