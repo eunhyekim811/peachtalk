@@ -6,12 +6,12 @@
 
 import json
 from http.client import HTTPException
-from typing import Literal, Protocol
+from typing import Literal, Protocol, TypeVar
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.config import Settings, get_settings
@@ -19,6 +19,7 @@ from app.core.errors import AppError
 from app.guardrail.schemas import ModelVerdict
 
 _MAX_RESPONSE_BYTES = 65536
+ResponseT = TypeVar("ResponseT", bound=BaseModel)
 
 
 class GuardrailSettings(BaseSettings):
@@ -52,6 +53,12 @@ class GmsModelClient:
         self._settings = settings
 
     def inspect(self, system_prompt: str, payload: dict[str, object]) -> ModelVerdict:
+        return self.inspect_as(system_prompt, payload, ModelVerdict)
+
+    def inspect_as(
+        self, system_prompt: str, payload: dict[str, object], response_type: type[ResponseT]
+    ) -> ResponseT:
+        """지정된 스키마로 검사한다. API 판정과 터미널 탐지 실험이 연결부를 공유한다."""
         settings = self._settings
         key = self._common.gms_api_key
         url = settings.chat_completions_url.strip()
@@ -77,7 +84,7 @@ class GmsModelClient:
             response_format["json_schema"] = {
                 "name": "guardrail_verdict",
                 "strict": True,
-                "schema": ModelVerdict.model_json_schema(),
+                "schema": response_type.model_json_schema(),
             }
         body = {
             "model": settings.model,
@@ -102,7 +109,11 @@ class GmsModelClient:
                 data = response.read(_MAX_RESPONSE_BYTES + 1)
         except HTTPError as exc:
             exc.close()
-            raise AppError("GUARDRAIL_UPSTREAM_ERROR", "검사 모델 호출에 실패했습니다.", 502) from None
+            raise AppError(
+                "GUARDRAIL_UPSTREAM_ERROR",
+                f"검사 모델 호출에 실패했습니다. (HTTP {exc.code})",
+                502,
+            ) from None
         except TimeoutError:
             raise AppError("GUARDRAIL_TIMEOUT", "검사 모델 응답 시간이 초과되었습니다.", 504) from None
         except URLError as exc:
@@ -128,12 +139,12 @@ class GmsModelClient:
             content = message["content"]
             if not isinstance(content, str):
                 raise ValueError("missing JSON text")
-            return ModelVerdict.model_validate_json(content)
+            return response_type.model_validate_json(content)
         except (ValueError, TypeError, KeyError, IndexError):
             raise invalid_result() from None
 
 
-def get_model_client() -> ModelClient:
+def get_model_client() -> GmsModelClient:
     try:
         return GmsModelClient(get_settings(), GuardrailSettings())
     except ValidationError:

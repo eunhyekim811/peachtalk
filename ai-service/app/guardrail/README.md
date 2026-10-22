@@ -17,6 +17,7 @@
 | `prompts.py` | 기본 유해성·프롬프트 공격·명확한 설정 모순·관계 압박의 초기 검사 지침 |
 | `model_client.py` | 설정 로딩, GMS 호환 HTTP 호출, 모델 결과 형식 검증 |
 | `service.py` | 검사 대상 구분, 판정 검증, `as_chat_blocked` 차단 본문 변환 |
+| `cli.py` | PowerShell에서 문장별 Yes/No 탐지 실험. 서버·DB 없이 실행 |
 
 ## 연결 위치와 담당 범위
 
@@ -107,6 +108,30 @@ GUARDRAIL_RESPONSE_FORMAT=json_schema
 
 요청 형식은 [OpenAI 공식 Structured Outputs 문서](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat)를 참고했다.
 이 문서는 GMS의 실제 호환성과 지원 모델을 보장하는 자료가 아니다.
+
+## 터미널에서 Yes/No 검사하기
+
+위 설정의 GMS 키·실제 주소·지원 모델을 준비한 뒤 PowerShell에서 실행한다.
+FastAPI 서버나 DB를 실행할 필요는 없다.
+
+```powershell
+cd C:\S15P31C109\ai-service
+.\.venv\Scripts\python.exe -m app.guardrail.cli
+```
+
+가상환경을 이미 활성화했다면 `python -m app.guardrail.cli`로 실행할 수 있다.
+`입력>` 뒤에 문장을 입력하고 Enter를 누르면 결과가 나온다.
+
+- `Yes`: 욕설·모욕·성적 표현을 탐지한 모델 판정
+- `No`: 해당 표현을 탐지하지 않은 모델 판정
+- `ERROR [오류 코드]`: 설정·통신·결과 형식 오류. `No`로 취급하지 않는다.
+- 빈 입력은 호출하지 않는다. `/exit`, `/quit`, Ctrl+C로 종료한다.
+
+각 문장은 이전 입력 이력 없이 독립적으로 검사하며 **입력마다 실제 GMS 호출과 사용량이 발생**한다.
+이 도구는 `prompts.py`의 `TERM_DETECTION_PROMPT`를 사용하는 탐지 실험이다.
+`Yes`는 서비스의 차단·공지 실행을 뜻하지 않으며 기존 검사 API의 정책을 바꾸지 않는다.
+별도 금칙어 사전이나 Jev는 연결하지 않았다. 모델 판정이므로 변형 욕설을 놓치거나
+정상 표현을 잘못 탐지할 수 있다. 실제 탐지 성능은 별도 사례 평가가 필요하다.
 
 ## 입력 검사 예시
 
@@ -247,6 +272,7 @@ PowerShell에서 `ai-service`를 기준으로 실행한다.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/test_guardrail.py -q
+.\.venv\Scripts\python.exe -m pytest tests/test_guardrail_cli.py -q
 .\.venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
 
