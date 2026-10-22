@@ -1,0 +1,48 @@
+# 피치톡 메인 API 서버 (backend)
+
+Spring Boot 메인 API 서버. 회원·인증, 채팅, 구독·결제, 관리자 API를 담당하고 PostgreSQL `public` 스키마를 읽고 쓴다.
+전체 구성은 [docs/architecture/architecture_latest.md](../docs/architecture/architecture_latest.md) 참고.
+
+| 항목 | 값 |
+| --- | --- |
+| Java | 21 |
+| Spring Boot | 4.1.1 |
+| 빌드 | Maven (`./mvnw`), 단일 프로젝트 |
+| DB | PostgreSQL + JPA + Flyway, Redis |
+| 기본 경로 | `/api` (헬스체크: `GET /api/health`) |
+
+로컬 실행 절차는 [docs/local-db-setup.md](docs/local-db-setup.md) 참고.
+
+## 패키지 구조
+
+기준 패키지는 `com.peachfive.peachtalk`. **기능(도메인)별로 패키지를 나누고, 각 기능 안을 계층별로 한 번 더 나눈다.**
+나중에 배치 서버(선제발화)를 분리할 때 기능 패키지 단위로 옮기기 쉽게 하기 위한 구조다.
+
+아래 트리는 폴더를 이렇게 잡으라는 **예시**다. 여기 적힌 파일을 만들라는 뜻이 아니며, 다른 기능 패키지도 `chat/`과 같은 패턴을 따른다.
+
+```text
+com.peachfive.peachtalk
+├── PeachtalkApplication.java
+├── common/          공용. config(설정 클래스) · exception(공통 오류 처리) · response(공통 응답 규격)
+├── user/            회원·인증·구독·결제 (김은혜)          ...
+├── character/       캐릭터·페르소나 조회 (관리자가 등록, 채팅이 읽음)   ...
+├── chat/            대화·메시지 저장·이력·FastAPI 연계 (오양호)
+│   ├── controller/ChatController.java
+│   ├── service/ChatService.java
+│   ├── service/AiClient.java              FastAPI 호출
+│   ├── repository/MessageRepository.java
+│   ├── entity/Message.java
+│   ├── dto/SendMessageRequest.java
+│   └── dto/AiChatResponse.java
+└── admin/           관리자 API (오양호)                    ...
+```
+
+각 기능 패키지 안은 아래 다섯 하위 패키지로 나누고, 처음엔 필요한 것만 만들고 파일이 생길 때 추가한다.
+
+| 하위 패키지 | 두는 것 | 규칙 |
+| --- | --- | --- |
+| `controller` | `@RestController` | HTTP 요청을 받아 검증·변환만 하고 로직은 service에 위임 |
+| `service` | `@Service` | 비즈니스 로직과 트랜잭션 경계. 외부 API 호출 클라이언트(예: FastAPI)도 여기 |
+| `repository` | JPA `Repository` 인터페이스 | DB 접근 |
+| `entity` | `@Entity` | DB 테이블과 1:1인 클래스 |
+| `dto` | 요청·응답 record/class | 엔티티를 그대로 밖에 내보내지 않기 위한 것 |
