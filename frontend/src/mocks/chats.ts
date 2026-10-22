@@ -72,10 +72,10 @@ export const INITIAL_MOCK_MESSAGES: Record<CharacterId, ChatMessage[]> = {
     },
   ],
 
-  aya: [
+  ayaa: [
     {
-      id: 'msg-aya-1',
-      characterId: 'aya',
+      id: 'msg-ayaa-1',
+      characterId: 'ayaa',
       sender: 'ai',
       text: '좋은 아침이에요. 오늘 날씨가 꽤 맑네요 🌤️',
       createdAt: '2026-10-12T08:30:00.000Z',
@@ -84,8 +84,8 @@ export const INITIAL_MOCK_MESSAGES: Record<CharacterId, ChatMessage[]> = {
       audioDurationSec: 5,
     },
     {
-      id: 'msg-aya-2',
-      characterId: 'aya',
+      id: 'msg-ayaa-2',
+      characterId: 'ayaa',
       sender: 'user',
       text: '아야 리더님도 좋은 하루 보내요! 오늘 일정 많나요?',
       createdAt: '2026-10-12T08:35:00.000Z',
@@ -93,8 +93,8 @@ export const INITIAL_MOCK_MESSAGES: Record<CharacterId, ChatMessage[]> = {
       voiceState: 'none',
     },
     {
-      id: 'msg-aya-3',
-      characterId: 'aya',
+      id: 'msg-ayaa-3',
+      characterId: 'ayaa',
       sender: 'ai',
       text: '보컬 레슨이랑 인터뷰 일정이 있어요. 언제나 든든하게 응원해줘서 고마워요. 오늘도 따뜻한 하루 되세요 🍵',
       createdAt: '2026-10-12T08:40:00.000Z',
@@ -104,10 +104,10 @@ export const INITIAL_MOCK_MESSAGES: Record<CharacterId, ChatMessage[]> = {
     },
   ],
 
-  nia: [
+  niah: [
     {
-      id: 'msg-nia-1',
-      characterId: 'nia',
+      id: 'msg-niah-1',
+      characterId: 'niah',
       sender: 'ai',
       text: '새벽 감성에 피아노 선율을 얹어보는 중이에요 🎹',
       createdAt: '2026-10-11T23:45:00.000Z',
@@ -116,8 +116,8 @@ export const INITIAL_MOCK_MESSAGES: Record<CharacterId, ChatMessage[]> = {
       audioDurationSec: 6,
     },
     {
-      id: 'msg-nia-2',
-      characterId: 'nia',
+      id: 'msg-niah-2',
+      characterId: 'niah',
       sender: 'user',
       text: '새 곡 스케치인가요? 얼른 듣고 싶어요!',
       createdAt: '2026-10-11T23:48:00.000Z',
@@ -125,8 +125,8 @@ export const INITIAL_MOCK_MESSAGES: Record<CharacterId, ChatMessage[]> = {
       voiceState: 'none',
     },
     {
-      id: 'msg-nia-3',
-      characterId: 'nia',
+      id: 'msg-niah-3',
+      characterId: 'niah',
       sender: 'ai',
       text: '조금만 더 다듬어서 제일 먼저 팬분들께 들려줄게요. 기대해줘도 좋아요 🎶',
       createdAt: '2026-10-11T23:50:00.000Z',
