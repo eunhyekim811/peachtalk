@@ -1,6 +1,6 @@
 # 서비스 실행·설정 인수 목록
 
-- Jira: S15P31C109-66. 확인일: 2026-10-22. dev 기준: 5e44ab7.
+- Jira: S15P31C109-66. 최초 확인 dev: 5e44ab7. 2026-10-22에 67번 상태를 최신 dev 0ac3cbe 기준으로 갱신했다.
 - 기존 확인 목록을 현행화한 단일 인수 색인이다. 상세 실행·업무 설계는 아래 담당자 원본 문서를 따른다. 실제 키·비밀번호는 기록하지 않는다.
 - 표의 확보/대기는 정보 인수 상태다. 기능 구현 완료·Jira 완료 상태와 구분한다. 이번 작업은 정적 검토이며 서비스·SQL·테스트를 실행하지 않았다.
 - EC2 수령 완료. 사용자가 정한 순서에 따라 사전 작업을 정리한 후 69~71번 서버 점검·환경 구성·배포에 착수한다.
@@ -14,17 +14,17 @@
 | [AI 인수 기록](../infra/docs/ai-runtime-handoff.md), [AI README](../ai-service/README.md) | 팀 Python 합의·외부 API·마이그레이션·실행 명령 |
 | [BE 환경변수](../backend/.env.example), [AI 환경변수](../ai-service/.env.example) | 이름·로컬 예시. 실제 비밀값 수령과 구분 |
 | [FE 실행 안내](../frontend/docs/README.md), [FE 설정](../frontend/src/services/apiConfig.ts), [FE 환경변수](../frontend/.env.example) | Expo 실행과 공개 API 주소 설정. useMock=true |
-| [현재 dev Compose](../infra/compose.local.yaml) | DB·Redis 정의. AI·BE 통합은 미병합 MR !48과 구분 |
-| [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48) | a425077, AI·BE Dockerfile·local Compose, prod 빈 준비 파일, 사용자 로컬 검증 결과 |
+| [현재 dev Compose](../infra/compose.local.yaml) | DB·Redis·AI·BE 통합 정의. 67번 a425077은 115번을 통해 dev에 반영됨 |
+| [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48) | a425077, AI·BE Dockerfile·local Compose, prod 빈 준비 파일, 사용자 로컬 검증 결과. 현재 Merged |
 | [62번 MR !36](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/36) | 메인 API 인수·별도 Batch 실행 정보 대기 |
 | [64번 브랜치](https://lab.ssafy.com/s15-final/S15P31C109/-/tree/docs/S15P31C109-64-db-redis-handoff) | DB·Redis 상세 요건 인수 정리. 아직 dev 미병합 |
-| [115번 MR !40](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/40) | Jenkins #1 65개 테스트·JUnit·Stages, Replay 실패/Abort 정리 검증. CI용 임시 DB이며 local/prod와 별개 |
+| [115번 MR !40](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/40) | 기존 Jenkins #1·Replay 검증과 최신 이미지 빌드 포함 SUCCESS 기록. 65개는 과거 실행 수치이며 새 결과 수치가 아님. dev 반영 완료 |
 
 ### 코드·이미지 기준 식별
 
 - 전체 소스 스냅샷: dev 5e44ab7. 아래 경로별 마지막 변경 커밋은 해당 스냅샷 안의 변경 추적용이며, 서로 다른 실행 버전을 조합하라는 뜻이 아니다.
 - backend/: 2838266, ai-service/: f8daa06, frontend/: 1962948, dev DB·Redis Compose: ed9b8d5.
-- AI·BE Dockerfile/통합 Compose: 미병합 !48 a425077. 이미지 이름 peachtalk-local-ai·peachtalk-local-backend는 로컬 빌드 이름이며 서버 레지스트리 태그·digest는 미수령/미생성이다.
+- AI·BE Dockerfile/통합 Compose: !48 a425077, 현재 dev 반영 완료. 이미지 이름 peachtalk-local-ai·peachtalk-local-backend는 로컬 빌드 이름이며 서버 레지스트리 태그·digest는 미수령/미생성이다.
 - DB/Redis 이미지 태그는 Compose의 pgvector/pgvector:0.8.7-pg17, redis:7.4. Batch·관리자 웹 산출물 커밋·이미지는 미수령이다.
 - DB·Redis 상세 준비안은 [64번 MR !49](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/49) 59d549c를 참조한다. 이 목록에 상세 복구 절차를 중복 작성하지 않는다.
 
@@ -63,7 +63,7 @@
 ## 5. 최신 변경·검증 상태 주의
 
 - dev 5e44ab7에 backend README 및 Flyway V1 회원/약관·V2 구독/결제·V3 플랜 seed가 추가됐다. 과거 .gitkeep만 존재/No migrations found 설명과 Jenkins #1·67 로컬 결과를 최신 SQL 적용 완료로 사용하지 않는다.
-- 새 SQL의 테이블 목록·초기화 방식을 담당자에게 다시 물을 필요는 없다. 기존 파일을 그대로 사용하고 67/115 후속에서 실제 적용·테스트를 확인한다.
+- 새 SQL의 테이블 목록·초기화 방식을 담당자에게 다시 물을 필요는 없다. 기존 파일을 그대로 사용한다. 115번 최신 CI의 전체 테스트·이미지 빌드 SUCCESS 기록은 확보했으며 실제 로컬/서버 DB의 적용 상태까지 동일하다고 해석하지 않는다.
 - backend/docs의 public 최종 확인 필요는 기존 담당자 답변·설정·최신 아키텍처로 해소됐다. Redis 호스트 포트 공개 설명은 PC 직접 실행 예시이며 Docker 방향에서는 불필요하다.
 - AI README의 compose.yaml 참조·public 읽기 허용은 !48 파일 정리/아키텍처 v3와 불일치한다. 담당자 문서를 임의 수정하지 않고 최신 기준과 차이를 기록한다.
 - !48 로컬 AI /health/db: 연결 성공이나 pgvector null·ai_schema false로 AI 마이그레이션 미적용. Jenkins 임시 DB의 Alembic 적용 성공과 별개다.
