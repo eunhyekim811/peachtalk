@@ -50,7 +50,7 @@ DB 데이터는 tmpfs이며 종료 시 폐기된다. 비밀번호는 CI에서만
 4. 서로 다른 빌드·로컬 DB의 포트/프로젝트가 분리되는지 확인한다. 중단·daemon 장애로 정리가 실패하면 `.ci-state/ci-services.txt`와 정확한 CI 프로젝트를 확인해 관리자가 정리한다.
 5. 67번 입력이 준비되면 이미지 옵션 활성화 후 빌드 결과를 확인한다. 이 단계 전까지 이미지 검증 완료로 처리하지 않는다.
 
-Bash 문법·Compose 구성 검사·소스 대조에 더해 Jenkins 실제 잡 성공 경로를 확인했다. 별도 Declarative linter 실행과 실패·중단 경로 검증은 아직 수행하지 않았다.
+Bash 문법·Compose 구성 검사·소스 대조에 더해 Jenkins 실제 잡 성공 경로를 확인했다. 별도 Declarative linter는 실행하지 않았다. 실패·정상 Abort 검증은 아래 2026-10-22 결과를 참고한다.
 
 공식 근거: [Jenkins Pipeline 문법](https://www.jenkins.io/doc/book/pipeline/syntax/), [JUnit 결과](https://www.jenkins.io/doc/pipeline/steps/junit/), [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/).
 
@@ -66,7 +66,7 @@ Bash 문법·Compose 구성 검사·소스 대조에 더해 Jenkins 실제 잡 �
 
 ## WSL 수동 검증 결과 (2026-10-21)
 
-사용자 실행으로 preflight, CI DB·Redis 준비, BE BUILD SUCCESS, AI pytest passed 및 cleanup을 확인했다. Python 실행 바로가기 경로로 venv를 생성할 때 ensurepip가 실패하여, 실제 설치 경로를 해석한 Python으로 생성하도록 수정했다. uv 설치 자체는 CI 필수 조건이 아니다. 이후 Jenkins 잡·리포트 수집·Stages 검증 결과는 아래에 기록한다. 실패 경로 및 이미지 빌드는 아직 검증 전이다.
+사용자 실행으로 preflight, CI DB·Redis 준비, BE BUILD SUCCESS, AI pytest passed 및 cleanup을 확인했다. Python 실행 바로가기 경로로 venv를 생성할 때 ensurepip가 실패하여, 실제 설치 경로를 해석한 Python으로 생성하도록 수정했다. uv 설치 자체는 CI 필수 조건이 아니다. 이후 Jenkins 잡·리포트 수집·Stages 검증 결과는 아래에 기록한다. 실패 경로는 아래 후속 검증에 기록하며 이미지 빌드는 아직 검증 전이다.
 
 ## Jenkins 실제 잡 검증 결과 (2026-10-21)
 
@@ -75,4 +75,17 @@ Bash 문법·Compose 구성 검사·소스 대조에 더해 Jenkins 실제 잡 �
 - JUnit 화면 총 65개, 실패·건너뜀 0개. 결과 수집·산출물 보관 로그 및 Stages 단계 표시를 확인했다. 이미지 단계만 회색 건너뜀으로 표시됐다.
 - CI 컨테이너 2개와 네트워크 삭제 완료. 성공 경로의 정리를 검증한 것이며 실패·중단 경로까지 검증한 것은 아니다.
 - 로컬 Built-In Node 검증이며 운영용 에이전트 분리 검증이 아니다. 원격 GitLab의 115번 브랜치를 Jenkins 전용 workspace에 체크아웃했다.
-- 남은 작업: 실패·중단 시 후속 단계 중단/정리 확인, 67번 입력 확보 후 이미지 빌드 확인. GitLab 상태 보고·실행 링크 연결은 116번, 실제 서버 배포는 EC2 확보 후 별도 수행한다.
+- 이후 실패·정상 Abort 검증은 아래에 기록한다. 남은 작업: 67번 입력 확보 후 이미지 빌드 확인. GitLab 상태 보고·실행 링크 연결은 116번, 실제 서버 배포는 EC2 확보 후 별도 수행한다.
+
+## 실패·정상 Abort 경로 검증 (2026-10-22 기록)
+
+사용자가 #1 Replay에서만 검증용 코드를 넣어 실행했다. 저장소 Jenkinsfile에는 넣지 않았다.
+
+| 시나리오 | 사용자 확인 결과 |
+| --- | --- |
+| DB 준비 직후 error() | Finished: FAILURE, BE·AI 건너뜀, CI 컨테이너·네트워크 정리 |
+| DB 준비 직후 sleep 중 Jenkins 중지 버튼 1회 | Finished: ABORTED, BE·AI 미실행, CI 컨테이너·네트워크 정리 |
+
+이는 정상적인 Jenkins 예외·사용자 Abort에서 후속 테스트 중단과 post always 정리를 확인한 것이다. 실행 중인 테스트 프로세스 중단, 강제 프로세스 종료·daemon 장애·호스트 종료까지 검증한 것은 아니다. 빌드 번호·전체 콘솔은 미수령이며 사용자 보고를 근거로 기록한다.
+
+남은 115번 작업은 67번 build 입력 준비 후 이미지 빌드 검증과 병합 전 최신 dev 동기화·충돌 해결 및 필요한 재검증이다. GitLab 결과·실행 링크 연결은 116번이며 EC2 배포는 별도 후속이다.
