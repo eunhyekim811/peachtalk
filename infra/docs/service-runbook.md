@@ -1,10 +1,10 @@
 # 서비스 실행·재배포 안내 [S15P31C109-68]
 
-- 작성 기준: 2026-10-22. 최초 실행 입력 기준 dev 5e44ab7, 최신 dev f8e5b76(66번 병합) 반영. 통합 로컬 구성·사용자 검증 근거: [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48), a425077.
+- 작성 기준: 2026-10-22. 최초 실행 입력 기준 dev 5e44ab7, 최신 dev 0ac3cbe(115·116번 병합)에서 67번 입력 반영 상태 재확인. 통합 로컬 구성·사용자 검증 근거: [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48), a425077.
 - 기존 [infra README](../README.md)와 67번 검증 결과를 재사용한 명령 안내다. 업무 기능·SQL·AI 마이그레이션은 담당자 문서를 따른다.
 - 이번 작업에서 컨테이너·빌드·재배포를 실행하지 않았다. 아래 기대 결과는 성공 시 판정 기준이며 새로운 실행 결과가 아니다.
 
-- 최신 dev의 [서비스 인수 색인](../../docs/service-runtime-checklist.md)을 재사용한다. 66번 병합으로 안내 대상 서비스가 추가된 것은 아니며, AI·BE 명령은 계속 67번 입력 확보가 필요하다.
+- 최신 dev의 [서비스 인수 색인](../../docs/service-runtime-checklist.md)을 재사용한다. 67번 입력이 115번을 통해 dev에 반영돼 현재 dev에서도 AI·BE 명령을 사용할 수 있다. config --services로 현재 소스를 확인한다.
 
 ## 1. 실행 위치와 환경 선택
 
@@ -19,8 +19,9 @@ docker compose -f ./infra/compose.local.yaml config --services
 
 | 구성 | 적용 조건·용도 | 실행 가능 범위 |
 | --- | --- | --- |
-| dev 5e44ab7의 compose.local.yaml | 각 PC 로컬 검증 | db·redis. AI·BE는 아직 없음 |
-| MR !48의 compose.local.yaml | 67번 변경이 체크아웃/병합된 소스와 두 Dockerfile이 함께 있어야 함 | db·redis·ai·backend. config --services에 네 이름이 나오는지 먼저 확인 |
+| 현재 dev 0ac3cbe의 compose.local.yaml | 각 PC 로컬 검증, 67번 입력 반영 완료 | db·redis·ai·backend |
+| 과거 dev 5e44ab7의 compose.local.yaml | AI·BE 추가 전 스냅샷으로 현재 dev와 구분 | db·redis만 있음 |
+| MR !48의 compose.local.yaml | 현재 dev에 포함된 67번 원본 입력과 두 Dockerfile | db·redis·ai·backend. config --services에 네 이름이 나오는지 먼저 확인 |
 | MR !48의 compose.prod.yaml | EC2용 준비 파일, services:{} | 배포 불가. config/build/up 안내 대상 아님 |
 | 115번 CI 구성 | [MR !40](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/40)의 infra/ci/README.md 및 run.sh | 폐기되는 CI DB와 테스트. local을 CI 정리 명령으로 삭제하지 않음 |
 
@@ -42,13 +43,13 @@ docker compose -f ./infra/compose.local.yaml config --quiet
 
 성공하면 출력 없이 종료 코드 0. YAML 오류가 있으면 실행하지 말고 파일·행·들여쓰기부터 확인한다. config 전체 출력에는 설정값이 포함될 수 있으므로 비밀값을 가리고 전달한다.
 
-현재 dev에서 DB·Redis만 실행:
+DB·Redis만 선택 실행(현재 dev에서도 가능):
 
 ```bash
 docker compose -f ./infra/compose.local.yaml up -d db redis
 ```
 
-**이하 ai/backend 명령은 config --services에 두 서비스가 있는 67번 반영 소스에서만 실행한다.**
+**이하 ai/backend 명령은 config --services에 두 서비스가 있는 67번 반영 소스(현재 dev 포함)에서만 실행한다.**
 
 ```bash
 docker compose -f ./infra/compose.local.yaml build ai backend
@@ -132,7 +133,7 @@ docker compose -f ./infra/compose.local.yaml down
 
 | 증상 | 먼저 확인할 것 |
 | --- | --- |
-| no such service ai/backend | 현재 브랜치·소스 SHA와 config --services. dev DB·Redis 전용 파일과 !48 통합 파일 혼동 여부 |
+| no such service ai/backend | 현재 브랜치·소스 SHA와 config --services. 과거 DB·Redis 전용 스냅샷과 현재 통합 파일 혼동 여부 |
 | YAML validation/추가 속성 오류 | config 오류 위치·들여쓰기·저장 여부. 오류가 있는 상태에서 up 반복 금지 |
 | Docker API 연결 실패 | docker version에 Server 출력 여부. 엔진/WSL 연결 문제와 앱 오류 구분 |
 | 포트 충돌·HTTP 연결 실패 | ps의 실제 포트, 해당 서비스 로그, 컨테이너 기동 여부. Redis 호스트 비공개는 의도된 설정 |
