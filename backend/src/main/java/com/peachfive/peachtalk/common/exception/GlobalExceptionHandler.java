@@ -9,10 +9,12 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-/**
- * 컨트롤러 밖으로 빠져나온 예외를 전부 받아 ErrorResponse로 바꾼다.
- * 메서드 하나 = 예외 종류 하나. 위에서부터 타입이 맞는 메서드가 호출된다.
- */
+
+// toResponse -> 직접 만든 private 메서드
+
+// @RestControllerAdvice: 모든 @RestController에서 빠져나온 예외를 이 클래스 한 곳에서 받겠다는 표시.
+// 안에 있는 @ExceptionHandler(예외 타입) 메서드 중 타입이 맞는 것이 호출되고,
+// 그 메서드가 돌려주는 값이 그대로 앱 응답(JSON)이 된다.
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -45,5 +47,6 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ErrorResponse> toResponse(ErrorCode errorCode) {
         return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode));
+        // HTTP 상태코드는 errorCode의 status 필드에서 가져오고, body에는 ErrorResponse를 담는다
     }
 }
