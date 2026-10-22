@@ -46,3 +46,7 @@ com.peachfive.peachtalk
 | `repository` | JPA `Repository` 인터페이스 | DB 접근 |
 | `entity` | `@Entity` | DB 테이블과 1:1인 클래스 |
 | `dto` | 요청·응답 record/class | 엔티티를 그대로 밖에 내보내지 않기 위한 것 |
+
+## 오류 응답
+
+오류는 `{"code", "message"}` 두 필드로 응답한다 (앱·FastAPI와 합의, S15P31C109-105). 기능 코드는 `throw new BusinessException(ErrorCode.X)`만 하고, 응답 변환은 `common/exception/GlobalExceptionHandler`가 맡는다. 새 오류는 `ErrorCode`에 대문자 스네이크 케이스로 한 줄 추가한다.
