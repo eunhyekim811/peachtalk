@@ -124,7 +124,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 styles.messageText,
                 isAi ? styles.messageTextAi : styles.messageTextUser,
               ]}
-              selectable
             >
               {message.text}
             </Text>

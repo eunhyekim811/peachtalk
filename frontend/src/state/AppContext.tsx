@@ -6,7 +6,6 @@ import { PlanTier } from '../types/subscription';
 import { authService } from '../services/authService';
 import { characterService } from '../services/characterService';
 import { profileService, UpdateProfileParams } from '../services/profileService';
-import { chatService, DevScenarioType } from '../services/chatService';
 import { DEFAULT_USER_PROFILE } from '../mocks/user';
 import { CHARACTER_LIST } from '../mocks/characters';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -24,7 +23,6 @@ interface AppContextType {
   isAuthenticated: boolean;
   characters: Character[];
   currentPlan: PlanTier;
-  devScenario: DevScenarioType;
   chatRoomSettings: ChatRoomSettingsMap;
   hiddenChatIds: CharacterId[];
   login: (email: string, pass: string) => Promise<void>;
@@ -32,7 +30,6 @@ interface AppContextType {
   logout: () => Promise<void>;
   updateUserProfile: (params: UpdateProfileParams) => Promise<void>;
   setCurrentPlan: (plan: PlanTier) => void;
-  setDevScenario: (scenario: DevScenarioType) => void;
   markCharacterRead: (characterId: CharacterId) => void;
   refreshCharacters: () => Promise<void>;
   updateChatRoomSettings: (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => void;
@@ -47,7 +44,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [characters, setCharacters] = useState<Character[]>(CHARACTER_LIST);
   const [currentPlan, setCurrentPlan] = useState<PlanTier>('PRO');
-  const [devScenario, setDevScenarioState] = useState<DevScenarioType>('NORMAL');
   const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({
     ayaa: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
     komi: { roomName: '코미와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
@@ -112,11 +108,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setUser(updated);
   };
 
-  const setDevScenario = (scenario: DevScenarioType) => {
-    chatService.setDevScenario(scenario);
-    setDevScenarioState(scenario);
-  };
-
   const markCharacterRead = (characterId: CharacterId) => {
     setCharacters((prev) =>
       prev.map((c) => (c.id === characterId ? { ...c, unreadCount: 0 } : c))
@@ -157,7 +148,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isAuthenticated,
         characters,
         currentPlan,
-        devScenario,
         chatRoomSettings,
         hiddenChatIds,
         login,
@@ -165,7 +155,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         logout,
         updateUserProfile,
         setCurrentPlan,
-        setDevScenario,
         markCharacterRead,
         refreshCharacters,
         updateChatRoomSettings,

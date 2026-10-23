@@ -32,7 +32,6 @@ import {
   LogOut,
   Trash2,
   Heart,
-  Sliders,
   Sparkles,
   QrCode,
   AlertCircle,
@@ -90,7 +89,6 @@ export type IconName =
   | 'log-out'
   | 'trash'
   | 'heart'
-  | 'sliders'
   | 'sparkles'
   | 'qrcode'
   | 'alert'
@@ -140,7 +138,6 @@ const ICON_MAP: Record<IconName, React.ComponentType<any>> = {
   'log-out': LogOut,
   'trash': Trash2,
   'heart': Heart,
-  'sliders': Sliders,
   'sparkles': Sparkles,
   'qrcode': QrCode,
   'alert': AlertCircle,

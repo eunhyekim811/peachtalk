@@ -5,7 +5,6 @@ import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './state/AppContext';
 import { AppNavigator } from './navigation/AppNavigator';
-import { DevScenarioModal } from './components/dev/DevScenarioModal';
 import { colors } from './theme/colors';
 import { AuthBackground } from './components/auth/AuthBrand';
 import { StartupScreen } from './screens/auth/StartupScreen';
@@ -27,10 +26,7 @@ function AppContent() {
           {isStarting ? (
             <StartupScreen onFinish={finishStartup} />
           ) : (
-            <>
-              <AppNavigator />
-              {isAuthenticated && <DevScenarioModal />}
-            </>
+            <AppNavigator />
           )}
         </View>
       </SafeAreaView>
