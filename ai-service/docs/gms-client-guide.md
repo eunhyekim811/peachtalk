@@ -9,7 +9,7 @@
 - app/persona/gms_errors.py: 호출 설정 누락·모델 거절·잘린 출력·미완료 스트림 분류.
 - persona.env.example: 비밀 값이 없는 설정 예시. 실제 키는 Git 제외 .env 또는 서버 환경변수에 둔다.
 
-앱·Spring/FastAPI 대화 API·로그인·DB 매핑·가드레일·기억·CLI 실행기는 포함하지 않는다. main.py 라우터나 공통 오류 계약을 변경하지 않는다. 이 모듈 추가만으로 서비스 요청이 GMS로 자동 연결되지 않는다.
+GMS 통신 모듈은 앱·Spring/FastAPI 대화 API·로그인·DB 매핑·가드레일·기억에 의존하지 않는다. 후속 커밋의 CLI 실행기는 persona-gms-cli-guide.md를 참고한다. main.py 라우터나 공통 오류 계약을 변경하지 않는다. 이 모듈 추가만으로 서비스 요청이 GMS로 자동 연결되지 않는다.
 
 ## 호출
 
