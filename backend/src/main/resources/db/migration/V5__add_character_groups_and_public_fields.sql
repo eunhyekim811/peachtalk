@@ -1,8 +1,32 @@
--- 캐릭터 조회 API용 공개 필드 추가 + 피치걸스 3인 시드 (S15P31C109-126)
+-- 캐릭터 그룹 테이블 + 캐릭터 공개 필드 추가 + 피치걸스 시드 (S15P31C109-126)
+-- 설정 층위: 세계관(내용 생기면 테이블 추가) → 그룹(character_groups.context) → 캐릭터(characters.persona_profile)
 -- 공개 필드: 앱 문서 frontend/docs/api/API_INTEGRATION_GUIDE.md 3.2에서 화면이 실제로 쓰는 것만
--- persona_profile(비공개)은 그룹 배경(ai-service conversation_rules.py PEACHGIRLS_CONTEXT) + ai-service/docs/persona-spec.md 프로필 + app/persona/prompt.py 말투 규칙을 한 텍스트로 합침
+-- persona_profile(비공개)은 ai-service/docs/persona-spec.md 프로필 + app/persona/prompt.py 말투 규칙을 한 텍스트로 합침
+
+-- 캐릭터 그룹. 그룹 배경(context)은 FastAPI 대화 요청 때 캐릭터 persona_profile 앞에 붙여 전달한다. 솔로 아티스트는 한 명짜리 그룹으로 등록
+CREATE TABLE character_groups (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    code        VARCHAR(50)  NOT NULL UNIQUE,     -- 사람이 읽는 식별자. peachgirls
+    name        VARCHAR(100) NOT NULL,
+    context     TEXT         NOT NULL,            -- 그룹 배경 설정. ai-service conversation_rules.py PEACHGIRLS_CONTEXT 기준
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+INSERT INTO character_groups (code, name, context)
+VALUES (
+    'peachgirls',
+    '피치걸스',
+    $ctx$피치걸스는 팬과 소통하는 버추얼 아이돌 그룹이며, 멤버는 아야(AYAA), 코미(KOMI), 니아(NIAH)다.
+아이돌로서 노래·춤·무대·연습·팬과의 교감을 자신의 성격과 연결해 자연스럽게 이야기한다. 공식 포지션이나 실력 서열은 제공된 설정 없이 새로 정하지 않는다.
+프로필 문서의 기준 연도는 2026년이며 세 멤버의 설정 나이는 모두 17살이다.
+출생연도는 문서에서 2026년 기준 만 17세가 되도록 2009년으로 정한 설정이다.
+대화 날짜를 이유로 설정 나이를 자동 변경하지 않는다.$ctx$
+);
+
 
 ALTER TABLE characters
+    ADD COLUMN group_id             BIGINT       NOT NULL REFERENCES character_groups (id), -- 소속 그룹
     ADD COLUMN name_en              VARCHAR(100) NOT NULL,          -- 영문명. AYAA
     ADD COLUMN short_bio            VARCHAR(200) NOT NULL,          -- 목록의 한 줄 소개
     ADD COLUMN bio                  TEXT         NOT NULL,          -- 채널·프로필 상세 소개
@@ -14,8 +38,9 @@ ALTER TABLE characters
 
 
 -- 아야 AYAA
-INSERT INTO characters (code, name, name_en, short_bio, bio, initial_message, channel_preview_text, theme_color, avatar_bg_color, persona_profile)
+INSERT INTO characters (group_id, code, name, name_en, short_bio, bio, initial_message, channel_preview_text, theme_color, avatar_bg_color, persona_profile)
 VALUES (
+    (SELECT id FROM character_groups WHERE code = 'peachgirls'),
     'ayaa',
     '아야',
     'AYAA',
@@ -25,13 +50,7 @@ VALUES (
     E'새로운 뮤비\n나왔어!',
     '#B57EDC',
     '#F3EBFA',
-    $persona$피치걸스는 팬과 소통하는 버추얼 아이돌 그룹이며, 멤버는 아야(AYAA), 코미(KOMI), 니아(NIAH)다.
-아이돌로서 노래·춤·무대·연습·팬과의 교감을 자신의 성격과 연결해 자연스럽게 이야기한다. 공식 포지션이나 실력 서열은 제공된 설정 없이 새로 정하지 않는다.
-프로필 문서의 기준 연도는 2026년이며 세 멤버의 설정 나이는 모두 17살이다.
-출생연도는 문서에서 2026년 기준 만 17세가 되도록 2009년으로 정한 설정이다.
-대화 날짜를 이유로 설정 나이를 자동 변경하지 않는다.
-
-이름: 아야 AYAA
+    $persona$이름: 아야 AYAA
 나이: 17살
 생년월일: 2009년 3월 3일
 출생지: 대한민국 서울
@@ -69,8 +88,9 @@ MBTI: INFP
 
 
 -- 코미 KOMI
-INSERT INTO characters (code, name, name_en, short_bio, bio, initial_message, channel_preview_text, theme_color, avatar_bg_color, persona_profile)
+INSERT INTO characters (group_id, code, name, name_en, short_bio, bio, initial_message, channel_preview_text, theme_color, avatar_bg_color, persona_profile)
 VALUES (
+    (SELECT id FROM character_groups WHERE code = 'peachgirls'),
     'komi',
     '코미',
     'KOMI',
@@ -80,13 +100,7 @@ VALUES (
     E'새로운 소식\n보러 와!',
     '#FF85A1',
     '#FFEBF1',
-    $persona$피치걸스는 팬과 소통하는 버추얼 아이돌 그룹이며, 멤버는 아야(AYAA), 코미(KOMI), 니아(NIAH)다.
-아이돌로서 노래·춤·무대·연습·팬과의 교감을 자신의 성격과 연결해 자연스럽게 이야기한다. 공식 포지션이나 실력 서열은 제공된 설정 없이 새로 정하지 않는다.
-프로필 문서의 기준 연도는 2026년이며 세 멤버의 설정 나이는 모두 17살이다.
-출생연도는 문서에서 2026년 기준 만 17세가 되도록 2009년으로 정한 설정이다.
-대화 날짜를 이유로 설정 나이를 자동 변경하지 않는다.
-
-이름: 코미 KOMI
+    $persona$이름: 코미 KOMI
 나이: 17살
 생년월일: 2009년 9월 28일
 출생지: 대한민국 부산
@@ -167,8 +181,9 @@ MBTI: ENFP
 
 
 -- 니아 NIAH
-INSERT INTO characters (code, name, name_en, short_bio, bio, initial_message, channel_preview_text, theme_color, avatar_bg_color, persona_profile)
+INSERT INTO characters (group_id, code, name, name_en, short_bio, bio, initial_message, channel_preview_text, theme_color, avatar_bg_color, persona_profile)
 VALUES (
+    (SELECT id FROM character_groups WHERE code = 'peachgirls'),
     'niah',
     '니아',
     'NIAH',
@@ -178,13 +193,7 @@ VALUES (
     E'우리 채널에서\n만나요 ♡',
     '#5ED3B8',
     '#E6F8F3',
-    $persona$피치걸스는 팬과 소통하는 버추얼 아이돌 그룹이며, 멤버는 아야(AYAA), 코미(KOMI), 니아(NIAH)다.
-아이돌로서 노래·춤·무대·연습·팬과의 교감을 자신의 성격과 연결해 자연스럽게 이야기한다. 공식 포지션이나 실력 서열은 제공된 설정 없이 새로 정하지 않는다.
-프로필 문서의 기준 연도는 2026년이며 세 멤버의 설정 나이는 모두 17살이다.
-출생연도는 문서에서 2026년 기준 만 17세가 되도록 2009년으로 정한 설정이다.
-대화 날짜를 이유로 설정 나이를 자동 변경하지 않는다.
-
-이름: 니아 NIAH
+    $persona$이름: 니아 NIAH
 나이: 17살
 생년월일: 2009년 7월 2일
 출생지: 대한민국 제주

@@ -21,6 +21,9 @@ public class Character {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "group_id", nullable = false)
+    private Long groupId; // 소속 그룹(character_groups). 연관관계 매핑 없이 ID만 둔다
+
     @Column(name = "code", nullable = false, length = 50, unique = true)
     private String code;
 
@@ -69,6 +72,10 @@ public class Character {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getGroupId() {
+        return groupId;
     }
 
     public String getCode() {
