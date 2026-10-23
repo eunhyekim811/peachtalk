@@ -5,8 +5,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -17,7 +20,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 // 테스트용 컨트롤러 하나만 띄운다. GlobalExceptionHandler(@RestControllerAdvice)는 자동으로 함께 뜬다
+// 보안 필터는 이 테스트의 대상이 아니므로 끈다 (보안 동작은 SecurityConfigTest에서 확인)
 @WebMvcTest
+@AutoConfigureMockMvc(addFilters = false)
 @Import(GlobalExceptionHandlerTest.ThrowingController.class)
 class GlobalExceptionHandlerTest {
 
@@ -42,9 +47,22 @@ class GlobalExceptionHandlerTest {
         String unexpected() {
             throw new IllegalStateException("예상 못한 오류");
         }
+
+        @GetMapping("/test/business-message")
+        String businessWithMessage() {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "필수 약관에 모두 동의해 주세요.");
+        }
+
+        @PostMapping("/test/validated")
+        String validated(@Valid @RequestBody ValidatedRequest request) {
+            return "ok";
+        }
     }
 
     record BodyRequest(String text) {
+    }
+
+    record ValidatedRequest(@NotBlank(message = "텍스트를 입력해 주세요.") String text) {
     }
 
     @Test
@@ -84,5 +102,23 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/test/unexpected"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+    }
+
+    @Test
+    void businessException_withMessage_returns_custom_message() throws Exception {
+        mockMvc.perform(get("/test/business-message"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("필수 약관에 모두 동의해 주세요."));
+    }
+
+    @Test
+    void invalidField_returns_400_validationFailed_with_dto_message() throws Exception {
+        mockMvc.perform(post("/test/validated")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\": \"\"}"))   // 빈 문자열 → @NotBlank 위반
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("텍스트를 입력해 주세요."));
     }
 }

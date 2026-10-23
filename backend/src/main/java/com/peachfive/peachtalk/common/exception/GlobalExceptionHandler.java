@@ -5,6 +5,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -20,16 +22,28 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    // 우리 기능 코드가 던진 예외. ErrorCode에 적힌 상태·메시지를 그대로 쓴다.
+    // 우리 기능 코드가 던진 예외. 상태는 ErrorCode에서, 메시지는 예외에 담긴 것을 쓴다.
+    // 메시지 없이 던졌으면 ErrorCode의 기본 메시지가 담겨 있다.
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
-        return toResponse(e.getErrorCode());
+        return toResponse(e.getErrorCode(), e.getMessage());
     }
 
     // 요청 본문 JSON이 깨졌거나 타입이 안 맞을 때 (Spring이 던짐)
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // @Valid를 붙인 요청 DTO의 검증이 실패했을 때 (Spring이 던짐)
+    // DTO 어노테이션에 적은 message 중 첫 번째를 그대로 앱에 보낸다
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
+        String message = e.getBindingResult().getFieldErrors().stream()
+                .findFirst()
+                .map(FieldError::getDefaultMessage)
+                .orElse(ErrorCode.VALIDATION_FAILED.getMessage());
+        return toResponse(ErrorCode.VALIDATION_FAILED, message);
     }
 
     // 없는 주소를 호출했을 때 (Spring이 던짐)
@@ -46,7 +60,11 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> toResponse(ErrorCode errorCode) {
-        return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode));
+        return toResponse(errorCode, errorCode.getMessage());
+    }
+
+    private ResponseEntity<ErrorResponse> toResponse(ErrorCode errorCode, String message) {
+        return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode, message));
         // HTTP 상태코드는 errorCode의 status 필드에서 가져오고, body에는 ErrorResponse를 담는다
     }
 }
