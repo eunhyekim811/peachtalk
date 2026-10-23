@@ -1,6 +1,6 @@
 # GMS 호출·설정 모듈
 
-관련 Jira: S15P31C109-135. GMS 통신·연결 재사용·스트리밍 기반만 제공한다.
+관련 Jira: S15P31C109-38. GMS 통신·연결 재사용·스트리밍 기반만 제공한다.
 
 ## 범위
 
@@ -9,7 +9,7 @@
 - app/persona/gms_errors.py: 호출 설정 누락·모델 거절·잘린 출력·미완료 스트림 분류.
 - persona.env.example: 비밀 값이 없는 설정 예시. 실제 키는 Git 제외 .env 또는 서버 환경변수에 둔다.
 
-앱·Spring/FastAPI 대화 API·로그인·DB 매핑·가드레일·기억·CLI 실행기는 포함하지 않는다. main.py 라우터나 공통 오류 계약을 변경하지 않는다. 이 모듈 추가만으로 서비스 요청이 GMS로 자동 연결되지 않는다.
+GMS 통신 모듈과 실행 안내는 CLI 개발 환경을 대상으로 한다. CLI 실행은 persona-gms-cli-guide.md를 참고한다. 서비스 API·로그인·DB ID 매핑이나 공용 서버 라우터는 정의·수정하지 않는다.
 
 ## 호출
 
@@ -38,4 +38,4 @@ Responses 스트리밍은 stream_result(messages, on_text)로 받는다. 부분 
 python -m pytest tests/test_gms_client.py -q
 ```
 
-합성 HTTP/SSE로 통신·연결 수명·옵션·완료 판정을 확인한다. 실제 GMS 품질·속도나 앱 통합 완료를 증명하는 검사는 아니다.
+합성 HTTP/SSE로 통신·연결 수명·옵션·완료 판정을 확인한다. 실제 GMS 품질·속도나 운영 서비스 통합 완료를 증명하는 검사는 아니다.
