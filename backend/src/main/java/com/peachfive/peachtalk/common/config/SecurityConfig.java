@@ -2,10 +2,15 @@ package com.peachfive.peachtalk.common.config;
 
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.common.response.ErrorResponse;
+import com.peachfive.peachtalk.common.security.JwtAuthenticationFilter;
+import com.peachfive.peachtalk.common.security.JwtProvider;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -16,6 +21,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 // 로그인 없이 쓸 수 있는 주소와 인증 실패 응답을 정한다
@@ -32,10 +38,21 @@ public class SecurityConfig {
             "/auth/reissue"
     };
 
-    private final JsonMapper jsonMapper;
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
-    public SecurityConfig(JsonMapper jsonMapper) {
+    private final JsonMapper jsonMapper;
+    private final JwtProvider jwtProvider;
+    // 임시 전체 허용. application-local.properties에서만 켠다. 값이 없으면 false(원래 규칙)
+    private final boolean permitAll;
+
+    public SecurityConfig(JsonMapper jsonMapper, JwtProvider jwtProvider,
+                          @Value("${peachtalk.security.permit-all:false}") boolean permitAll) {
         this.jsonMapper = jsonMapper;
+        this.jwtProvider = jwtProvider;
+        this.permitAll = permitAll;
+        if (permitAll) {
+            log.warn("임시로 모든 주소를 허용합니다 (peachtalk.security.permit-all=true). 서버에서는 켜지 마세요.");
+        }
     }
 
     @Bean
@@ -48,24 +65,25 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
-                // TODO(S15P31C109-94): JWT 필터 연결 전까지 임시로 모든 경로를 허용한다.
-                //  94 병합 시 아래 permitAll 한 줄을 지우고, 주석 처리한 원래 규칙을 되살린다.
-                //  SecurityConfigTest의 @Disabled 테스트 3개도 함께 다시 켠다.
-                //  EC2 배포(S15P31C109-71) 전에는 반드시 되돌릴 것.
-                .authorizeHttpRequests(auth -> auth
-                        .anyRequest().permitAll())
-                // .authorizeHttpRequests(auth -> auth
-                //         .requestMatchers("/health", "/error").permitAll()
-                //         .requestMatchers(HttpMethod.POST, PUBLIC_POST_PATHS).permitAll()
-                //         .anyRequest().authenticated())
+                // 공개 주소만 열고 나머지는 로그인 필요 (임시 전체 허용이 켜져 있으면 모두 연다)
+                .authorizeHttpRequests(auth -> {
+                    if (permitAll) {
+                        auth.anyRequest().permitAll();
+                        return;
+                    }
+                    auth.requestMatchers("/health", "/error").permitAll()
+                            .requestMatchers(HttpMethod.POST, PUBLIC_POST_PATHS).permitAll()
+                            .anyRequest().authenticated();
+                })
 
                 // 인증 실패: 토큰 만료면 ACCESS_TOKEN_EXPIRED, 그 밖에는 UNAUTHORIZED
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint((request, response, e) ->
                                 writeError(response, resolveAuthError(request))))
 
-                // JWT 필터 추가 예정
-                // .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // 요청마다 Bearer 토큰을 확인해 로그인 상태로 표시한다
+                .addFilterBefore(new JwtAuthenticationFilter(jwtProvider),
+                        UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 
