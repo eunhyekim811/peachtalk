@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 // 테스트용 컨트롤러 하나만 띄운다. GlobalExceptionHandler(@RestControllerAdvice)는 자동으로 함께 뜬다
 // 보안 필터는 이 테스트의 대상이 아니므로 끈다 (보안 동작은 SecurityConfigTest에서 확인)
-@WebMvcTest
+// controllers 지정: 실제 컨트롤러(AuthController 등)는 띄우지 않는다
+@WebMvcTest(controllers = GlobalExceptionHandlerTest.ThrowingController.class)
 @AutoConfigureMockMvc(addFilters = false)
 @Import(GlobalExceptionHandlerTest.ThrowingController.class)
 class GlobalExceptionHandlerTest {
