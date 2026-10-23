@@ -37,8 +37,8 @@ def test_cli_shows_raw_http_error_only_when_enabled(monkeypatch,capsys,stream,di
         lambda request:httpx.Response(403,json=body)))
     monkeypatch.setattr(cli,"get_reply_generator",lambda:generator)
     commands=iter(["hello","/quit"])
-    def read(*args,**kwargs):return next(commands)
-    monkeypatch.setattr("builtins.input",read)
+    async def read(*args,**kwargs):return next(commands)
+    monkeypatch.setattr(cli,"read_line",read)
     asyncio.run(cli.run("komi",opening=False,stream=stream,diagnostics=diagnostics))
     output=capsys.readouterr().out
     assert "private-test-key" not in output
