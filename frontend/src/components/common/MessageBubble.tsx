@@ -231,8 +231,6 @@ const styles = StyleSheet.create({
   },
   bubbleUser: {
     backgroundColor: colors.bubbleUserBg,
-    borderColor: colors.bubbleUserBorder,
-    borderWidth: 1,
     borderTopRightRadius: 24,
   },
   bubbleFailed: {
