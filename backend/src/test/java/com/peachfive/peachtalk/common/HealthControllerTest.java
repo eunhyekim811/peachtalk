@@ -4,13 +4,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.peachfive.peachtalk.common.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 // @WebMvcTest(컨트롤러): 앱 전체가 아니라 이 컨트롤러 하나만 띄워서 테스트한다
+// @Import(SecurityConfig): 실제 보안 설정을 적용해 /health가 로그인 없이 열리는지도 함께 확인한다
 @WebMvcTest(HealthController.class)
+@Import(SecurityConfig.class)
 class HealthControllerTest {
 
     // MockMvc: 가짜 HTTP 요청을 보내는 도구
