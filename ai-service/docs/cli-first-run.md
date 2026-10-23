@@ -2,7 +2,7 @@
 
 - 대상: Windows PowerShell에서 터미널 대화를 처음 실행하는 팀원
 - 실행기: app.persona.gms_cli
-- 공유 브랜치: feat/S15P31C109-38-gms-cli
+- 공유 브랜치: feat/S15P31C109-136-cli-initiative
 - 상세 옵션·오류·범위: [팀 공용 GMS 페르소나 CLI](persona-gms-cli-guide.md)
 
 CLI는 터미널에 글을 입력해 캐릭터와 대화하는 방식이다. 이 실행은 터미널에서 GMS 모델에 직접 요청한다. 별도 웹 서버·DB를 실행하지 않는다. 캐릭터 설정은 개발용 로컬 프로필을 읽고 대화 이력은 현재 프로세스 메모리에만 유지한다.
@@ -26,7 +26,7 @@ uv --version
 원하는 상위 폴더의 PowerShell에서 실행한다. PeachTalk-cli 폴더가 이미 있다면 새 이름을 선택한다. 이 명령은 현재 공유 브랜치를 받으며, dev에 병합된 상태를 뜻하지 않는다.
 
 ```powershell
-git clone --branch feat/S15P31C109-38-gms-cli --single-branch https://lab.ssafy.com/s15-final/S15P31C109.git PeachTalk-cli
+git clone --branch feat/S15P31C109-136-cli-initiative --single-branch https://lab.ssafy.com/s15-final/S15P31C109.git PeachTalk-cli
 ```
 
 ```powershell
@@ -94,7 +94,6 @@ GMS_TEXT_VERBOSITY=low
 
 | 입력 | 동작 |
 | --- | --- |
-| /topic | 캐릭터가 먼저 화제를 꺼내도록 모델 호출 |
 | /pause | 자동 선제발화 중지 |
 | /resume | 자동 선제발화 재개 |
 | /reset | 메모리 대화 이력 초기화. 기본 모드에서는 새 인사 호출 |

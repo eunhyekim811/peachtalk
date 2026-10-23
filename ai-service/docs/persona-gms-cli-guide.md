@@ -2,7 +2,7 @@
 
 처음 실행한다면 [처음 실행하는 팀원을 위한 안내](cli-first-run.md)를 먼저 따라간다.
 
-관련 Jira: S15P31C109-38, 134~136. 작성일: 2026-10-22.
+관련 Jira: S15P31C109-38(페르소나·GMS·진단), S15P31C109-136(시작 인사·무입력 선제발화). 작성일: 2026-10-22.
 
 이 안내는 **app.persona.gms_cli**용이다. 터미널에서 GMS를 직접 호출해 작성된 아야·코미·니아 설정으로 대화한다.
 이 문서는 터미널에서 GMS에 직접 요청하는 CLI 실행만 다룬다. 별도 웹 서버·DB·컨테이너를 실행할 필요가 없다.
@@ -77,7 +77,6 @@ OS 환경변수에 같은 이름의 값이 있으면 .env보다 우선한다. .e
 | --- | --- |
 | /quit | 종료 |
 | /reset | 현재 세션 이력 초기화. 기본 모드에서는 새 인사 생성 |
-| /topic | 캐릭터가 먼저 화제를 제안하도록 호출 |
 | /pause, /resume | 무입력 선제발화 중지/재개 |
 | --no-opening | 시작 인사 생략 |
 | --idle-seconds 0 | 무입력 선제발화 해제 |
@@ -85,7 +84,7 @@ OS 환경변수에 같은 이름의 값이 있으면 .env보다 우선한다. .e
 | --no-diagnostics | 임시 진단 코드·원문·스택·지연 안내 해제 |
 
 기본 무입력 간격은 60초다. **Windows 실제 대화형 터미널**에서만 자동 대기를 지원한다.
-리다이렉션·일부 IDE 콘솔·macOS/Linux에서는 자동 무입력 발화를 지원하지 않으며 /topic을 사용할 수 있다.
+리다이렉션·일부 IDE 콘솔·macOS/Linux에서는 자동 무입력 발화를 지원하지 않는다.
 사용자가 작성 중이면 먼저 말하지 않고, 사용자가 돌아오기 전에는 한 번만 발화한다.
 
 ## 4. 오류·속도 확인
@@ -151,7 +150,7 @@ profile-only는 같은 캐릭터의 전체 프로필만 시스템 입력으로 �
 .\.venv\Scripts\python.exe -m app.persona.gms_cli --character komi --prompt-mode profile-only --no-opening --idle-seconds 0 --no-diagnostics --hide-metrics
 ~~~
 
-profile-only에서는 자동 인사·무입력 발화·/topic을 사용하지 않는다.
+profile-only에서는 자동 인사·무입력 발화를 사용하지 않는다.
 --hide-metrics는 토큰/시간 줄만 숨긴다. 오류 안내는 남으며 실제 모델 호출 옵션은 바꾸지 않는다.
 둘 다 같은 대화 순서로 실행한다. 답변에 무작위성이 있어 항상 차이가 크거나 current가 더 좋다고 보장하지 않는다.
 실제 출력만 사용하고 반복 시도 중 대표 결과를 골랐다면 그 사실을 표시한다.
@@ -160,3 +159,9 @@ profile-only에서는 자동 인사·무입력 발화·/topic을 사용하지 �
 ## 이번 브랜치 범위
 
 공통 conversation_rules.py, 캐릭터별 prompt.py, prompt_builder.py를 CLI에서 조립해 GMS에 전달한다. persona-v6의 지문 없는 팬채팅 지침·여러 턴 예시를 포함한다. cli_schemas.py와 cli_provider.py는 CLI 전용 입력 검증과 공급자 생성만 담당한다. 서비스 API·로그인·운영 DB 매핑 코드는 공유 범위에 없다.
+
+## 현재 작업 구분
+
+GMS 호출·설정·프롬프트·기본 CLI·오류 진단은 38번으로 통합했다. 시작 인사·60초 무입력 선제발화와 수동 화제 명령 제거는 136번으로 유지한다. 기반 CLI는 이미 dev에 반영되었으며 이번 136번 MR은 최신 dev를 대상으로 한다. 기존 기능을 다시 티켓별 순서로 병합할 필요는 없다.
+
+백엔드 HTTP DTO·ID·측정값 매핑은 TODO다. 운영 JSON은 제공된 계약의 camelCase, CLI 내부 Python 필드는 snake_case를 유지한다.

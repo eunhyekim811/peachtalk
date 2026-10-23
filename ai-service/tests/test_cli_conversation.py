@@ -137,7 +137,7 @@ def test_cli_opening_idle_and_normal_turn_have_expected_history(monkeypatch,caps
     text=capsys.readouterr().out
     assert "event=opening" in text and "event=idle" in text
 
-def test_pause_prevents_idle_request_and_topic_still_works(monkeypatch):
+def test_pause_prevents_idle_request_and_resume_restores_it(monkeypatch):
     import app.persona.gms_cli as cli
     payloads=[]
     def handle(request):
@@ -145,13 +145,13 @@ def test_pause_prevents_idle_request_and_topic_still_works(monkeypatch):
         return httpx.Response(200,json=completed())
     generator=GmsReplyGenerator(config(),transport=httpx.MockTransport(handle))
     monkeypatch.setattr(cli,"get_reply_generator",lambda:generator)
-    commands=iter(["/pause","/topic","/quit"])
+    commands=iter(["/pause","/resume","/quit"])
     async def read(on_idle,**kwargs):
         await on_idle()
         return next(commands)
     monkeypatch.setattr(cli,"read_line",read)
     asyncio.run(cli.run("komi",stream=False,opening=False))
-    # First read triggers an idle. After /pause, later idle callbacks do nothing.
+    # First read triggers idle; pause suppresses it; resume permits the next idle.
     assert len(payloads)==2
 
 
@@ -236,3 +236,19 @@ def test_input_arriving_during_idle_waits_until_idle_finishes():
     end = next(t for name, t in events if name == "idle_end")
     assert not any(start < t < end for name, t in events if name == "read")
     assert len([name for name, _ in events if name == "idle_start"]) == 1
+
+
+def test_removed_topic_command_does_not_call_model(monkeypatch, capsys):
+    import app.persona.gms_cli as cli
+    payloads = []
+    generator = GmsReplyGenerator(config(), transport=httpx.MockTransport(
+        lambda request: (payloads.append(json.loads(request.content)) or httpx.Response(200, json=completed()))))
+    monkeypatch.setattr(cli, "get_reply_generator", lambda: generator)
+    commands = iter(["/topic", "/quit"])
+    async def read(*args, **kwargs): return next(commands)
+    monkeypatch.setattr(cli, "read_line", read)
+    asyncio.run(cli.run("komi", opening=False, idle_seconds=0))
+    assert payloads == []
+    assert "/topic:" not in capsys.readouterr().out
+    with pytest.raises(ValueError):
+        cli_messages("komi", [], event="topic")
