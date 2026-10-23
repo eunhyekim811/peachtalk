@@ -216,3 +216,23 @@ def test_cli_does_not_add_partial_reply_to_next_history(monkeypatch,capsys):
     assert [m["role"] for m in seen[1]["input"]]==["system","user"]
     assert seen[1]["input"][-1]["content"]=="second"
     assert "first_text_ms=" in capsys.readouterr().out
+
+
+def test_input_arriving_during_idle_waits_until_idle_finishes():
+    timer = Clock()
+    events = []
+    keys = iter(["h", "i", "\r"])
+    def read_key():
+        events.append(("read", timer.value))
+        return next(keys) if timer.value >= 2 else None
+    async def idle():
+        events.append(("idle_start", timer.value))
+        await timer.sleep(3)
+        events.append(("idle_end", timer.value))
+    text = asyncio.run(console_line(read_key, lambda _: None, idle,
+        idle_seconds=1, clock=timer.now, sleep=timer.sleep))
+    assert text == "hi"
+    start = next(t for name, t in events if name == "idle_start")
+    end = next(t for name, t in events if name == "idle_end")
+    assert not any(start < t < end for name, t in events if name == "read")
+    assert len([name for name, _ in events if name == "idle_start"]) == 1

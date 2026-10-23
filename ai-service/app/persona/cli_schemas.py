@@ -1,4 +1,4 @@
-"""로컬 CLI 입력 검증. Spring/FastAPI HTTP 계약과 분리한다."""
+"""로컬 CLI 입력 검증. 서비스 HTTP 계약이나 운영 ID 매핑이 아니다."""
 
 from typing import Literal
 

@@ -1,4 +1,4 @@
-"""기존 로컬 개발용 캐릭터 공급 계약. v3 운영 연결은 Spring 전달 설정을 사용한다."""
+"""로컬 CLI의 캐릭터 설정 공급 계약. 운영 DB나 서비스 매핑을 다루지 않는다."""
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
