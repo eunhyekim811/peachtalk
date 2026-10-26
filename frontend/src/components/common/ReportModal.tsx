@@ -1,3 +1,4 @@
+import { KeyboardScreen } from './KeyboardScreen';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -104,7 +105,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       animationType="slide"
       onRequestClose={handleClose}
     >
-      <View style={styles.overlay}>
+      <KeyboardScreen style={styles.overlay}>
         <View style={styles.panel}>
           <View style={styles.header}>
             <Text style={styles.headerTitle}>메시지 신고</Text>
@@ -113,7 +114,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.body} showsVerticalScrollIndicator={false}>
             {/* 신고 대상 메시지 미리보기 */}
             <Text style={styles.sectionLabel}>신고 대상 메시지 ({character.name})</Text>
             <View style={styles.previewBox}>
@@ -195,7 +196,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             />
           </View>
         </View>
-      </View>
+      </KeyboardScreen>
     </Modal>
   );
 };
@@ -211,6 +212,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: '85%',
+    flexShrink: 1,
     paddingBottom: spacing.lg,
   },
   header: {
@@ -231,6 +233,7 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
   },
   body: {
+    flexShrink: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
   },

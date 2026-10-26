@@ -2,13 +2,13 @@ import type { ImageSourcePropType } from 'react-native';
 import type { CharacterId } from '../types/character';
 
 export const characterImages: Record<CharacterId, ImageSourcePropType> = {
-  aya: require('../../assets/characters/aya.png'),
+  ayaa: require('../../assets/characters/ayaa.png'),
   komi: require('../../assets/characters/komi.png'),
-  nia: require('../../assets/characters/nia.png'),
+  niah: require('../../assets/characters/niah.png'),
 };
 
 export const characterMiniImages: Record<CharacterId, ImageSourcePropType> = {
-  aya: require('../../assets/characters/aya-mini.png'),
+  ayaa: require('../../assets/characters/ayaa-mini.png'),
   komi: require('../../assets/characters/komi-mini.png'),
-  nia: require('../../assets/characters/nia-mini.png'),
+  niah: require('../../assets/characters/niah-mini.png'),
 };

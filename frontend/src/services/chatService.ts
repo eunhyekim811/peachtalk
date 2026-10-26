@@ -21,9 +21,9 @@ export interface ChatService {
 
 class MockChatService implements ChatService {
   private messages: Record<CharacterId, ChatMessage[]> = {
-    aya: [...INITIAL_MOCK_MESSAGES.aya],
+    ayaa: [...INITIAL_MOCK_MESSAGES.ayaa],
     komi: [...INITIAL_MOCK_MESSAGES.komi],
-    nia: [...INITIAL_MOCK_MESSAGES.nia],
+    niah: [...INITIAL_MOCK_MESSAGES.niah],
   };
 
   // 개발자 테스트용 시나리오 플래그
@@ -92,7 +92,7 @@ class MockChatService implements ChatService {
           `맞아맞아! 코미도 그렇게 생각해! 다음 안무 연습 때 그 생각하면서 더 열심히 출게 ✨`,
         ];
         aiReplyText = replies[Math.floor(Math.random() * replies.length)];
-      } else if (characterId === 'aya') {
+      } else if (characterId === 'ayaa') {
         const replies = [
           `네, 팬분의 이야기 잘 들었어요. "${text}"에 대해 저도 많이 공감돼요. 언제나 힘이 되어 드릴게요 🍵`,
           `오늘 하루도 정말 고생 많았어요. 따뜻한 밤 보내고 좋은 꿈 꿔요 ✨`,

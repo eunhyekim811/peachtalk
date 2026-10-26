@@ -8,7 +8,7 @@ export type VoiceAudioState = 'none' | 'generating' | 'ready' | 'failed';
 
 export interface ChatMessage {
   id: string;                         // 고유 messageId (검색 및 이동 기준)
-  characterId: CharacterId;           // 캐릭터 식별자 (aya | komi | nia)
+  characterId: CharacterId;           // 캐릭터 식별자 (ayaa | komi | niah)
   sender: MessageSender;              // 'ai' 또는 'user'
   text: string;                       // 메시지 본문
   createdAt: string;                  // ISO 8601 타임스탬프

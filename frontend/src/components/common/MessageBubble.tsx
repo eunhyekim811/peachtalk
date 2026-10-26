@@ -130,7 +130,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </Text>
 
             {/* 음성 메시지 플레이어 슬롯 (AI 메시지일 때) */}
-            {isAi && message.voiceState !== 'none' && (
+            {/* 정책 확정 전 임시 숨김. 확정 후 주석을 해제합니다.
+{isAi && message.voiceState !== 'none' && (
               <TouchableOpacity
                 style={[
                   styles.audioPill,
@@ -163,6 +164,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 )}
               </TouchableOpacity>
             )}
+            */}
           </TouchableOpacity>
 
           {/* AI 메시지 타임스탬프 (우측) */}
@@ -229,8 +231,6 @@ const styles = StyleSheet.create({
   },
   bubbleUser: {
     backgroundColor: colors.bubbleUserBg,
-    borderColor: colors.bubbleUserBorder,
-    borderWidth: 1,
     borderTopRightRadius: 24,
   },
   bubbleFailed: {
@@ -250,10 +250,12 @@ const styles = StyleSheet.create({
     color: colors.bubbleUserText,
   },
   aiMetaContainer: {
+    flexShrink: 0,
     marginLeft: spacing.xs,
     marginBottom: 2,
   },
   userMetaContainer: {
+    flexShrink: 0,
     marginRight: spacing.xs,
     alignItems: 'flex-end',
     marginBottom: 2,
@@ -261,6 +263,7 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 10,
     color: colors.textSecondary,
+    minWidth: 44,
   },
   retryButton: {
     flexDirection: 'row',
@@ -283,6 +286,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs + 2,
     paddingHorizontal: spacing.md,
     paddingVertical: 7,
+    minHeight: 36,
     backgroundColor: colors.card,
     borderRadius: 20,
     alignSelf: 'flex-start',

@@ -152,7 +152,7 @@ API 메서드·경로는 API 목록에서 관리한다. 이 문서는 구현 담
 ```json
 {
   "messageId": "message-101",
-  "characterId": "aya",
+  "characterId": "ayaa",
   "messageText": "신고 대상 메시지",
   "reason": "PERSONA_MISMATCH",
   "details": "소개된 설정과 다른 답변을 했어요."
@@ -182,7 +182,7 @@ API 메서드·경로는 API 목록에서 관리한다. 이 문서는 구현 담
 ```json
 {
   "type": "CHAT_MESSAGE",
-  "characterId": "aya",
+  "characterId": "ayaa",
   "messageId": "message-200"
 }
 ```
