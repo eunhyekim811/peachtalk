@@ -89,6 +89,8 @@ def test_input_api_preserves_data_boundary_and_returns_server_metadata(api):
     assert set(payload) == {"inspection_target", "message", "history", "persona"}
     assert "createdAt" not in sent["messages"][1]["content"]
     assert sent["response_format"]["json_schema"]["schema"]["additionalProperties"] is False
+    assert "reasoning_effort" not in sent
+    assert "max_completion_tokens" not in sent
     assert state["timeout"] == 3
     assert "test-secret-not-a-real-key" not in response.text
 

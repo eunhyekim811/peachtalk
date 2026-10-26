@@ -6,7 +6,7 @@
 
 import json
 from http.client import HTTPException
-from typing import Literal, Protocol, TypeVar
+from typing import Callable, Literal, Protocol, TypeVar
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -20,6 +20,26 @@ from app.guardrail.schemas import ModelVerdict
 
 _MAX_RESPONSE_BYTES = 65536
 ResponseT = TypeVar("ResponseT", bound=BaseModel)
+
+
+def _usage_metrics(raw: object) -> dict[str, int]:
+    """모델이 제공한 토큰 수만 추린다. 누락된 값이나 GMS 잔여량을 추정하지 않는다."""
+    if not isinstance(raw, dict):
+        return {}
+    metrics = {}
+    for field in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        value = raw.get(field)
+        if type(value) is int and value >= 0:
+            metrics[field] = value
+    for details, field in (
+        ("completion_tokens_details", "reasoning_tokens"),
+        ("prompt_tokens_details", "cached_tokens"),
+    ):
+        nested = raw.get(details)
+        value = nested.get(field) if isinstance(nested, dict) else None
+        if type(value) is int and value >= 0:
+            metrics[field] = value
+    return metrics
 
 
 class GuardrailSettings(BaseSettings):
@@ -56,7 +76,10 @@ class GmsModelClient:
         return self.inspect_as(system_prompt, payload, ModelVerdict)
 
     def inspect_as(
-        self, system_prompt: str, payload: dict[str, object], response_type: type[ResponseT]
+        self, system_prompt: str, payload: dict[str, object], response_type: type[ResponseT],
+        *, plain_text: bool = False, reasoning_effort: Literal["none"] | None = None,
+        max_completion_tokens: int | None = None,
+        on_usage: Callable[[dict[str, int]], None] | None = None,
     ) -> ResponseT:
         """지정된 스키마로 검사한다. API 판정과 터미널 탐지 실험이 연결부를 공유한다."""
         settings = self._settings
@@ -79,8 +102,10 @@ class GmsModelClient:
                 "GUARDRAIL_NOT_CONFIGURED", "검사 모델의 키·HTTPS 주소·모델명을 설정해야 합니다.", 503
             )
 
-        response_format: dict[str, object] = {"type": settings.response_format}
-        if settings.response_format == "json_schema":
+        response_format: dict[str, object] = {
+            "type": "text" if plain_text else settings.response_format
+        }
+        if not plain_text and settings.response_format == "json_schema":
             response_format["json_schema"] = {
                 "name": "guardrail_verdict",
                 "strict": True,
@@ -90,11 +115,15 @@ class GmsModelClient:
             "model": settings.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
             ],
             "response_format": response_format,
             "stream": False,
         }
+        if reasoning_effort is not None:
+            body["reasoning_effort"] = reasoning_effort
+        if max_completion_tokens is not None:
+            body["max_completion_tokens"] = max_completion_tokens
         request = Request(
             url,
             data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -127,6 +156,10 @@ class GmsModelClient:
             raise invalid_result()
         try:
             envelope = json.loads(data)
+            if not isinstance(envelope, dict):
+                raise ValueError("invalid envelope")
+            if on_usage is not None:
+                on_usage(_usage_metrics(envelope.get("usage")))
             choices = envelope["choices"]
             if not isinstance(choices, list) or len(choices) != 1:
                 raise ValueError("unexpected choice count")

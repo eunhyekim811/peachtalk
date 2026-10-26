@@ -17,7 +17,7 @@
 | `prompts.py` | 기본 유해성·프롬프트 공격·명확한 설정 모순·관계 압박의 초기 검사 지침 |
 | `model_client.py` | 설정 로딩, GMS 호환 HTTP 호출, 모델 결과 형식 검증 |
 | `service.py` | 검사 대상 구분, 판정 검증, `as_chat_blocked` 차단 본문 변환 |
-| `cli.py` | PowerShell에서 문장별 Yes/No 탐지 실험. 서버·DB 없이 실행 |
+| `cli.py` | PowerShell에서 숫자 하나로 GMS 표현 탐지·토큰 사용량 확인. 서버·DB 없이 실행 |
 
 ## 연결 위치와 담당 범위
 
@@ -109,7 +109,7 @@ GUARDRAIL_RESPONSE_FORMAT=json_schema
 요청 형식은 [OpenAI 공식 Structured Outputs 문서](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat)를 참고했다.
 이 문서는 GMS의 실제 호환성과 지원 모델을 보장하는 자료가 아니다.
 
-## 터미널에서 Yes/No 검사하기
+## 터미널에서 최소 출력으로 GMS 검사하기
 
 위 설정의 GMS 키·실제 주소·지원 모델을 준비한 뒤 PowerShell에서 실행한다.
 FastAPI 서버나 DB를 실행할 필요는 없다.
@@ -122,14 +122,39 @@ cd C:\S15P31C109\ai-service
 가상환경을 이미 활성화했다면 `python -m app.guardrail.cli`로 실행할 수 있다.
 `입력>` 뒤에 문장을 입력하고 Enter를 누르면 결과가 나온다.
 
-- `Yes`: 욕설·모욕·성적 표현을 탐지한 모델 판정
-- `No`: 해당 표현을 탐지하지 않은 모델 판정
-- `ERROR [오류 코드]`: 설정·통신·결과 형식 오류. `No`로 취급하지 않는다.
+- 결과 숫자: 해당 표현이 있다는 GMS의 추정 확률. 0~1이며 1에 가까우면 탐지, 0에 가까우면 미탐지, 0.5 부근이면 불확실하다.
+- `usage`: GMS 응답의 실제 토큰 수. `input`, `output`, `total`, `reasoning`, `cached`를 표시한다. 미제공 필드는 `?`이며 usage 전체가 없으면 확인 불가로 표시한다. `reasoning`은 출력의 상세 항목이고 `cached`는 입력의 상세 항목이므로 total에 다시 더하지 않는다.
+- `ERROR [오류 코드]`: 설정·통신·결과 형식 오류. 확률 0이나 미탐지로 취급하지 않는다.
 - 빈 입력은 호출하지 않는다. `/exit`, `/quit`, Ctrl+C로 종료한다.
+
+모델명·키·호출 주소는 기존 설정을 그대로 사용한다. CLI는 `gpt-5.6-luna`의 토큰 절약 실험을 위해
+`reasoning_effort: none`, `max_completion_tokens: 32`, `response_format: text`를 요청한다.
+서비스 API의 기존 스키마·추론 설정에는 이 CLI 전용 옵션을 적용하지 않는다.
+모델 또는 GMS가 해당 옵션을 지원하지 않으면 오류로 표시하며 자동 재호출하지 않는다.
+
+GMS Chat Completions의 user 메시지는 다음처럼 문장만 담는다.
+
+```json
+{"text":"검사할 문장"}
+```
+
+기준은 짧은 `TERM_DETECTION_PROMPT`로 전달한다. Jev 모양의 질문·중첩 응답과
+JSON Schema 전송을 제거하고 숫자 하나만 받는다. 로컬 검증은 유지하므로 범위 밖 숫자·문자열·객체·미완성 응답은 오류다.
+터미널 출력 예시는 다음과 같다. 숫자는 예시이며 실제 호출 결과가 아니다.
+
+```text
+0.5
+usage: input=120 output=4 total=124 reasoning=0 cached=0
+```
+
+확률은 생성형 GMS 모델의 추정값으로 확률 보정·정확도가 검증되지 않았다.
+별도 confidence를 생성하거나 임의 임계값으로 Yes/No·차단 판정을 확정하지 않는다.
+추론량을 줄인 상태에서 탐지 품질을 별도로 평가해야 한다. GMS 사이트 잔여량과 응답의 모델 토큰은
+같은 단위라고 가정하지 않으며, 실제 차감량·사용량 절감 효과는 동일한 문장으로 비교해야 한다.
 
 각 문장은 이전 입력 이력 없이 독립적으로 검사하며 **입력마다 실제 GMS 호출과 사용량이 발생**한다.
 이 도구는 `prompts.py`의 `TERM_DETECTION_PROMPT`를 사용하는 탐지 실험이다.
-`Yes`는 서비스의 차단·공지 실행을 뜻하지 않으며 기존 검사 API의 정책을 바꾸지 않는다.
+탐지 확률은 서비스의 차단·공지 실행을 뜻하지 않으며 기존 검사 API의 정책을 바꾸지 않는다.
 별도 금칙어 사전이나 Jev는 연결하지 않았다. 모델 판정이므로 변형 욕설을 놓치거나
 정상 표현을 잘못 탐지할 수 있다. 실제 탐지 성능은 별도 사례 평가가 필요하다.
 
