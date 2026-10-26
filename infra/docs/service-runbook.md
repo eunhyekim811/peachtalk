@@ -2,7 +2,7 @@
 
 - 현재 Jira 연결은 [스토리 참조 기준](jira-story-map.md)을 따른다. EC2 점검 161·163·164번 → 호스트 준비 165~167번 → 서버용 Compose·서비스 검증 168~178번이며 각 스토리의 선행 조건에 따른다.
 
-- 작성 기준: 2026-10-22. 최초 실행 입력 기준 dev 5e44ab7, 최신 dev 0ac3cbe(115·116번 병합)에서 67번 입력 반영 상태 재확인. 통합 로컬 구성·사용자 검증 근거: [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48), a425077.
+- 작성 기준: 2026-10-22. 최초 실행 입력 기준 dev 5e44ab7, 당시 dev 0ac3cbe(115·116번 병합)에서 67번 입력 반영 상태 재확인. 통합 로컬 구성·사용자 검증 근거: [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48), a425077.
 - 기존 [infra README](../README.md)와 67번 검증 결과를 재사용한 명령 안내다. 업무 기능·SQL·AI 마이그레이션은 담당자 문서를 따른다.
 - 이번 작업에서 컨테이너·빌드·재배포를 실행하지 않았다. 아래 기대 결과는 성공 시 판정 기준이며 새로운 실행 결과가 아니다.
 
@@ -21,7 +21,7 @@ docker compose -f ./infra/compose.local.yaml config --services
 
 | 구성 | 적용 조건·용도 | 실행 가능 범위 |
 | --- | --- | --- |
-| 현재 dev 0ac3cbe의 compose.local.yaml | 각 PC 로컬 검증, 67번 입력 반영 완료 | db·redis·ai·backend |
+| [저장소 로컬 Compose](../compose.local.yaml) | 각 PC 로컬 검증, 67번 입력 반영 완료 | db·redis·ai·backend |
 | 과거 dev 5e44ab7의 compose.local.yaml | AI·BE 추가 전 스냅샷으로 현재 dev와 구분 | db·redis만 있음 |
 | MR !48의 compose.local.yaml | 현재 dev에 포함된 67번 원본 입력과 두 Dockerfile | db·redis·ai·backend. config --services에 네 이름이 나오는지 먼저 확인 |
 | MR !48의 compose.prod.yaml | EC2용 준비 파일, services:{} | 배포 불가. config/build/up 안내 대상 아님 |
@@ -51,7 +51,7 @@ DB·Redis만 선택 실행(현재 dev에서도 가능):
 docker compose -f ./infra/compose.local.yaml up -d db redis
 ```
 
-**이하 ai/backend 명령은 config --services에 두 서비스가 있는 67번 반영 소스(현재 dev 포함)에서만 실행한다.**
+**이하 ai/backend 명령은 config --services에서 두 서비스가 확인되는 소스에서 실행한다.**
 
 ```bash
 docker compose -f ./infra/compose.local.yaml build ai backend
@@ -67,7 +67,7 @@ docker compose -f ./infra/compose.local.yaml ps
 docker compose -f ./infra/compose.local.yaml logs --tail=100 db redis
 ```
 
-67번 반영 소스에서 추가 확인:
+현재 Compose 서비스 정의 확인 후 추가 확인:
 
 ```bash
 docker compose -f ./infra/compose.local.yaml logs --tail=100 ai backend
@@ -101,7 +101,7 @@ docker compose -f ./infra/compose.local.yaml exec -T redis redis-cli ping
 | Compose environment·포트 등 실행 설정 | config --quiet 후 up -d 대상 서비스 | restart는 변경된 환경변수를 반영하지 않음 |
 | DB 이미지 메이저 버전·데이터 경로 | 이 안내로 변경하지 않음 | 데이터 호환·이관 절차 확인 필요. 155번 명세·157번 복구 절차 기준 |
 
-예시(67번 반영 소스):
+예시(현재 로컬 Compose):
 
 ```bash
 # 코드 변경 후 AI만 재빌드·재적용 — 이 조합은 새 실행 미검증

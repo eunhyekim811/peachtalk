@@ -27,7 +27,7 @@
 - 최신 dev의 backend/src/main/resources/db/migration/에는 V1~V5 SQL이 있다. 과거 .gitkeep만 있던 시점과 구분한다. 파일 존재만으로 서버 적용·업무 테이블 생성 완료를 판단하지 않으며 담당자 산출물을 그대로 사용한다.
 - GET /api/health의 status UP은 서버 생존 확인이다. DB·Redis 연결 성공을 보장하지 않는다.
 - DB 시작 로그와 public.flyway_schema_history는 DB/Flyway 동작 근거다. 해당 이력 테이블만으로 모든 업무 테이블 생성 완료를 판단하지 않는다.
-- Redis는 지연 연결하므로 Spring 시작 로그만으로 검증하지 않는다. 실제 Spring Redis 접속 확인은 67번에서 수행하고, 인프라 PING과 토큰 기능 검증을 구분한다.
+- Redis는 지연 연결하므로 Spring 시작 로그만으로 검증하지 않는다. 실제 서버의 Spring Redis 접속 확인은 171번에서 수행하고, 인프라 PING과 토큰 기능 검증을 구분한다.
 - 현재 구성·격리된 CI 테스트 준비를 위해 테이블 목록이나 Flyway 초기화를 추가로 질문할 필요 없다. 실제 오류·상충 근거가 생기면 먼저 저장소와 결과를 대조한다.
 
 ## 3. 남은 외부 인수: 별도 Batch
