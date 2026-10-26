@@ -17,7 +17,11 @@ public enum ErrorCode {
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "로그인이 만료되었습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 일치하지 않습니다."),
-    MEMBER_SUSPENDED(HttpStatus.FORBIDDEN, "이용 제한된 계정입니다.");
+    MEMBER_SUSPENDED(HttpStatus.FORBIDDEN, "이용 제한된 계정입니다."),
+
+    // 채팅 (FastAPI 대화 요청)
+    AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "답변이 늦어지고 있어요. 잠시 후 다시 보내 주세요."),
+    AI_SERVICE_ERROR(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 잠시 후 다시 보내 주세요.");
 
     private final HttpStatus status;
     private final String message;

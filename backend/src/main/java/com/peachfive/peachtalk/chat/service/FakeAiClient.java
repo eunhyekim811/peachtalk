@@ -1,7 +1,7 @@
 package com.peachfive.peachtalk.chat.service;
 
-import com.peachfive.peachtalk.character.entity.Character;
-import com.peachfive.peachtalk.chat.entity.Message;
+import com.peachfive.peachtalk.chat.dto.AiChatRequest;
+import com.peachfive.peachtalk.chat.dto.AiChatResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
 public class FakeAiClient implements AiClient {
 
     @Override
-    public String generateReply(Character character, Message userMessage) {
-        return "[가짜 답변] " + character.getName() + "이(가) 받은 메시지: " + userMessage.getText();
+    public AiChatResponse chat(AiChatRequest request) {
+        return AiChatResponse.answer(
+                "[가짜 답변] " + request.persona().name() + "이(가) 받은 메시지: " + request.message().text());
     }
 }
