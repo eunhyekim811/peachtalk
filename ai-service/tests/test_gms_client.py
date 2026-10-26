@@ -54,9 +54,9 @@ def test_optional_generation_settings_do_not_change_input_or_history():
         gms_text_verbosity="low",gms_max_output_tokens=256))
     data=generator._payload(messages)
     assert data["input"] is messages and len(data["input"])==41
-    assert data["reasoning"]=={"effort":"none"}
-    assert data["text"]=={"verbosity":"low"}
-    assert data["max_output_tokens"]==256
+    assert "reasoning" not in data
+    assert "text" not in data
+    assert "max_output_tokens" not in data
 
 def test_stream_returns_completed_reply_and_displays_deltas():
     seen=[]

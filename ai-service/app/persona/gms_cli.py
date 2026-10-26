@@ -14,6 +14,8 @@ from app.persona.cli_errors import describe_error
 from app.persona.cli_diagnostics import describe_diagnostic
 from app.persona.cli_input import read_line
 from app.persona.generation_audit import PROMPT_TEMPLATE_VERSION
+from app.persona.output_style import clean_persona_text
+from app.persona.gms_errors import GmsResponseError
 
 EVENT_RULES = {
     "opening": "사용자가 CLI에 접속했고 아직 아무 말도 하지 않았다. 캐릭터가 먼저 짧게 인사하고 일상 화제 하나를 자연스럽게 꺼낸다. 사용자 이름·현재 상황은 추측하지 않는다.",
@@ -23,15 +25,9 @@ EVENT_RULES = {
 def cli_messages(character, history, *, text=None, event=None, prompt_mode="current"):
     # Validate the actual user message; initiative events are not fake user turns.
     body = ChatRequest(character_id=character, message=text if text is not None else "CLI event", history=[])
-    if prompt_mode == "current":
-        system = load_system_prompt(body.character_id, get_character_settings_provider())
-    elif prompt_mode == "profile-only":
-        # CLI comparison only: same character data, no added dialogue/style/group rules.
-        if event is not None:
-            raise ValueError("profile-only comparison accepts user turns only")
-        system = get_character_settings_provider().get(character).profile
-    else:
-        raise ValueError("unknown prompt comparison mode")
+    if prompt_mode != "current":
+        raise ValueError("페르소나 대화 규칙은 항상 ON입니다. current만 사용할 수 있습니다.")
+    system = load_system_prompt(body.character_id, get_character_settings_provider())
     messages = [{"role": "system", "content": system}, *[dict(m) for m in history[-MAX_HISTORY_MESSAGES:]]]
     if event is not None and event not in EVENT_RULES:
         raise ValueError("unknown initiative event")
@@ -61,11 +57,8 @@ async def delayed_notice(has_text, *, started, threshold=5):
         }, ensure_ascii=False), flush=True)
 
 async def run(character: str, *, stream: bool = True, opening: bool = True, idle_seconds: float = 60, diagnostics: bool = True, prompt_mode: str = "current", show_metrics: bool = True):
-    if prompt_mode not in ("current", "profile-only"):
-        raise ValueError("unknown prompt comparison mode")
-    if prompt_mode == "profile-only":
-        opening = False
-        idle_seconds = 0
+    if prompt_mode != "current":
+        raise ValueError("페르소나 대화 규칙은 항상 ON입니다. current만 사용할 수 있습니다.")
     setup_started = perf_counter()
     secrets = []
     def show_error(error, *, stage, started, first_text_ms=None):
@@ -100,21 +93,14 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
             prepared = perf_counter()
             stage = "gms"
             def display(delta):
-                nonlocal first_text_at, preview_started
-                if not delta:
-                    return
-                if first_text_at is None:
-                    first_text_at = perf_counter()
-                if not preview_started:
-                    print(f"{character}: ", end="", flush=True)
-                    preview_started = True
-                print(delta, end="", flush=True)
+                # Buffer transport deltas: partial emoji sequences never reach the screen.
+                # Actual guardrail inspection remains a separate, unconnected module.
+                pass
             notice = asyncio.create_task(delayed_notice(
                 lambda: first_text_at is not None, started=prepared)) if diagnostics else None
             try:
                 if stream and generator.settings.gms_protocol == "responses":
                     result = await generator.stream_result(messages, display)
-                    print()
                 else:
                     result = await generator.generate_result(messages)
             finally:
@@ -122,6 +108,10 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                     notice.cancel()
                     with suppress(asyncio.CancelledError):
                         await notice
+            cleaned = clean_persona_text(result.text)
+            if not cleaned:
+                raise GmsResponseError("empty_reply")
+            result = result.model_copy(update={"text": cleaned})
             completed = perf_counter()
         except Exception as error:
             if preview_started:
@@ -187,8 +177,8 @@ def main():
                         help="Idle initiative interval in seconds; 0 disables it. Native Windows console only.")
     parser.add_argument("--no-diagnostics", action="store_true",
                         help="Disable temporary CLI codes, response bodies and tracebacks.")
-    parser.add_argument("--prompt-mode", choices=["current", "profile-only"], default="current",
-                        help="CLI comparison: current rules or character profile alone. Not a historical version.")
+    parser.add_argument("--prompt-mode", choices=["current"], default="current",
+                        help="Persona rules are always ON; only current is supported.")
     parser.add_argument("--hide-metrics", action="store_true",
                         help="Hide timing/token lines for conversation screenshots.")
     args = parser.parse_args()

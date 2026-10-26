@@ -155,45 +155,17 @@ def test_pause_prevents_idle_request_and_resume_restores_it(monkeypatch):
     assert len(payloads)==2
 
 
-def test_profile_only_comparison_keeps_profile_but_excludes_added_rules():
-    from app.persona.character_settings import get_character_settings_provider
+def test_current_always_contains_persona_rules():
     from app.persona.conversation_rules import SERVICE_RULES
-    profile=get_character_settings_provider().get("komi").profile
-    history=[{"role":"user","content":"previous"},{"role":"assistant","content":"reply"}]
-    baseline=cli_messages("komi",history,text="same input",prompt_mode="profile-only")
-    current=cli_messages("komi",history,text="same input",prompt_mode="current")
-    assert baseline[0]=={"role":"system","content":profile}
-    assert profile in current[0]["content"] and SERVICE_RULES in current[0]["content"]
-    assert baseline[1:]==current[1:]
-    assert [x["role"] for x in baseline]==["system","user","assistant","user"]
+    assert SERVICE_RULES in cli_messages("komi", [], text="hello")[0]["content"]
 
-def test_profile_only_rejects_initiative_and_unknown_mode():
-    with pytest.raises(ValueError):
-        cli_messages("komi",[],event="opening",prompt_mode="profile-only")
-    with pytest.raises(ValueError):
-        cli_messages("komi",[],text="hello",prompt_mode="unknown")
-
-def test_profile_only_disables_automatic_calls_and_hides_metrics(monkeypatch,capsys):
+@pytest.mark.parametrize("mode", ["profile-only", "unknown"])
+def test_persona_off_is_rejected_before_model_call(mode):
     import app.persona.gms_cli as cli
-    payloads=[]
-    def handle(request):
-        payloads.append(json.loads(request.content))
-        return httpx.Response(200,json=completed("actual model reply"))
-    generator=GmsReplyGenerator(config(),transport=httpx.MockTransport(handle))
-    monkeypatch.setattr(cli,"get_reply_generator",lambda:generator)
-    commands=iter(["/topic","hello","/quit"])
-    async def read(on_idle,**kwargs):
-        assert kwargs["idle_seconds"]==0
-        return next(commands)
-    monkeypatch.setattr(cli,"read_line",read)
-    asyncio.run(cli.run("komi",prompt_mode="profile-only",stream=False,show_metrics=False))
-    assert len(payloads)==1
-    assert payloads[0]["model"]=="test"
-    assert [m["role"] for m in payloads[0]["input"]]==["system","user"]
-    output=capsys.readouterr().out
-    assert "prompt_mode=profile-only" in output
-    assert "actual model reply" in output
-    assert "prepare_ms=" not in output
+    with pytest.raises(ValueError, match="항상 ON"):
+        cli_messages("komi", [], text="hello", prompt_mode=mode)
+    with pytest.raises(ValueError, match="항상 ON"):
+        asyncio.run(cli.run("komi", prompt_mode=mode))
 
 def test_cli_does_not_add_partial_reply_to_next_history(monkeypatch,capsys):
     def sse(events):
