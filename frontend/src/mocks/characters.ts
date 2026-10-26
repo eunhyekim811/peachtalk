@@ -2,16 +2,16 @@ import { Character, CharacterId } from '../types/character';
 import { colors } from '../theme/colors';
 
 export const MOCK_CHARACTERS: Record<CharacterId, Character> = {
-  aya: {
-    id: 'aya',
+  ayaa: {
+    id: 'ayaa',
     name: '아야',
     englishName: 'AYAA',
     channelPreviewText: '새로운 뮤비\n나왔어!',
     role: '리더 / 메인보컬',
     shortBio: '안녕하세요! 피치걸스의 든든한 리더 아야예요 ✨',
     bio: '피치파이브 피치걸스의 다정하고 따뜻한 리더. 팬들과 진솔한 이야기를 나누는 것을 가장 소중하게 생각하며, 언제나 다정한 공감과 긍정적인 힘을 전해줍니다.',
-    themeColor: colors.ayaPrimary,
-    avatarBg: colors.ayaBg,
+    themeColor: colors.ayaaPrimary,
+    avatarBg: colors.ayaaBg,
     placeholderText: 'AYAA',
     outfits: {
       profile: null,        // 실제 이미지 URL 삽입 슬롯
@@ -42,16 +42,16 @@ export const MOCK_CHARACTERS: Record<CharacterId, Character> = {
     personaPromptStub: '[FastAPI 페르소나 연동] 발랄하고 애교 있는 어투, 감탄사와 귀여운 이모지 다수 활용, 친구처럼 편안하고 장난스러운 스타일.',
     initialMessage: '왔다 왔다 내 최애 팬! 오늘 무슨 재미있는 일 있었어? 나한테 다 알려줘! 🏃‍♀️💨',
   },
-  nia: {
-    id: 'nia',
+  niah: {
+    id: 'niah',
     name: '니아',
     englishName: 'NIAH',
     channelPreviewText: '우리 채널에서\n만나요 ♡',
     role: '프로듀서 / 서브보컬',
     shortBio: '새로운 음악 들려줄게요 🎶 몽환적인 감성의 니아',
     bio: '신비롭고 섬세한 감성의 작곡가이자 보컬. 조용하지만 깊이 있는 시선으로 세상을 바라보며, 팬의 마음에 스며드는 음악과 감성적인 이야기를 나눕니다.',
-    themeColor: colors.niaPrimary,
-    avatarBg: colors.niaBg,
+    themeColor: colors.niahPrimary,
+    avatarBg: colors.niahBg,
     placeholderText: 'NIAH',
     outfits: {
       profile: null,
@@ -65,7 +65,7 @@ export const MOCK_CHARACTERS: Record<CharacterId, Character> = {
 };
 
 export const CHARACTER_LIST: Character[] = [
-  MOCK_CHARACTERS.aya,
+  MOCK_CHARACTERS.ayaa,
   MOCK_CHARACTERS.komi,
-  MOCK_CHARACTERS.nia,
+  MOCK_CHARACTERS.niah,
 ];
