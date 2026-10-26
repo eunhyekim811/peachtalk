@@ -48,12 +48,12 @@ export const colors = {
   info: '#3B82F6',
 
   // Character specific pastel colors (Placeholder Avatars)
-  ayaPrimary: '#FF85A1',
-  ayaBg: '#FFEBF1',
+  ayaaPrimary: '#FF85A1',
+  ayaaBg: '#FFEBF1',
   komiPrimary: '#FF7A59',
   komiBg: '#FFF0EB',
-  niaPrimary: '#8B5CF6',
-  niaBg: '#F3E8FF',
+  niahPrimary: '#8B5CF6',
+  niahBg: '#F3E8FF',
 
   // Tabs
   tabActive: '#F45B98',

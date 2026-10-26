@@ -11,7 +11,7 @@ from app.persona.prompt import get_system_prompt
 )
 def test_get_system_prompt_returns_selected_character(character_code, name):
     prompt = get_system_prompt(character_code)
-    own_profile = prompt.split("[자신의 전체 프로필 — PDF 설정]\n", 1)[1]
+    own_profile = prompt.split("[자신의 전체 프로필]\n", 1)[1]
     assert own_profile.startswith(f"이름: {name}")
     assert "헤헷" not in prompt
 

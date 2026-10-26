@@ -1,4 +1,4 @@
-export type CharacterId = 'aya' | 'komi' | 'nia';
+export type CharacterId = 'ayaa' | 'komi' | 'niah';
 
 export type OutfitType = 'profile' | 'default' | 'stage';
 

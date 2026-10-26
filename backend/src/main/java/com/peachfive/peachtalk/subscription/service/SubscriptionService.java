@@ -1,0 +1,30 @@
+package com.peachfive.peachtalk.subscription.service;
+
+import com.peachfive.peachtalk.subscription.entity.Subscription;
+import com.peachfive.peachtalk.subscription.repository.SubscriptionRepository;
+import java.time.OffsetDateTime;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+// 회원 쪽(user)이 구독 정보를 얻는 입구. user → subscription 한 방향으로만 부른다
+@Service
+@Transactional(readOnly = true)
+public class SubscriptionService {
+
+    private final SubscriptionRepository subscriptionRepository;
+
+    public SubscriptionService(SubscriptionRepository subscriptionRepository) {
+        this.subscriptionRepository = subscriptionRepository;
+    }
+
+    // 만료 전 유료 구독이 있으면 그 플랜, 없으면 FREE
+    public String getCurrentPlanCode(Long memberId) {
+        return subscriptionRepository
+                .findFirstByMemberIdAndPlanCodeNotAndExpiresAtAfterOrderByExpiresAtDesc(
+                        memberId, Subscription.FREE_PLAN_CODE, OffsetDateTime.now())
+                .map(Subscription::getPlanCode)
+                .orElse(Subscription.FREE_PLAN_CODE);
+    }
+
+    // grantFreePlan(memberId)은 회원가입(S15P31C109-91)에서 추가
+}
