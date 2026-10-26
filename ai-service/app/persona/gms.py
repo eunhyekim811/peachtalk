@@ -101,12 +101,13 @@ class GmsReplyGenerator:
         payload = {"model": config.gms_model, "stream": False}
         if config.gms_protocol == "responses":
             payload.update(input=messages, store=False)
-            if config.gms_reasoning_effort is not None:
-                payload["reasoning"] = {"effort": config.gms_reasoning_effort}
-            if config.gms_text_verbosity is not None:
-                payload["text"] = {"verbosity": config.gms_text_verbosity}
-            if config.gms_max_output_tokens is not None:
-                payload["max_output_tokens"] = config.gms_max_output_tokens
+            # 사용자 요청: 페르소나 토큰 절약 실험 옵션은 실행하지 않는다.
+            # if config.gms_reasoning_effort is not None:
+            #     payload["reasoning"] = {"effort": config.gms_reasoning_effort}
+            # if config.gms_text_verbosity is not None:
+            #     payload["text"] = {"verbosity": config.gms_text_verbosity}
+            # if config.gms_max_output_tokens is not None:
+            #     payload["max_output_tokens"] = config.gms_max_output_tokens
         else:
             payload["messages"] = messages
         return payload

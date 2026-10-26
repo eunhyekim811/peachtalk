@@ -132,29 +132,27 @@ first_text_ms는 첫 글자까지, gms_ms는 모델 요청 전체 시간이다. 
 기능 코드 일부 파일만 복사하면 내부 import가 누락될 수 있으므로 저장소와 실행용 requirements를 함께 사용한다.
 
 
-## 캡처용 프롬프트 비교
+## 페르소나 규칙 항상 ON
 
 동일 모델·캐릭터·동일한 사용자 입력을 각각 새 세션에서 실행한다.
-첫 화면은 current(현재 규칙), 두 번째는 profile-only(추가 규칙을 제외한 대조군)다.
-profile-only는 같은 캐릭터의 전체 프로필만 시스템 입력으로 쓰며 공통 규칙·추가 말투·그룹/다른 멤버 참고 프로필을 제외한다.
-프로필 자체의 성격·말투 문구와 공급자 모델의 기본 동작은 남는다. 과거 초기 버전 재현으로 표기하지 않는다.
-여러 요소를 함께 제외하므로 특정 한 문장의 효과를 분리하는 실험은 아니다.
+현재 페르소나 규칙은 항상 ON이다. `--prompt-mode current`만 지원하며 `profile-only`는 오류로 종료한다.
 
-~~~powershell
-.\.venv\Scripts\python.exe -m app.persona.gms_cli --character komi --prompt-mode current --no-opening --idle-seconds 0 --no-diagnostics --hide-metrics
-~~~
+```powershell
+python -m app.persona.gms_cli --character komi --prompt-mode current
+```
 
-첫 캡처 후 /quit으로 종료하고, 다음 모드를 새 프로세스로 실행한다.
+## 2026-10-26 표현 규칙과 담당 분리
 
-~~~powershell
-.\.venv\Scripts\python.exe -m app.persona.gms_cli --character komi --prompt-mode profile-only --no-opening --idle-seconds 0 --no-diagnostics --hide-metrics
-~~~
-
-profile-only에서는 자동 인사·무입력 발화를 사용하지 않는다.
---hide-metrics는 토큰/시간 줄만 숨긴다. 오류 안내는 남으며 실제 모델 호출 옵션은 바꾸지 않는다.
-둘 다 같은 대화 순서로 실행한다. 답변에 무작위성이 있어 항상 차이가 크거나 current가 더 좋다고 보장하지 않는다.
-실제 출력만 사용하고 반복 시도 중 대표 결과를 골랐다면 그 사실을 표시한다.
-
+- 컬러 이모지·국기·결합 이모지는 완료된 답변에서 제거한 뒤 CLI에 표시한다. 정리된 답변만 다음 대화 이력에 넣는다. 제거 후 빈 답변은 오류로 처리한다.
+- ♡ ♥ ☆ ★ 및 문자 도형·화살표·카드/음표는 허용한다. 프롬프트는 꼭 필요한 경우에만 드물게 사용하도록 지시한다. 빈도 자체를 코드로 제한하지는 않는다.
+- `♥️`의 표시 선택자를 제거해 `♥`로 유지한다. 기기/글꼴에 따른 색상·모양 차이는 남을 수 있다.
+- 스트리밍 전송을 사용해도 CLI 부분 답변은 화면에 표시하지 않는다. 생성 완료 후 표현을 정리해서 표시한다. `first_text_ms=buffered`는 실제 사용자 첫 글자 시간의 측정값이 아니다.
+- 안전·공격 대응 중복 프롬프트와 캐릭터별 공격 대응 예시는 Python 주석으로 보존했다. 유해성 판정은 희연 담당 가드레일의 책임이다. CLI에는 실제 입력/출력 검사 연결이 아직 없다.
+- `app/guardrail`, 검사 API, 공통 라우터·설정은 변경하지 않는다. 이모지 제거는 안전 검사나 검사 우회 기능이 아니다. 서비스 연결 시 출력 검사 완료 후 전달해야 한다.
+- 페르소나 토큰 절약 실험은 비활성화했다. Responses 요청에서 reasoning/verbosity/max_output_tokens 옵션을 전송하지 않는다. 기존 .env에 값이 남아 있어도 적용하지 않는다. 공급자 기본 추론/출력 길이를 강제 ON/OFF하는 것은 아니다.
+- `/reasoning`, `--reasoning`은 제공하지 않는다. 기존 159번 실험 브랜치와 별도 변경이며 예전 실험을 다시 병합하면 재검토해야 한다. 이전 함수는 `disabled_token_experiment.py`에 실행되지 않는 주석으로 보존했다.
+- 기본 토큰/시간 표시와 timeout·오류·응답 완료 검증은 보존했다. 토큰 절약 기능과 통신 검증은 별개다.
+- Unicode 17.0 공식 Emoji_Presentation/Extended_Pictographic 데이터를 포함하며, 추가 패키지나 실행 시 다운로드는 필요 없다. 아직 정의되지 않은 미래 Unicode 이모지는 데이터 갱신이 필요하다.
 
 ## 이번 브랜치 범위
 

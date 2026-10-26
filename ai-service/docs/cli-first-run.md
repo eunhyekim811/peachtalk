@@ -86,7 +86,7 @@ GMS_TEXT_VERBOSITY=low
 .\.venv\Scripts\python.exe -m app.persona.gms_cli --character komi
 ```
 
-시작 화면에서 prompt_mode=current와 prompt_version=persona-v6를 확인한다. 코미의 시작 인사가 나오면 나: 뒤에 입력하고 Enter를 누른다. 예를 들어 “너 보려고 들어왔어”, “응, 무슨 얘기인데?”처럼 실제로 주고받아 본다. 특정 답변이 항상 나오는 것은 아니다.
+시작 화면에서 prompt_mode=current와 prompt_version=persona-v7를 확인한다. 코미의 시작 인사가 나오면 나: 뒤에 입력하고 Enter를 누른다. 예를 들어 “너 보려고 들어왔어”, “응, 무슨 얘기인데?”처럼 실제로 주고받아 본다. 특정 답변이 항상 나오는 것은 아니다.
 
 아야는 --character ayaa, 니아는 --character niah로 바꾼다. 캐릭터를 바꾸려면 /quit 후 새 명령으로 실행한다.
 
