@@ -13,20 +13,21 @@ import org.springframework.transaction.annotation.Transactional;
 public class CharacterService {
 
     private final CharacterRepository characterRepository;
-
+    
     public CharacterService(CharacterRepository characterRepository) {
         this.characterRepository = characterRepository;
     }
 
     public List<CharacterResponse> getCharacters() {
-        return characterRepository.findAllByOrderByIdAsc().stream()
-                .map(CharacterResponse::from)
-                .toList();
+        return characterRepository.findAllByOrderByIdAsc() // List<Character> 반환
+                .stream()                                  // Stream<Character>로 변환
+                .map(CharacterResponse::from)              // Stream<CharacterResponse>로 변환
+                .toList();                                 // List<CharacterResponse> 로 변환
     }
 
     public CharacterResponse getCharacter(Long characterId) {
-        return characterRepository.findById(characterId)
-                .map(CharacterResponse::from)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return characterRepository.findById(characterId)   // 단건 조회는 Optional<Character> 반환 : null을 직접 다루면 위험해서 없으면 빈 Optional<>을 준다.
+                .map(CharacterResponse::from)              // Optional은 자체적으로 map을 갖고 있음
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)); // orElseThrow() : 빈 Optional 받으면 예외 생성해서 던짐
     }
 }

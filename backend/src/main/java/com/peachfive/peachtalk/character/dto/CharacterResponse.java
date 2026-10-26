@@ -20,10 +20,10 @@ public record CharacterResponse(
         String avatarBg,
         String profileImageUrl
 ) {
-
+    // from(Character character): characters 테이블에서 공개필드만 CharacterResponse에 담고 String 변환까지 함
     public static CharacterResponse from(Character character) {
         return new CharacterResponse(
-                String.valueOf(character.getId()),
+                String.valueOf(character.getId()), // 앱 쪽에서 ID를 문자열로 다루기 때문에 변환
                 character.getCode(),
                 character.getName(),
                 character.getNameEn(),
