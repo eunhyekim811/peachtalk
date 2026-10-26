@@ -8,6 +8,7 @@
 - [현재 아키텍처](docs/architecture/architecture_latest.md)
 - [팀 구성과 담당](docs/team.md)
 - [Git과 Jira 협업 규칙](CONTRIBUTING.md)
+- [인프라 Jira 스토리 참조 기준](infra/docs/jira-story-map.md)
 - [페르소나 대화 평가 기준](ai-service/app/persona/EVALUATION.md)
 - [공통 기억 사례의 페르소나 채점 기준](ai-service/docs/persona-memory-evaluation.md)
 

@@ -3,7 +3,8 @@
 - Jira: S15P31C109-66. 최초 확인 dev: 5e44ab7. 2026-10-22에 67번 상태를 최신 dev 0ac3cbe 기준으로 갱신했다.
 - 기존 확인 목록을 현행화한 단일 인수 색인이다. 상세 실행·업무 설계는 아래 담당자 원본 문서를 따른다. 실제 키·비밀번호는 기록하지 않는다.
 - 표의 확보/대기는 정보 인수 상태다. 기능 구현 완료·Jira 완료 상태와 구분한다. 이번 작업은 정적 검토이며 서비스·SQL·테스트를 실행하지 않았다.
-- EC2 수령 완료. 사용자가 정한 순서에 따라 사전 작업을 정리한 후 69~71번 서버 점검·환경 구성·배포에 착수한다.
+- 2026-10-26 참조 갱신: [현재 Jira 스토리 기준](../infra/docs/jira-story-map.md). 최초 소스·실행 결과의 날짜는 보존하며 현재 상태는 Jira를 따른다. 66·67·68·114·115·116번은 Jira 완료 상태이고 MR !36·!49·!51은 dev에 병합됐다.
+- EC2 수령 완료. 서버 점검은 161·163·164번, 호스트 환경은 165~167번, 서비스별 배포·연결은 168~178번에서 각 선행 조건에 따라 진행한다.
 
 ## 1. 기존 자료와 출처
 
@@ -16,8 +17,9 @@
 | [FE 실행 안내](../frontend/docs/README.md), [FE 설정](../frontend/src/services/apiConfig.ts), [FE 환경변수](../frontend/.env.example) | Expo 실행과 공개 API 주소 설정. useMock=true |
 | [현재 dev Compose](../infra/compose.local.yaml) | DB·Redis·AI·BE 통합 정의. 67번 a425077은 115번을 통해 dev에 반영됨 |
 | [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48) | a425077, AI·BE Dockerfile·local Compose, prod 빈 준비 파일, 사용자 로컬 검증 결과. 현재 Merged |
-| [62번 MR !36](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/36) | 메인 API 인수·별도 Batch 실행 정보 대기 |
-| [64번 브랜치](https://lab.ssafy.com/s15-final/S15P31C109/-/tree/docs/S15P31C109-64-db-redis-handoff) | DB·Redis 상세 요건 인수 정리. 아직 dev 미병합 |
+| [BE 인수 문서](../infra/docs/be-runtime-handoff.md), [MR !36](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/36) | dev 반영 완료. 설정 150번·Batch 인수 152번·미수령 대조 154번 |
+| [DB·Redis 인수 문서](../infra/docs/db-redis-runtime-handoff.md), [MR !49](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/49) | dev 반영 완료. DB 권한 155번·Redis 요건 156번·백업/복구 절차 157번 |
+| [FE 인수 문서](../infra/docs/frontend-runtime-handoff.md), [MR !51](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/51) | dev 반영 완료. 모바일 환경 158번·관리자 웹 배포 입력/제외 합의 160번 |
 | [115번 MR !40](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/40) | 기존 Jenkins #1·Replay 검증과 최신 이미지 빌드 포함 SUCCESS 기록. 65개는 과거 실행 수치이며 새 결과 수치가 아님. dev 반영 완료 |
 
 ### 코드·이미지 기준 식별
@@ -26,7 +28,7 @@
 - backend/: 2838266, ai-service/: f8daa06, frontend/: 1962948, dev DB·Redis Compose: ed9b8d5.
 - AI·BE Dockerfile/통합 Compose: !48 a425077, 현재 dev 반영 완료. 이미지 이름 peachtalk-local-ai·peachtalk-local-backend는 로컬 빌드 이름이며 서버 레지스트리 태그·digest는 미수령/미생성이다.
 - DB/Redis 이미지 태그는 Compose의 pgvector/pgvector:0.8.7-pg17, redis:7.4. Batch·관리자 웹 산출물 커밋·이미지는 미수령이다.
-- DB·Redis 상세 준비안은 [64번 MR !49](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/49) 59d549c를 참조한다. 이 목록에 상세 복구 절차를 중복 작성하지 않는다.
+- DB·Redis 상세 준비안은 [인수 문서](../infra/docs/db-redis-runtime-handoff.md)를 참조한다. 과거 근거는 [MR !49](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/49) 59d549c이며 현재 후속은 155·156·157번이다. 이 목록에 상세 복구 절차를 중복 작성하지 않는다.
 
 ## 2. 서비스별 실행 정보
 
@@ -49,16 +51,16 @@
 - DB volume peachtalk-db-data → /var/lib/postgresql/data, Redis peachtalk-redis-data → /data, 프로젝트 peachtalk-local. down은 유지, down -v는 삭제다.
 - Redis: 로그인 토큰·블랙리스트 용도, AOF·정상 재시작 보존 확인. 카운터는 미정. TTL·키 규칙·장애 시 업무 요구는 BE 인수 대기, 메모리/제거 정책·서버 인증은 인프라 후속 합의다.
 - PC 직접 실행의 .env.example localhost와 Docker 내부 서비스 이름을 구분한다. !48은 Compose environment로 주입하며 실제 .env를 이미지에 복사하지 않는다.
-- BE Redis 설정은 현재 host/port만 확인됐다. Redis 서버 인증 적용에 필요한 BE 입력 지원은 미수령이며 64번에 기록했다. 인증이 이미 연결됐다고 추측하지 않는다.
+- BE Redis 설정은 host/port만 확인됐다. Redis 서버 인증 적용에 필요한 BE 입력 지원은 156번에서 인수한다. 인증이 이미 연결됐다고 추측하지 않는다.
 - 서버용 비밀값 전달·서비스 계정/권한·백업 정책은 서버 후속 단계에서 확정한다. 로컬 공통 테스트 계정을 서버 최종 계정으로 해석하지 않는다.
 - Nginx는 /api·/admin 경로 방향만 확보했다. 서버 실행 구성은 !48 prod의 services:{}로 미정의이며 배포 완료가 아니다.
 
-## 4. FE·관리자 웹 인수 상태 (65번 후속)
+## 4. FE·관리자 웹 인수 상태 (158·160번)
 
 - 모바일 공개 주소 설정은 EXPO_PUBLIC_API_BASE_URL이며 apiConfig.ts가 읽는다. 공개 변수에는 키를 넣지 않는다. useMock=true이므로 주소 설정만으로 실제 BE 연동 완료가 아니다.
 - frontend/package.json과 실행 안내에 Node.js 22.13 이상, Expo ~57.0.0, React Native 0.86.3 및 npm ci/start/typecheck 명령이 있다. 이는 개발 실행 정보이며 APK 빌드/서명 명세 확보와 구분한다.
 - 관리자 웹은 아키텍처상 React 정적 파일 /admin 서빙이다. 별도 산출물 위치·빌드 명령·이번 배포 포함 여부는 미수령이다. 모바일 frontend를 관리자 정적 산출물로 임의 사용하지 않는다.
-- 실제 BE 연결 전환 조건과 관리자 웹 배포 입력은 65번에서 기존 코드를 우선 대조하고 부족한 것만 담당자에게 확인한다. 스토어 출시는 범위 밖이다.
+- 모바일 환경 적용 안내는 158번, 관리자 웹 배포 입력 또는 제외 합의는 160번에서 기존 코드를 우선 대조하고 부족한 것만 담당자에게 확인한다. 스토어 출시는 범위 밖이다.
 
 ## 5. 최신 변경·검증 상태 주의
 
@@ -72,10 +74,10 @@
 
 | 구분 | 남은 항목 | 다음 처리 |
 | --- | --- | --- |
-| 외부 인수 | Batch 코드·빌드/실행·설정·트리거/중복 방지·중단 조건 | 양호님 답변/README 수령 대기(62번). 별도 서버 여부는 재질문하지 않음 |
-| 외부 인수 | Redis TTL/키 규칙·장애/유실 시 토큰 처리 요구, 인증 입력 지원. 카운터는 기존 답변대로 미정 | BE가 설계 중이면 미정으로 남김(64번). 다른 티켓 질문과 취합 후 전달 |
-| 외부 인수 | 관리자 웹 산출물·빌드·라우팅·배포 포함 여부, 모바일 Mock 해제/실제 연결 조건 | 65번에서 최소 확인 |
-| 인프라 후속 | 서버 인증·권한·자원·백업, 실제 도메인/외부 연동값 | 사전 작업 후 69~71번 및 관련 후속 범위에서 처리 |
+| 외부 인수 | Batch 코드·빌드/실행·설정·트리거/중복 방지·중단 조건 | 양호 답변/README를 152번에서 인수. 별도 서버 여부는 재질문하지 않음 |
+| 외부 인수 | Redis TTL/키 규칙·장애/유실 시 토큰 처리 요구, 인증 입력 지원. 카운터는 기존 답변대로 미정 | 156번에서 BE 자료 대조. 다른 티켓 질문과 취합 후 전달 |
+| 외부 인수 | 관리자 웹 산출물·빌드·라우팅·배포 포함 여부, 모바일 환경 적용 안내 | 관리자 웹 160번·모바일 158번에서 최소 확인 |
+| 인프라 후속 | 서버 인증·권한·자원·백업, 실제 외부 연동값 | 점검 161·163·164번, 호스트 165~167번, 배포 168~178번, S3 183~186번, SES 187~189번의 합의 범위에서 처리 |
 
 일부 미수령이어도 출처와 상태를 구분한 목록 작성은 가능하다. 이 목록이 채워졌다는 이유로 Batch·FE·실제 배포를 완료 처리하지 않는다. 새 모델·API·업무 스키마를 설계하지 않으며 필요할 때 담당자 산출물을 갱신해 연결한다.
 
@@ -86,4 +88,4 @@
 - Redis 연결·인증·영속성·메모리·TTL도 확보/미수령/미확정으로 구분했다. 인증·메모리 값을 임의 확정하지 않았다.
 - Jira는 일부 미수령 상태에서도 목록 작성이 가능하다고 명시한다. Batch·Redis·관리자 웹 답변 수령 및 실제 배포 성공을 66번의 추가 완료 조건으로 삼지 않는다.
 - 채원 요청대로 질문은 추후 다른 티켓과 합쳐 전달한다. Batch는 이미 문의한 상태라 재질문하지 않는다. 이번 작업에서 메시지를 보내지 않았다.
-- 문서 작성·출처/상태 검토는 완료했다. 팀 규칙(CONTRIBUTING.md 작업 순서 7~8번)에 따라 리뷰·dev 병합 결과를 확인한 뒤 Jira 완료 처리 가능하다. 현재는 병합 전이며 Jira 상태를 변경하지 않는다.
+- 66번은 문서 작성·출처/상태 검토와 MR !50 dev 병합을 마쳤고 2026-10-26 조회 시 Jira 완료 상태다. 분할된 인수·서버 검증 스토리의 완료를 뜻하지 않으며 이번 참조 갱신으로 상태를 변경하지 않는다.

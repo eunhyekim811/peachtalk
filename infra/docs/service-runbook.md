@@ -1,5 +1,7 @@
 # 서비스 실행·재배포 안내 [S15P31C109-68]
 
+- 현재 Jira 연결은 [스토리 참조 기준](jira-story-map.md)을 따른다. EC2 점검 161·163·164번 → 호스트 준비 165~167번 → 서버용 Compose·서비스 검증 168~178번이며 각 스토리의 선행 조건에 따른다.
+
 - 작성 기준: 2026-10-22. 최초 실행 입력 기준 dev 5e44ab7, 최신 dev 0ac3cbe(115·116번 병합)에서 67번 입력 반영 상태 재확인. 통합 로컬 구성·사용자 검증 근거: [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48), a425077.
 - 기존 [infra README](../README.md)와 67번 검증 결과를 재사용한 명령 안내다. 업무 기능·SQL·AI 마이그레이션은 담당자 문서를 따른다.
 - 이번 작업에서 컨테이너·빌드·재배포를 실행하지 않았다. 아래 기대 결과는 성공 시 판정 기준이며 새로운 실행 결과가 아니다.
@@ -29,7 +31,7 @@ local과 prod를 여러 -f로 병합하지 않는다. EC2는 수령했지만 채
 
 ## 2. 필수 설정·연결
 
-- DB·Redis 로컬 이미지·볼륨·보존 설정은 Compose와 [64번 MR !49](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/49)를 재사용한다. 로컬 테스트 DB 계정·인증 없는 Redis는 운영용이 아니다.
+- DB·Redis 로컬 이미지·볼륨·보존 설정은 Compose와 [인수 문서](db-redis-runtime-handoff.md)를 재사용한다. 명세·정책 인수는 155·156·157번, 실제 서버 기동·복구는 169·177번이다. 로컬 테스트 DB 계정·인증 없는 Redis는 운영용이 아니다.
 - !48은 Compose environment로 BE DB/Redis 연결과 AI DATABASE_URL·APP_ENV·APP_TIMEZONE을 주입한다. backend/.env를 수정해도 컨테이너에 자동 반영되는 구성이 아니다. .env를 이미지에 복사하지 않는다.
 - 기본 호스트 접속: DB 127.0.0.1:5432, AI 127.0.0.1:8000, BE 127.0.0.1:8080. Redis는 호스트 공개 없이 내부 redis:6379, 컨테이너 DB는 db:5432다.
 - 포트 충돌 시 Git Bash에서 DB_PORT=15432, AI_PORT=18000, BACKEND_PORT=18080처럼 해당 명령 앞에 지정할 수 있다. 예시 값이며 팀 기본 포트를 변경하는 합의가 아니다. 아래 HTTP 확인 주소도 실제 게시 포트에 맞춘다. 각 후속 Compose 명령에도 같은 환경값을 유지한다.
@@ -97,7 +99,7 @@ docker compose -f ./infra/compose.local.yaml exec -T redis redis-cli ping
 | 변경 없이 같은 컨테이너 다시 시작 | restart 대상 서비스 | 단순 재기동 |
 | AI/BE 소스·requirements/pom·Dockerfile | build 대상 서비스 후 up -d 대상 서비스 | 소스를 이미지에 복사하는 구성. restart만으로 새 코드 반영 안 됨 |
 | Compose environment·포트 등 실행 설정 | config --quiet 후 up -d 대상 서비스 | restart는 변경된 환경변수를 반영하지 않음 |
-| DB 이미지 메이저 버전·데이터 경로 | 이 안내로 변경하지 않음 | 데이터 호환·이관 절차 확인 필요. 64번 담당 자료 기준 |
+| DB 이미지 메이저 버전·데이터 경로 | 이 안내로 변경하지 않음 | 데이터 호환·이관 절차 확인 필요. 155번 명세·157번 복구 절차 기준 |
 
 예시(67번 반영 소스):
 
