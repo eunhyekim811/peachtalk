@@ -1,0 +1,35 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+const root = path.join(__dirname, '..');
+const mod = { exports: {} };
+const code = ts.transpileModule(fs.readFileSync(path.join(root, 'src/assets/cinemaCharacters.ts'), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS },
+}).outputText;
+new Function('require', 'module', 'exports', code)((file) => path.resolve(root, 'src/assets', file), mod, mod.exports);
+const { getCinemaPresentation, CINEMA_EXPRESSION_KEYS } = mod.exports;
+
+test('each dev character resolves five distinct final transparent PNG assets', () => {
+  const all = new Set();
+  for (const id of ['ayaa', 'komi', 'niah']) {
+    const preset = getCinemaPresentation(id);
+    assert.deepEqual(Object.keys(preset.portraits), [...CINEMA_EXPRESSION_KEYS]);
+    for (const file of Object.values(preset.portraits)) {
+      const png = fs.readFileSync(file);
+      assert.equal(png.subarray(1, 4).toString(), 'PNG');
+      assert.equal(png.readUInt32BE(16), 1024);
+      assert.equal(png.readUInt32BE(20), 1536);
+      assert.equal(png[25], 6, 'RGBA PNG retains alpha');
+      all.add(file);
+    }
+  }
+  assert.equal(all.size, 15);
+});
+
+test('unknown external character IDs do not inherit another character sprite', () => {
+  for (const id of ['new-external-ip', '__proto__', 'constructor', 'aya', 'nia']) {
+    assert.equal(getCinemaPresentation(id), undefined);
+  }
+});
