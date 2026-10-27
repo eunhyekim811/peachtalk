@@ -8,6 +8,8 @@ import type { UserProfile } from '../../types/user';
 import { colors } from '../../theme/colors';
 import { Avatar } from '../common/Avatar';
 import { CharacterImage } from '../common/CharacterImage';
+import { CinemaCharacterPortrait } from './CinemaCharacterPortrait';
+import { getCinemaPresentation, CINEMA_EXPRESSIONS } from '../../assets/cinemaCharacters';
 import { Icon } from '../common/Icon';
 // API 연결 시 삭제 필요: 시작
 import { characterImages } from '../../assets/characterImages';
@@ -28,7 +30,11 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   // Keep a message ID so returning to this view and newly arriving replies show the latest dialogue.
   const latestId = messages[messages.length - 1]?.id;
   const [activeId, setActiveId] = useState(latestId);
+  const presentation = getCinemaPresentation(character.id);
+  const [expression, setExpression] = useState(0);
+  const [showExpressions, setShowExpressions] = useState(false);
   const [sceneHeight, setSceneHeight] = useState(600);
+  useEffect(() => { setExpression(0); setShowExpressions(false); }, [character.id]);
   useEffect(() => { setActiveId(latestId); }, [latestId]);
 
   const foundIndex = messages.findIndex((message) => message.id === activeId);
@@ -46,9 +52,32 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
     <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]} onLayout={(event) => setSceneHeight(event.nativeEvent.layout.height)}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {settings.backgroundImageUri && <Image source={{ uri: settings.backgroundImageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-        <CharacterImage character={character} style={styles.portrait} accessibilityLabel={`${character.name} 시네마 이미지`} />
+        {presentation ? <CinemaCharacterPortrait key={character.id} characterId={character.id} characterName={character.name}
+          expression={expression} reactionKey={message?.sender === 'ai' ? message.id : undefined} />
+          : <CharacterImage character={character} style={styles.portrait} accessibilityLabel={`${character.name} 시네마 이미지`} />}
         <View style={styles.pinkWash} />
       </View>
+
+      {presentation && !compact && (
+        <View style={styles.expressionPanel}>
+          <TouchableOpacity onPress={() => setShowExpressions(!showExpressions)}
+            style={styles.expressionToggle} accessibilityRole="button"
+            accessibilityState={{ expanded: showExpressions }}>
+            <Text style={styles.expressionTitle}>표정 · {CINEMA_EXPRESSIONS[expression]} {showExpressions ? '접기' : '표정 선택'}</Text>
+          </TouchableOpacity>
+          {showExpressions && <View style={styles.expressionOptions}>
+            <Text style={styles.expressionNote}>표정 수동 선택 · 미세 대기 동작</Text>
+            {CINEMA_EXPRESSIONS.map((label, index) => (
+              <TouchableOpacity key={label} onPress={() => setExpression(index)}
+                style={[styles.expressionButton, expression === index && [styles.expressionSelected, { backgroundColor: colors.peachPrimary }]]}
+                accessibilityRole="button" accessibilityLabel={`${label} 표정`}
+                accessibilityState={{ selected: expression === index }}>
+                <Text style={styles.expressionLabel}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>}
+        </View>
+      )}
 
       <View style={[styles.dialogueWrap, compact && styles.dialogueWrapCompact]}>
         <View style={styles.speaker}>
@@ -135,6 +164,14 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
 };
 
 const styles = StyleSheet.create({
+  expressionPanel: { position: 'absolute', top: 12, left: 12, right: 12, zIndex: 2, alignItems: 'flex-start' },
+  expressionToggle: { minHeight: 44, justifyContent: 'center', backgroundColor: 'rgba(28, 20, 48, 0.85)', borderRadius: 18, paddingHorizontal: 14 },
+  expressionTitle: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  expressionOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: 'rgba(28, 20, 48, 0.9)', borderRadius: 16, padding: 10, marginTop: 6, maxWidth: '100%' },
+  expressionNote: { width: '100%', color: '#e8dff6', fontSize: 12, paddingBottom: 4 },
+  expressionButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: '#9e8cb7' },
+  expressionSelected: { backgroundColor: '#69528c', borderColor: '#fff' },
+  expressionLabel: { color: '#fff', fontSize: 13 },
   scene: { flex: 1, minHeight: 0, justifyContent: 'flex-end', overflow: 'hidden' },
   portrait: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   pinkWash: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', backgroundColor: 'rgba(255, 226, 239, 0.28)' },
