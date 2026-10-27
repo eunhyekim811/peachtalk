@@ -1,12 +1,4 @@
-export type CharacterId = 'ayaa' | 'komi' | 'niah';
-
-export type OutfitType = 'profile' | 'default' | 'stage';
-
-export interface CharacterOutfitSlots {
-  profile?: string | null;      // 프로필 이미지 URL 또는 로컬 식별자
-  defaultOutfit?: string | null; // 기본 의상 이미지
-  stageOutfit?: string | null;   // 무대 의상 이미지
-}
+export type CharacterId = string;
 
 export interface Character {
   id: CharacterId;
@@ -16,10 +8,10 @@ export interface Character {
   shortBio: string;            // 목록에 표시할 짧은 소개 (1줄)
   bio: string;                 // 프로필 상세 소개
   themeColor: string;          // 캐릭터 대표 색상
-  avatarBg: string;            // 아바타 배경색
+  // API 연결 시 복원: 서버에서 받은 이미지 URL을 사용한다.
+  // profileImageUrl: string;
+  // miniImageUrl?: string;
   placeholderText: string;     // 이미지 부재 시 표시할 약칭
-  outfits: CharacterOutfitSlots;
-  voiceSampleUrl?: string;     // 추후 S3 TTS mp3 연동용 슬롯
   unreadCount: number;         // 읽지 않은 메시지 수
   personaPromptStub: string;   // [FastAPI/LLM 연동용] 캐릭터 페르소나 및 세계관 프롬프트 자리
   initialMessage: string;      // 대화 시작 시 첫 환영 메시지

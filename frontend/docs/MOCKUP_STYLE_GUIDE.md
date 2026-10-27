@@ -91,7 +91,9 @@ React Native 숫자 길이는 화면 밀도에 독립적인 단위다. `16px` �
 | 채팅방 더보기 팝업 | 배경 `#FFFAFC`, 테두리 `#F3DEEA` / `1`, 모서리 `16`. 오른쪽 상단에 배치 |
 | 그림자 | 일반 `SectionCard`에는 없음. 팝업은 네이비 그림자, `shadowOpacity: 0.14`, `shadowRadius: 16`, `shadowOffset: { width: 0, height: 6 }`, Android `elevation: 9` |
 
-캐릭터별 보조색은 `character.themeColor`, `character.avatarBg`에서 읽는다. 현재 아야는 `#FF85A1` / `#FFEBF1`, 코미는 `#FF7A59` / `#FFF0EB`, 니아는 `#8B5CF6` / `#F3E8FF`다. 캐릭터 보조색을 앱 전체 버튼 색상으로 확장하지 않는다.
+캐릭터별 색상은 서버의 `character.themeColor`에서 읽는다. 공식 색상 계열은 아야 라벤더·코미 핑크·니아 민트이며, 정확한 HEX 확정 전 목업은 `colors.textSecondary`를 임시색으로 사용한다. 이전 캐릭터별 테마 토큰과 `avatarBg`는 사용하지 않는다. 캐릭터 색상을 앱 공통 버튼 색상으로 확장하지 않는다.
+
+현재 캐릭터 대표·미니 사진은 `characterImages`, `characterMiniImages`의 로컬 자산을 사용한다. 임시 매핑·선택 코드·목업은 `API 연결 시 삭제 필요` 시작·끝 주석으로 표시한다. 서버 이미지 URL의 타입·수신·검증·표시 코드는 주석으로 보관한다. API 연결 시 `profileImageUrl`, `miniImageUrl` 사용 코드를 복원하고 임시 부분을 제거한다. 로컬 이미지가 없거나 로딩에 실패하면 공통 배경과 이름 첫 글자를 표시한다.
 
 ## 5. 적용 예시
 

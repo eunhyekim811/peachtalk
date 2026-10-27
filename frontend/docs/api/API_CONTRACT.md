@@ -42,11 +42,11 @@ flowchart LR
 | 성공 응답 | 우선 아래 데이터 객체를 직접 반환하는 예시를 사용. 공통 `data` 래퍼 사용 여부는 백엔드와 합의 후 서비스에서 변환 |
 | 오류 응답 | JSON 최상위에 `{ "code": "...", "message": "..." }` 반환. Spring Boot 명세에 맞춘 공통 형식 (`S15P31C109-105`, 2026-10-20 변경) |
 | 요청 추적 | `X-Request-ID` 등 추적 ID 전달·반환 방식 협의. 현재 앱의 공통 HTTP 처리로 구현되어 있지는 않음 |
-| 시간 제한 | 현재 `timeoutMs: 8000`은 설정값이며 실제 HTTP 타임아웃 구현은 없음. 생성·TTS 시간과 맞춰 동기 응답 또는 작업 조회 방식 결정 |
+| 시간 제한 | 캐릭터 목록 HTTP 요청은 `timeoutMs: 8000`에 따라 중단. 나머지 목업 서비스는 실제 HTTP 타임아웃 구현이 없음. 생성·TTS 시간과 맞춰 동기 응답 또는 작업 조회 방식 결정 |
 
 사진 업로드가 `multipart/form-data`이면 JSON용 `getHeaders()`의 `Content-Type`을 그대로 사용하지 않고 boundary를 포함해 전송되도록 별도 처리한다.
 
-현재 서비스는 목업이며 `API_CONFIG.useMock=false`만으로 실제 연동이 되지 않는다. [서비스별 연결 지점](API_INTEGRATION_GUIDE.md#2-현재-목업과-실제-연동의-차이)에서 HTTP 구현 대상을 확인한다.
+캐릭터 목록은 `API_CONFIG.useMock=false`일 때 실제 HTTP 요청을 수행한다. 나머지 서비스는 목업이며 이 설정만으로 앱 전체가 연동되지는 않는다. [서비스별 연결 지점](API_INTEGRATION_GUIDE.md#2-현재-목업과-실제-연동의-차이)에서 HTTP 구현 대상을 확인한다.
 
 ## 3. 앱 → Spring Boot API 목록 — 모두 제안
 
@@ -71,10 +71,14 @@ flowchart LR
 | 메서드 | 상대 경로 | 용도·현재 연결 지점 | 요청 | 응답 데이터 | 근거 |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/characters` | 목록 / `getCharacters` | 필요한 경우 그룹 필터 | `Character`의 공개 필드 목록 | 코드 예시 |
-| GET | `/characters/{characterId}` | 프로필·개별 채널 / `getCharacterById` | 캐릭터 ID | 캐릭터 공개 정보·소개·이미지 | 코드 예시 |
+| GET | `/characters/{characterId}` | 개별 조회가 필요한 경우의 후속 후보. 현재 화면과 `getCharacterById`는 목록 데이터를 사용 | 캐릭터 ID | 캐릭터 공개 정보·소개·이미지 | 후속 협의 |
 | GET | `/groups/{groupId}/channel` | 피치걸스 공식 채널 / `PeachGirlsScreen` | 그룹 ID | 그룹 소개, 멤버 ID 목록, 공식 링크, 대표 영상, 게시글 | 신규 제안 |
 
 [필드·동작 상세](API_INTEGRATION_GUIDE.md#32-캐릭터채널)
+
+캐릭터 색상은 서버의 `themeColor`(공식 색상의 `#RRGGBB`)를 사용한다. 공식 색상 계열은 아야 라벤더·코미 핑크·니아 민트이며 정확한 HEX는 서버 데이터로 확정한다.
+
+이미지는 API 연결 전까지 로컬 대표·미니 사진을 사용한다. URL 수신·검증·표시 코드는 주석 처리했으며, 임시 데이터와 이미지 매핑에는 `API 연결 시 삭제 필요` 시작·끝 주석을 표시했다. API 연결 시 서버 캐릭터 데이터의 `profileImageUrl`(대표 사진)과 `miniImageUrl`(미니 사진)을 사용하도록 주석을 복원한다. 의상별 이미지 슬롯은 추가하지 않는다.
 
 ### 3.3 대화 목록·메시지·검색·음성
 

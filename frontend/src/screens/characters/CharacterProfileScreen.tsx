@@ -1,6 +1,9 @@
 import React from 'react';
 import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-import { characterImages, characterMiniImages } from '../../assets/characterImages';
+// API 연결 시 삭제 필요: 시작
+import { characterMiniImages } from '../../assets/characterImages';
+// API 연결 시 삭제 필요: 끝
+import { CharacterImage } from '../../components/common/CharacterImage';
 import { Icon } from '../../components/common/Icon';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
@@ -13,7 +16,11 @@ export const CharacterProfileScreen: React.FC = () => {
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
-  const image = characterImages[character.id];
+  // API 연결 시 복원: 서버에서 받은 미니 이미지 URL을 사용한다.
+  // const miniImage = character.miniImageUrl ? { uri: character.miniImageUrl } : undefined;
+  // API 연결 시 삭제 필요: 시작
+  const miniImage = characterMiniImages[character.id];
+  // API 연결 시 삭제 필요: 끝
   const openOfficialChannel = () => navigation.navigate('MainTabs', {
     screen: 'CharactersTab',
     params: { screen: 'PeachGirls', initial: false },
@@ -22,7 +29,7 @@ export const CharacterProfileScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Image source={image} style={[styles.portrait, { height: width / 0.88 }]} resizeMode="cover" accessibilityLabel={`${character.name} 프로필 사진`} />
+        <CharacterImage character={character} style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.headerButton}
@@ -37,7 +44,7 @@ export const CharacterProfileScreen: React.FC = () => {
         <View style={styles.profile}>
           <View style={[styles.profileHeading, width < 360 && styles.profileHeadingCompact]}>
             <View style={styles.nameRow}>
-              <Text style={styles.name}>{character.name}</Text>
+              <Text style={[styles.name, { color: character.themeColor }]}>{character.name}</Text>
               <Text style={styles.englishName}>{character.englishName}</Text>
             </View>
             <TouchableOpacity
@@ -53,7 +60,11 @@ export const CharacterProfileScreen: React.FC = () => {
                 <View style={styles.speechTail} />
               </View>
               <View style={styles.miniFrame}>
-                <Image source={characterMiniImages[character.id]} style={styles.miniCharacter} resizeMode="contain" />
+                {miniImage ? (
+                  <Image source={miniImage} style={styles.miniCharacter} resizeMode="contain" accessibilityLabel={`${character.name} 미니 캐릭터`} />
+                ) : (
+                  <CharacterImage character={character} style={styles.miniCharacter} />
+                )}
               </View>
             </TouchableOpacity>
           </View>
@@ -86,7 +97,7 @@ export const CharacterProfileScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { flexGrow: 1, paddingBottom: 16 },
-  portrait: { width: '100%', flexGrow: 1, backgroundColor: colors.peachLight },
+  portrait: { width: '100%', flexGrow: 1, backgroundColor: colors.backgroundTertiary },
   header: {
     position: 'absolute', top: 12, left: 16,
   },

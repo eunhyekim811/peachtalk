@@ -6,11 +6,11 @@ import {
   TouchableOpacity,
   StyleSheet,
   FlatList,
-  Platform,
   Image,
   Keyboard,
   useWindowDimensions,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { ErrorState, LoadingState } from '../../components/common/FeedbackStates';
 import { ChatMessage } from '../../types/chat';
 import { useApp } from '../../state/AppContext';
@@ -23,14 +23,15 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { MessageBubble } from '../../components/common/MessageBubble';
 import { SlideDownNotice } from '../../components/common/SlideDownNotice';
 import { ChatInput } from '../../components/common/ChatInput';
-import { ReportModal } from '../../components/common/ReportModal';
-import { ActionSheet, ActionSheetOption } from '../../components/common/ActionSheet';
+import type { ActionSheetOption } from '../../components/common/ActionSheet';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Avatar } from '../../components/common/Avatar';
-import { characterImages } from '../../assets/characterImages';
 import { PopupMenu } from '../../components/common/PopupMenu';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
+// API 연결 시 삭제 필요: 시작
+import { characterImages } from '../../assets/characterImages';
+// API 연결 시 삭제 필요: 끝
 
 // A route change starts a separate screen state, so a delayed response from the
 // previous character cannot replace this room's messages.
@@ -56,13 +57,11 @@ const ChatRoomContent: React.FC = () => {
   const [sendError, setSendError] = useState<string | null>(null);
   const sendLock = useRef(false);
   const [showSendNotice, setShowSendNotice] = useState(false);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'chat' | 'cinema'>('chat');
   const isCinema = viewMode === 'cinema';
 
-  // 모달 및 시트 상태
-  const [selectedMessageForAction, setSelectedMessageForAction] = useState<ChatMessage | null>(null);
-  const [isActionSheetVisible, setIsActionSheetVisible] = useState(false);
-  const [isReportModalVisible, setIsReportModalVisible] = useState(false);
+  // 모달 및 메뉴 상태
   const [isResetConfirmVisible, setIsResetConfirmVisible] = useState(false);
   const [isRoomMenuVisible, setIsRoomMenuVisible] = useState(false);
   const [isSearchVisible, setIsSearchVisible] = useState(false);
@@ -239,10 +238,13 @@ const ChatRoomContent: React.FC = () => {
     }
   };
 
-  // 메시지 롱프레스 액션 시트 열기
-  const handleLongPressMessage = (msg: ChatMessage) => {
-    setSelectedMessageForAction(msg);
-    setIsActionSheetVisible(true);
+  const handleLongPressMessage = async (msg: ChatMessage) => {
+    try {
+      const copied = await Clipboard.setStringAsync(msg.text);
+      setCopyNotice(copied ? '메시지를 복사했어요.' : '메시지를 복사하지 못했어요. 다시 시도해주세요.');
+    } catch {
+      setCopyNotice('메시지를 복사하지 못했어요. 다시 시도해주세요.');
+    }
   };
 
   // 음성 듣기 요청
@@ -251,46 +253,9 @@ const ChatRoomContent: React.FC = () => {
     if (res.state === 'ready') {
       alert(`[음성 재생] "${msg.text}"\n(FastAPI TTS 및 S3 mp3 연결 슬롯 - 재생 준비 완료)`);
     } else {
-      alert('음성 파일 생성 또는 로딩에 실패했습니다. (Dev Scenario: 실패)');
+      alert('음성 파일 생성 또는 로딩에 실패했습니다.');
     }
   };
-
-  // 액션 시트 메뉴 옵션
-  const actionSheetOptions: ActionSheetOption[] = [
-    {
-      key: 'copy',
-      label: '텍스트 복사',
-      icon: 'file-text',
-      onPress: () => {
-        if (selectedMessageForAction) {
-          alert(`클립보드에 복사되었습니다:\n"${selectedMessageForAction.text}"`);
-        }
-      },
-    },
-    ...(selectedMessageForAction?.sender === 'ai'
-      ? [
-          /* 음성 기능 정책 확정 전 임시 숨김
-          {
-            key: 'audio',
-            label: '캐릭터 음성으로 듣기',
-            icon: 'volume' as const,
-            onPress: () => {
-              if (selectedMessageForAction) handlePlayAudio(selectedMessageForAction);
-            },
-          },
-          */
-          {
-            key: 'report',
-            label: '메시지 신고하기',
-            icon: 'shield-alert' as const,
-            isDestructive: true,
-            onPress: () => {
-              setIsReportModalVisible(true);
-            },
-          },
-        ]
-      : []),
-  ];
 
   // 상단 우측 메뉴 옵션
   const roomMenuOptions: ActionSheetOption[] = [
@@ -333,7 +298,15 @@ const ChatRoomContent: React.FC = () => {
         title={roomSettings.roomName}
         subtitle="● 대화 중"
         subtitleColor={colors.peachPrimary}
-        leading={isCinema ? undefined : <Avatar size={42} imageSource={characterImages[character.id]} name={character.name} />}
+        leading={isCinema ? undefined : <Avatar
+          size={42}
+          // API 연결 시 복원: imageUrl={character.profileImageUrl}
+          // API 연결 시 삭제 필요: 시작
+          imageSource={characterImages[character.id]}
+          // API 연결 시 삭제 필요: 끝
+          textColor={character.themeColor}
+          name={character.name}
+        />}
         backgroundColor={colors.backgroundSecondary}
         onBack={() => navigation.goBack()}
         rightActions={[
@@ -466,6 +439,12 @@ const ChatRoomContent: React.FC = () => {
         message="잠시 후에 이용해주세요."
       />
 
+      <SlideDownNotice
+        visible={copyNotice !== null}
+        onHidden={() => setCopyNotice(null)}
+        message={copyNotice || ''}
+      />
+
       <ChatSearchModal
         key={`search-${character.id}`}
         visible={isSearchVisible}
@@ -477,30 +456,12 @@ const ChatRoomContent: React.FC = () => {
         onClose={() => setIsSearchVisible(false)}
       />
 
-      {/* 메시지 롱프레스 옵션 시트 */}
-      <ActionSheet
-        visible={isActionSheetVisible}
-        title="메시지 메뉴"
-        subtitle={selectedMessageForAction?.text}
-        options={actionSheetOptions}
-        onClose={() => setIsActionSheetVisible(false)}
-      />
-
       {/* 헤더 바로 아래 오른쪽에 표시되는 작은 더보기 메뉴 */}
       <PopupMenu
         visible={isRoomMenuVisible}
         top={menuTop}
         options={roomMenuOptions}
         onClose={() => setIsRoomMenuVisible(false)}
-      />
-
-      {/* 메시지 신고 모달 */}
-      <ReportModal
-        visible={isReportModalVisible}
-        message={selectedMessageForAction}
-        character={character}
-        onClose={() => setIsReportModalVisible(false)}
-        onReportSuccess={(msg) => alert(msg)}
       />
 
       {/* 대화 초기화 확인 다이얼로그 */}

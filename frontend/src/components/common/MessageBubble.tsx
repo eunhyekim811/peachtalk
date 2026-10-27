@@ -13,7 +13,9 @@ import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
+// API 연결 시 삭제 필요: 시작
 import { characterImages } from '../../assets/characterImages';
+// API 연결 시 삭제 필요: 끝
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -69,8 +71,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           <Avatar
             size={42}
             name={character.name}
+            // API 연결 시 복원: imageUrl={character.profileImageUrl}
+            // API 연결 시 삭제 필요: 시작
             imageSource={characterImages[character.id]}
-            backgroundColor={character.avatarBg}
+            // API 연결 시 삭제 필요: 끝
+            backgroundColor={colors.backgroundTertiary}
             textColor={character.themeColor}
           />
         </TouchableOpacity>
@@ -79,7 +84,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       {/* 메시지 영역 */}
       <View style={[styles.bubbleWrapper, isAi ? styles.bubbleWrapperAi : styles.bubbleWrapperUser]}>
         {isAi && (
-          <Text style={styles.aiSenderName}>
+          <Text style={[styles.aiSenderName, { color: character.themeColor }]}>
             {character.name}
           </Text>
         )}
@@ -124,7 +129,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 styles.messageText,
                 isAi ? styles.messageTextAi : styles.messageTextUser,
               ]}
-              selectable
             >
               {message.text}
             </Text>

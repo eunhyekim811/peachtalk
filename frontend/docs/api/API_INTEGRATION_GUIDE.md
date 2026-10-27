@@ -28,8 +28,8 @@ API 메서드·경로는 API 목록에서 관리한다. 이 문서는 구현 담
 
 ## 2. 현재 목업과 실제 연동의 차이
 
-- 서비스는 `MockAuthService`, `MockCharacterService`, `MockChatService` 등으로 생성된다. 실제 `fetch` 예시는 주석이며 동작하는 네트워크 구현이 아니다.
-- `API_CONFIG.useMock`는 `true`다. **`false`로 바꾸는 것만으로 서버 연동이 되지 않는다.** HTTP 서비스 구현과 응답 변환이 필요하다.
+- 캐릭터 서비스는 `AppCharacterService`다. `API_CONFIG.useMock=false`이면 `GET /characters`를 호출하고 응답 배열·필드·HEX·중복 ID를 검사하며 `timeoutMs`로 요청을 중단한다. 실패 시 목업으로 대체하지 않고 재시도 화면을 표시한다. 이미지 URL 수신·검증·표시는 API 연결 전까지 주석 처리했으며 현재는 로컬 대표·미니 이미지를 사용한다.
+- `API_CONFIG.useMock` 기본값은 `true`다. 캐릭터 이외 서비스의 HTTP 예시는 주석이므로 **`false`만으로 앱 전체가 연동되지는 않는다.**
 - 기본 로그인 상태가 `true`이며 더미 사용자를 사용한다. 실제 인증 연결 시 시작 세션 조회·실패 처리를 연결해야 한다.
 - 채팅·구독·신고는 메모리의 더미 상태다. 프로필과 채팅방 배경 사진 일부만 기기 저장소에 보관한다.
 - 대화 검색은 현재 불러온 `messages` 배열을 필터링한다. 서버 전체 이력 검색·페이지네이션은 연결되지 않았다.
@@ -94,12 +94,15 @@ API 메서드·경로는 API 목록에서 관리한다. 이 문서는 구현 담
 | --- | --- |
 | `id`, `name`, `englishName`, `role` | 목록·프로필·채널·채팅 헤더 |
 | `shortBio`, `bio`, `initialMessage` | 목록 소개·채널 소개·대화 안내 |
-| `themeColor`, `avatarBg`, `placeholderText` | 캐릭터별 표현 |
-| `outfits.profile`, `defaultOutfit`, `stageOutfit` | 현재 로컬 이미지 사용. 서버 URL을 표시하도록 자산 선택 코드 변경 필요 |
-| `miniImageUrl` | 미니 캐릭터 이미지 URL 신규 제안. 현재 `characterMiniImages` 로컬 자산 맵을 사용하며 타입에는 이 필드가 없음 |
+| `themeColor` | 서버가 공식 설정에 맞춰 보내는 `#RRGGBB`. 아야 라벤더·코미 핑크·니아 민트. 정확한 HEX는 서버에서 확정 |
+| `profileImageUrl` | API 연결 시 사용할 대표 사진 HTTP(S) URL. 목록·채팅·프로필·채널·그룹 멤버·시네마에서 공유. 현재 수신·검증·표시 코드 주석 처리 |
+| `miniImageUrl` | API 연결 시 사용할 미니 사진 HTTP(S) URL. 없으면 대표 사진 사용. 현재 타입·수신 코드 주석 처리 |
 | `channelPreviewText` | 프로필의 미니 캐릭터 말풍선 |
-| `voiceSampleUrl` | 음성 샘플을 제공할 경우 사용 |
 | `unreadCount` | 현재 `Character`에 포함. 실제로는 사용자별 대화 목록/읽음 결과와 합치는 것이 적절 |
+
+캐릭터 목록은 위 필드의 객체 배열을 직접 반환한다. 현재 활성 코드에서 `id`, `name`, `englishName`, `role`, `shortBio`, `bio`, `themeColor`는 문자열 필수다. API 연결 시 `profileImageUrl` 필수, `miniImageUrl` 선택으로 URL 수신·검증 코드를 복원한다. `initialMessage`, `channelPreviewText`, `unreadCount`는 생략 가능하다. `avatarBg`, 의상 슬롯, 음성 샘플 슬롯은 이 계약에 포함하지 않는다.
+
+`AppContext`가 조회 결과를 공유하며 임의의 문자열 ID로 캐릭터와 채팅방 표시 설정을 생성한다. 임시 로컬 이미지 매핑에 없거나 로딩에 실패하면 공통 배경과 이름 첫 글자를 표시한다. 임시 매핑·목업에는 `API 연결 시 삭제 필요` 시작·끝 주석이 있고, 서버 이미지 URL 코드는 `API 연결 시 복원` 주석 아래 보관한다. 로그인 후 목록 로딩·실패·빈 목록에는 재시도 화면을 제공한다. `getCharacterById`는 목록 조회 결과에서 찾는 호환 함수이며 현재 화면은 이를 추가 호출하지 않는다.
 
 현재 타입의 `personaPromptStub`는 목업 자리 표시자다. 실제 시스템 프롬프트·캐릭터 내부 지침은 공개 캐릭터 API 응답에서 제외하고 FastAPI가 서버에서 조회한다. 캐릭터·그룹 ID를 특정 IP로 고정한 서버 라우트를 만들지 않는다.
 
