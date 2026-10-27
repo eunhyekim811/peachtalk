@@ -1,7 +1,9 @@
 package com.peachfive.peachtalk.user.controller;
 
+import com.peachfive.peachtalk.common.security.LoginMember;
 import com.peachfive.peachtalk.user.dto.LoginRequest;
 import com.peachfive.peachtalk.user.dto.LoginResponse;
+import com.peachfive.peachtalk.user.dto.LogoutRequest;
 import com.peachfive.peachtalk.user.dto.ReissueRequest;
 import com.peachfive.peachtalk.user.dto.SignupRequest;
 import com.peachfive.peachtalk.user.dto.SignupResponse;
@@ -10,6 +12,7 @@ import com.peachfive.peachtalk.user.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -49,5 +52,14 @@ public class AuthController {
     @PostMapping("/reissue")
     public ResponseEntity<TokenResponse> reissue(@Valid @RequestBody ReissueRequest request) {
         return ResponseEntity.ok(authService.reissue(request));
+    }
+
+    // AUTH-4 로그아웃. 로그인 필요 (SecurityConfig 공개 주소에 없음 → Access Token이 없거나 만료면 401)
+    // 이 기기의 Refresh Token만 지우고 204. 앱은 응답과 상관없이 저장해 둔 토큰을 지운다
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal LoginMember loginMember,
+                                       @Valid @RequestBody LogoutRequest request) {
+        authService.logout(loginMember.memberId(), request);
+        return ResponseEntity.noContent().build();
     }
 }
