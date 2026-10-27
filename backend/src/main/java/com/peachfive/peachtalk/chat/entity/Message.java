@@ -51,6 +51,11 @@ public class Message {
         this.createdAt = OffsetDateTime.now();
     }
 
+    // FastAPI가 입력 검사에서 차단했을 때 (차단 판단은 FastAPI, 상태 변경은 Spring)
+    public void block() {
+        this.status = MessageStatus.BLOCKED;
+    }
+
     public Long getId() {
         return id;
     }
