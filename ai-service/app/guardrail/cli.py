@@ -1,20 +1,9 @@
-"""python -m app.guardrail.cli: GMS로 문장을 하나씩 검사하는 터미널 실험 도구."""
-
-from typing import Annotated
-
-from pydantic import Field, RootModel
+"""python -m app.guardrail.cli: 문장 → Yes/No → 고정 공지 또는 통과."""
 
 from app.core.errors import AppError
 from app.guardrail.model_client import GmsModelClient, get_model_client
 from app.guardrail.prompts import TERM_DETECTION_PROMPT
-
-
-class DetectionResult(RootModel[Annotated[float, Field(ge=0, le=1, strict=True, allow_inf_nan=False)]]):
-    """응답 스키마를 전송하지 않고 반환된 숫자의 타입·범위를 로컬에서 검증한다."""
-
-
-def detection_payload(text: str) -> dict[str, object]:
-    return {"text": text}
+from app.guardrail.service import result_from_verdict
 
 
 def print_usage(usage: dict[str, int]) -> None:
@@ -31,9 +20,8 @@ def print_usage(usage: dict[str, int]) -> None:
 
 
 def run(client: GmsModelClient) -> int:
-    print("욕설·모욕·성적 표현 탐지: 0~1 숫자 (0.5 부근은 불확실)")
-    print("GMS 추정값이며 확률 보정·정확도는 검증되지 않았습니다. 추론 none, 출력 한도 32토큰.")
-    print("문장마다 실제 GMS를 호출합니다. 종료: /exit, /quit 또는 Ctrl+C")
+    print("문장 검사: Yes=제한 대상 감지, No=미감지")
+    print("Yes이면 준비된 공지, No이면 통과. /exit 또는 /quit으로 종료")
     try:
         while True:
             text = input("입력> ").strip()
@@ -43,11 +31,7 @@ def run(client: GmsModelClient) -> int:
                 continue
             usage: dict[str, int] = {}
             try:
-                result = client.inspect_as(
-                    TERM_DETECTION_PROMPT, detection_payload(text), DetectionResult,
-                    plain_text=True, reasoning_effort="none", max_completion_tokens=32,
-                    on_usage=usage.update,
-                )
+                verdict = client.inspect(TERM_DETECTION_PROMPT, text, on_usage=usage.update)
             except AppError as exc:
                 print(f"ERROR [{exc.code}]: {exc.message}")
                 if exc.code == "GUARDRAIL_NOT_CONFIGURED":
@@ -55,7 +39,8 @@ def run(client: GmsModelClient) -> int:
                 if usage:
                     print_usage(usage)
                 continue
-            print(result.model_dump_json())
+            print(verdict.root)
+            print(result_from_verdict(verdict).model_dump_json(exclude_none=True))
             print_usage(usage)
     except (EOFError, KeyboardInterrupt):
         print("\n종료합니다.")
