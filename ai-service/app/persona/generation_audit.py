@@ -10,7 +10,7 @@ from uuid import uuid4
 from app.core.errors import AppError
 
 logger = logging.getLogger("app.persona.generation")
-PROMPT_TEMPLATE_VERSION = "persona-v7"
+PROMPT_TEMPLATE_VERSION = "persona-v8"
 
 
 @contextmanager
