@@ -21,7 +21,9 @@ public enum ErrorCode {
 
     // 채팅 (FastAPI 대화 요청)
     AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "답변이 늦어지고 있어요. 잠시 후 다시 보내 주세요."),
-    AI_SERVICE_ERROR(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 잠시 후 다시 보내 주세요.");
+    AI_SERVICE_ERROR(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 잠시 후 다시 보내 주세요."),
+    MESSAGE_BLOCKED(HttpStatus.BAD_REQUEST, "보낼 수 없는 내용이 포함되어 있어요."),
+    AI_REPLY_BLOCKED(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 다른 말로 다시 이야기해 주세요.");
 
     private final HttpStatus status;
     private final String message;

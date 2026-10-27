@@ -54,8 +54,10 @@ public class ChatService {
                 new Message(conversation.getId(), MessageRole.USER, request.text()));
 
         AiChatResponse response = aiClient.chat(toAiRequest(memberId, character, userMessage));
+        if (AiChatResponse.BLOCKED.equals(response.result())) {
+            handleBlocked(response.blocked(), userMessage);
+        }
         if (!AiChatResponse.ANSWER.equals(response.result())) {
-            // TODO(S15P31C109-127): 4단계에서 BLOCKED 처리 (stage에 따라 사용자 메시지 차단 또는 답변 미저장)
             throw new BusinessException(ErrorCode.AI_SERVICE_ERROR);
         }
         Message aiMessage = messageRepository.save(
@@ -65,6 +67,18 @@ public class ChatService {
                 request.clientMessageId(),
                 ChatMessageResponse.from(userMessage, characterId),
                 ChatMessageResponse.from(aiMessage, characterId));
+    }
+
+    // INPUT: 사용자 메시지를 차단 상태로 바꾼다 (이후 대화 이력에서 빠진다)
+    // OUTPUT: 사용자 메시지는 그대로 두고 AI 답변만 저장하지 않는다
+    // blocked.message는 관리자용 설명이라 앱에 보내지 않는다
+    private void handleBlocked(AiChatResponse.Blocked blocked, Message userMessage) {
+        if (blocked != null && "INPUT".equals(blocked.stage())) {
+            userMessage.block();
+            messageRepository.save(userMessage);
+            throw new BusinessException(ErrorCode.MESSAGE_BLOCKED);
+        }
+        throw new BusinessException(ErrorCode.AI_REPLY_BLOCKED);
     }
 
     private AiChatRequest toAiRequest(Long memberId, Character character, Message userMessage) {
