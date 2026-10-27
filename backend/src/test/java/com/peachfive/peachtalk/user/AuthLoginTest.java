@@ -26,17 +26,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 // 로그인 API(AUTH-2)를 실제 앱 설정·로컬 DB로 호출해 확인한다
 // @Transactional: 테스트마다 끝나면 롤백하므로 DB에 데이터가 남지 않는다
-// permit-all=false: 토큰이 없으면 막히는지까지 확인하려고 임시 전체 허용을 끈다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
-@TestPropertySource(properties = "peachtalk.security.permit-all=false")
 class AuthLoginTest {
 
     private static final String PASSWORD = "peach1234";

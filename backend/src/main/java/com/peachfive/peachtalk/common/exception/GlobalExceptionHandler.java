@@ -1,14 +1,18 @@
 package com.peachfive.peachtalk.common.exception;
 
 import com.peachfive.peachtalk.common.response.ErrorResponse;
+import java.time.format.DateTimeParseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 
@@ -22,6 +26,8 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    private static final String INVALID_DATE_MESSAGE = "날짜 형식이 올바르지 않습니다. YYYY-MM-DD 형식으로 입력해 주세요.";
+
     // 우리 기능 코드가 던진 예외. 상태는 ErrorCode에서, 메시지는 예외에 담긴 것을 쓴다.
     // 메시지 없이 던졌으면 ErrorCode의 기본 메시지가 담겨 있다.
     @ExceptionHandler(BusinessException.class)
@@ -30,8 +36,12 @@ public class GlobalExceptionHandler {
     }
 
     // 요청 본문 JSON이 깨졌거나 타입이 안 맞을 때 (Spring이 던짐)
+    // 날짜 값만 형식이 틀린 경우(예: 생일 2001-13-01)는 사용자가 고칠 수 있는 입력 오류라 사유를 알려 준다
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException e) {
+        if (hasCause(e, DateTimeParseException.class)) {
+            return toResponse(ErrorCode.VALIDATION_FAILED, INVALID_DATE_MESSAGE);
+        }
         return toResponse(ErrorCode.INVALID_REQUEST);
     }
 
@@ -46,6 +56,24 @@ public class GlobalExceptionHandler {
         return toResponse(ErrorCode.VALIDATION_FAILED, message);
     }
 
+    // multipart 요청에 필수 파트(예: 회원가입의 request)가 없을 때 (Spring이 던짐)
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ErrorResponse> handleMissingPart(MissingServletRequestPartException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 지원하지 않는 Content-Type으로 보냈을 때 (예: multipart 주소에 JSON 본문) (Spring이 던짐)
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 업로드 파일이 spring.servlet.multipart.max-file-size를 넘었을 때 (Spring이 던짐)
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleMaxUploadSize(MaxUploadSizeExceededException e) {
+        return toResponse(ErrorCode.FILE_TOO_LARGE);
+    }
+
     // 없는 주소를 호출했을 때 (Spring이 던짐)
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
@@ -57,6 +85,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
         log.error("처리되지 않은 예외", e);
         return toResponse(ErrorCode.INTERNAL_ERROR);
+    }
+
+    // 예외의 원인을 끝까지 따라가며 해당 종류가 있는지 본다
+    private static boolean hasCause(Throwable e, Class<? extends Throwable> type) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (type.isInstance(cause)) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private ResponseEntity<ErrorResponse> toResponse(ErrorCode errorCode) {
