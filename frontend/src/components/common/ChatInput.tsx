@@ -1,10 +1,10 @@
+import { Text } from './AppText';
 import React, { useState } from 'react';
 import {
   View,
   TextInput,
   StyleSheet,
   TouchableOpacity,
-  Text,
   Platform,
 } from 'react-native';
 import { colors } from '../../theme/colors';

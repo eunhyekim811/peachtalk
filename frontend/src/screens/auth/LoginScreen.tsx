@@ -1,8 +1,8 @@
+import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useRef, useState } from 'react';
 import {
   View,
-  Text,
   TextInput,
   StyleSheet,
   TouchableOpacity,

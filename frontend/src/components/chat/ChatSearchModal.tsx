@@ -1,6 +1,7 @@
+import { Text } from '../common/AppText';
 import { KeyboardScreen } from '../common/KeyboardScreen';
 import React, { useMemo, useRef, useState } from 'react';
-import { FlatList, Keyboard, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, Keyboard, Modal, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ChatMessage } from '../../types/chat';
 import { colors } from '../../theme/colors';

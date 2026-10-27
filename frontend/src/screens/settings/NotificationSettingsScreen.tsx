@@ -1,5 +1,6 @@
+import { Text } from '../../components/common/AppText';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -62,7 +63,7 @@ export const NotificationSettingsScreen: React.FC = () => {
         </SectionCard>
 
         <View style={styles.noticeBox}>
-          <Text style={styles.noticeTitle}>📌 OS 알림 권한 안내</Text>
+          <Text style={styles.noticeTitle}> OS 알림 권한 안내</Text>
           <Text style={styles.noticeText}>
             위 토글은 피치톡 앱 내의 [알림 수신 선호도] 설정입니다. 실제 시스템 푸시를 수신하려면 휴대폰 OS 설정에서 피치톡 알림 권한이 허용되어 있어야 합니다. (FCM 백엔드 푸시는 실제 배포 빌드 시 활성화됩니다)
           </Text>

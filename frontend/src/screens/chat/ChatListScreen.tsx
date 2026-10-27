@@ -1,8 +1,8 @@
+import { Text } from '../../components/common/AppText';
 import React, { useState, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   RefreshControl,

@@ -1,5 +1,6 @@
+import { Text } from './AppText';
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text } from 'react-native';
+import { Animated, StyleSheet} from 'react-native';
 import { colors } from '../../theme/colors';
 
 /** 모달 없이 위에서 내려오는 안내. 반복 요청은 시간을 연장하지 않는다. */

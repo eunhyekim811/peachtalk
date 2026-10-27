@@ -1,8 +1,8 @@
+import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   TextInput,
   StyleSheet,
   TouchableOpacity,
@@ -71,7 +71,7 @@ export const RegisterScreen: React.FC = () => {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       >
-        <Text style={styles.introTitle}>피치톡에 오신 것을 환영해요 🍑</Text>
+        <Text style={styles.introTitle}>피치톡에 오신 것을 환영해요 </Text>
         <Text style={styles.introSubtitle}>
           피치걸스와 소통할 대화명과 계정 정보를 설정해주세요.
         </Text>

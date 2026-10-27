@@ -1,5 +1,6 @@
+import { Text } from '../common/AppText';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import type { Character } from '../../types/character';
 import type { ChatMessage } from '../../types/chat';
 import type { ChatRoomSettings } from '../../types/chatRoomSettings';

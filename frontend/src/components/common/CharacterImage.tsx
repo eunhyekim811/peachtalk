@@ -1,5 +1,6 @@
+import { Text } from './AppText';
 import React, { useState } from 'react';
-import { Image, ImageResizeMode, ImageSourcePropType, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Image, ImageResizeMode, ImageSourcePropType, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 // API 연결 시 삭제 필요: 시작
 import { characterImages } from '../../assets/characterImages';
 // API 연결 시 삭제 필요: 끝

@@ -1,5 +1,6 @@
+import { Text } from '../../components/common/AppText';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Avatar } from '../../components/common/Avatar';
 import { Icon, IconName } from '../../components/common/Icon';
 import { useNavigation } from '../../navigation/NavigationContext';

@@ -1,5 +1,6 @@
+import { Text } from './AppText';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Image, ImageSourcePropType } from 'react-native';
+import { View, StyleSheet, Image, ImageSourcePropType } from 'react-native';
 import { colors } from '../../theme/colors';
 import { Icon } from './Icon';
 

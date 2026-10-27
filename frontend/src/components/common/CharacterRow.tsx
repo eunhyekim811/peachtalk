@@ -1,5 +1,6 @@
+import { Text } from './AppText';
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Character } from '../../types/character';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';

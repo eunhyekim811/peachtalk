@@ -1,7 +1,7 @@
+import { Text } from './AppText';
 import React from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
@@ -156,7 +156,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                   <>
                     <Icon name="volume" size={15} color={colors.peachPrimary} />
                     <Text style={styles.audioTextReady}>
-                      음성 듣기 {message.audioDurationSec ? `(${message.audioDurationSec}초)` : '▶'}
+                      음성 듣기 {message.audioDurationSec ? `(${message.audioDurationSec}초)` : ''}
                     </Text>
                   </>
                 )}

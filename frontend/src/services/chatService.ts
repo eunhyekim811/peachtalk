@@ -55,22 +55,22 @@ class MockChatService implements ChatService {
 
     if (characterId === 'komi') {
       const replies = [
-        `ㅎㅎ "${text}" 라고 했어? 완전 재밌다! 내일도 우리 신나게 대화하자 💖`,
-        `너랑 대화하니까 비타민 충전 완료! 오늘 하루도 파이팅이야 🏃‍♀️💨`,
-        `맞아맞아! 코미도 그렇게 생각해! 다음 안무 연습 때 그 생각하면서 더 열심히 출게 ✨`,
+        `ㅎㅎ "${text}" 라고 했어? 완전 재밌다! 내일도 우리 신나게 대화하자 `,
+        `너랑 대화하니까 비타민 충전 완료! 오늘 하루도 파이팅이야 `,
+        `맞아맞아! 코미도 그렇게 생각해! 다음 안무 연습 때 그 생각하면서 더 열심히 출게 `,
       ];
       aiReplyText = replies[Math.floor(Math.random() * replies.length)];
     } else if (characterId === 'ayaa') {
       const replies = [
-        `네, 팬분의 이야기 잘 들었어요. "${text}"에 대해 저도 많이 공감돼요. 언제나 힘이 되어 드릴게요 🍵`,
-        `오늘 하루도 정말 고생 많았어요. 따뜻한 밤 보내고 좋은 꿈 꿔요 ✨`,
+        `네, 팬분의 이야기 잘 들었어요. "${text}"에 대해 저도 많이 공감돼요. 언제나 힘이 되어 드릴게요 `,
+        `오늘 하루도 정말 고생 많았어요. 따뜻한 밤 보내고 좋은 꿈 꿔요 `,
         `언제든 이야기하고 싶을 때 편하게 말해주세요. 피치걸스가 항상 곁에 있을게요.`,
       ];
       aiReplyText = replies[Math.floor(Math.random() * replies.length)];
     } else {
       const replies = [
-        `그 이야기를 들으니 새로운 선율이 떠올라요 🎶 다음 곡에 감정을 담아볼게요.`,
-        `조용한 새벽에 마음을 나누어주어 고마워요. 편안한 밤 되길 바라요 🌙`,
+        `그 이야기를 들으니 새로운 선율이 떠올라요 다음 곡에 감정을 담아볼게요.`,
+        `조용한 새벽에 마음을 나누어주어 고마워요. 편안한 밤 되길 바라요 `,
         `음악처럼 마음에 스며드는 따뜻한 한마디네요. 기억해둘게요.`,
       ];
       aiReplyText = replies[Math.floor(Math.random() * replies.length)];

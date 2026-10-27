@@ -1,8 +1,9 @@
+import { Text } from '../../components/common/AppText';
 import React, { useState } from 'react';
 import { useNavigation as useStackNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { CharacterStackParamList } from '../../types/navigation';
-import { Image, ImageBackground, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, ImageBackground, Linking, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Avatar } from '../../components/common/Avatar';
 import { AppHeader } from '../../components/common/AppHeader';
