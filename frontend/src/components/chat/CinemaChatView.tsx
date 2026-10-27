@@ -64,7 +64,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
             backgroundColor={colors.avatarPlaceholder}
             name={isAi ? character.name : user.name}
           />
-          <Text style={[styles.speakerName, isAi && { color: character.themeColor }]}>{isAi ? character.name : user.name}</Text>
+          <Text style={styles.speakerName}>{isAi ? character.name : user.name}</Text>
         </View>
         <View style={[styles.dialogueCard, compact && styles.dialogueCardCompact]}>
           <ScrollView
