@@ -107,6 +107,7 @@ test('local portraits and user avatars show fallbacks on failure and recover whe
     const { React, render } = hooks();
     const component = load(file, {
       react: React, 'react-native': native, '../../theme/colors': { colors }, './Icon': { Icon: 'Icon' },
+      './AppText': { Text: native.Text },
       '../../assets/characterImages': { characterImages: { [character.id]: 101, 'replacement-id': 102 } },
     })[name];
     const props = (data) => name === 'CharacterImage' ? { character: data } : { name: data.name, imageUrl: data.profileImageUrl, textColor: data.themeColor };

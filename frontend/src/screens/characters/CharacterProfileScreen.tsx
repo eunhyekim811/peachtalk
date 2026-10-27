@@ -30,7 +30,7 @@ export const CharacterProfileScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <CharacterImage character={character} style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
+        <CharacterImage character={character} resizeMode="contain" style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.headerButton}
