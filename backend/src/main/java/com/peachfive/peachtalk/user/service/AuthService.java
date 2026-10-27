@@ -4,35 +4,90 @@ import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
+import com.peachfive.peachtalk.user.dto.AgreementRequest;
 import com.peachfive.peachtalk.user.dto.LoginRequest;
 import com.peachfive.peachtalk.user.dto.LoginResponse;
+import com.peachfive.peachtalk.user.dto.MemberResponse;
 import com.peachfive.peachtalk.user.dto.MemberSummaryResponse;
+import com.peachfive.peachtalk.user.dto.SignupRequest;
+import com.peachfive.peachtalk.user.dto.SignupResponse;
 import com.peachfive.peachtalk.user.dto.TokenResponse;
 import com.peachfive.peachtalk.user.entity.Member;
+import com.peachfive.peachtalk.user.entity.MemberConsent;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
+import com.peachfive.peachtalk.user.entity.TermsType;
+import com.peachfive.peachtalk.user.repository.MemberConsentRepository;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import java.time.LocalDate;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// 로그인·토큰 발급. 회원가입(91)·재발급(95)·로그아웃(96)도 여기에 추가한다
+// 회원가입·로그인·토큰 발급. 재발급(95)·로그아웃(96)도 여기에 추가한다
 @Service
 public class AuthService {
 
+    // 가입 시 반드시 동의해야 하는 약관
+    private static final Set<TermsType> REQUIRED_TERMS =
+            EnumSet.of(TermsType.TERMS_OF_SERVICE, TermsType.PRIVACY_POLICY);
+
+    // DB 제약 ck_members_birthday와 같은 하한
+    private static final LocalDate MIN_BIRTHDAY = LocalDate.of(1900, 1, 1);
+
+    // DB 부분 UNIQUE 인덱스 이름 (V1__create_member_tables.sql). 동시 가입 충돌을 409로 바꿀 때 쓴다
+    private static final String EMAIL_UNIQUE_INDEX = "ux_members_email_active";
+    private static final String NICKNAME_UNIQUE_INDEX = "ux_members_nickname_active";
+
     private final MemberRepository memberRepository;
+    private final MemberConsentRepository memberConsentRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenService refreshTokenService;
     private final SubscriptionService subscriptionService;
 
-    public AuthService(MemberRepository memberRepository, PasswordEncoder passwordEncoder,
-                       JwtProvider jwtProvider, RefreshTokenService refreshTokenService,
-                       SubscriptionService subscriptionService) {
+    public AuthService(MemberRepository memberRepository, MemberConsentRepository memberConsentRepository,
+                       PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
+                       RefreshTokenService refreshTokenService, SubscriptionService subscriptionService) {
         this.memberRepository = memberRepository;
+        this.memberConsentRepository = memberConsentRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
         this.refreshTokenService = refreshTokenService;
         this.subscriptionService = subscriptionService;
+    }
+
+    // 회원가입: 회원·약관 동의·Free 구독을 한 트랜잭션에 저장하고 바로 로그인 상태로 만든다
+    // 중간에 실패하면 전부 롤백되어 반쯤 만들어진 계정이 남지 않는다
+    @Transactional
+    public SignupResponse signup(SignupRequest request) {
+        Map<TermsType, AgreementRequest> agreed = requireAgreements(request.agreements());
+        if (request.birthday().isBefore(MIN_BIRTHDAY)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "생일을 다시 확인해 주세요.");
+        }
+        // 이메일·닉네임 중복은 별도 확인 API 없이 가입 처리 안에서 검사한다 (탈퇴 회원은 제외)
+        if (memberRepository.existsByEmailIgnoreCaseAndStatusNot(request.email(), MemberStatus.WITHDRAWN)) {
+            throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+        }
+        if (memberRepository.existsByNicknameAndStatusNot(request.nickname(), MemberStatus.WITHDRAWN)) {
+            throw new BusinessException(ErrorCode.NICKNAME_ALREADY_EXISTS);
+        }
+
+        Member member = saveMember(new Member(request.email(), passwordEncoder.encode(request.password()),
+                request.nickname(), request.birthday(), request.statusMessage()));
+        // 약관 버전은 앱이 보낸 값을 그대로 저장한다
+        agreed.values().forEach(agreement -> memberConsentRepository.save(
+                new MemberConsent(member.getId(), agreement.termsType(), agreement.version())));
+        subscriptionService.grantFreePlan(member.getId());
+
+        TokenResponse tokens = issueTokens(member);
+        String planCode = subscriptionService.getCurrentPlanCode(member.getId());
+        return new SignupResponse(MemberResponse.of(member, planCode), tokens);
     }
 
     @Transactional(readOnly = true)
@@ -54,7 +109,37 @@ public class AuthService {
         return new LoginResponse(MemberSummaryResponse.of(member, planCode), tokens);
     }
 
-    // Access·Refresh Token을 발급하고 Refresh는 저장한다. 회원가입(91)에서도 같은 방식으로 쓴다
+    // 동의한 약관을 종류별로 하나씩 모은다. 필수 약관이 하나라도 빠지면 400
+    private Map<TermsType, AgreementRequest> requireAgreements(List<AgreementRequest> agreements) {
+        Map<TermsType, AgreementRequest> agreed = new LinkedHashMap<>();
+        for (AgreementRequest agreement : agreements) {
+            if (agreement != null && agreement.agreed()) {
+                agreed.putIfAbsent(agreement.termsType(), agreement);   // 같은 종류가 두 번 오면 첫 번째만
+            }
+        }
+        if (!agreed.keySet().containsAll(REQUIRED_TERMS)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "필수 약관에 모두 동의해 주세요.");
+        }
+        return agreed;
+    }
+
+    // 미리 검사했어도 동시에 같은 이메일·닉네임으로 가입하면 DB 인덱스에서 막힌다. 그때도 500이 아니라 409로 응답한다
+    private Member saveMember(Member member) {
+        try {
+            return memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException e) {
+            String cause = String.valueOf(e.getMostSpecificCause().getMessage());
+            if (cause.contains(EMAIL_UNIQUE_INDEX)) {
+                throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+            }
+            if (cause.contains(NICKNAME_UNIQUE_INDEX)) {
+                throw new BusinessException(ErrorCode.NICKNAME_ALREADY_EXISTS);
+            }
+            throw e;
+        }
+    }
+
+    // Access·Refresh Token을 발급하고 Refresh는 저장한다. 로그인·회원가입이 같이 쓴다
     TokenResponse issueTokens(Member member) {
         String accessToken = jwtProvider.createAccessToken(member.getId(), member.getRole().name());
         String refreshToken = jwtProvider.createRefreshToken(member.getId());

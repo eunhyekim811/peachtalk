@@ -26,5 +26,10 @@ public class SubscriptionService {
                 .orElse(Subscription.FREE_PLAN_CODE);
     }
 
-    // grantFreePlan(memberId)은 회원가입(S15P31C109-91)에서 추가
+    // 회원가입 시 Free 구독 부여. 가입 트랜잭션 안에서 호출되므로 실패하면 가입 전체가 롤백된다
+    // 회원당 Free는 하나 (DB 제약 ux_subscriptions_free_per_member)
+    @Transactional
+    public void grantFreePlan(Long memberId) {
+        subscriptionRepository.save(Subscription.free(memberId));
+    }
 }

@@ -16,7 +16,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,10 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 // 공개 주소는 통과하고, 로그인 필요 주소는 {"code","message"} 형식의 401로 막히는지 확인한다
 // JwtProvider·JwtKeyConfig도 함께 띄워 실제 토큰으로 필터 동작까지 확인한다 (키는 local 임시 키)
 // controllers 지정: 실제 컨트롤러(AuthController 등)는 띄우지 않고 테스트 전용 컨트롤러만 쓴다
-// permit-all=false: 테스트도 local 프로필이라 임시 전체 허용이 켜지므로, 원래 규칙을 검사하려고 끈다
 @WebMvcTest(controllers = SecurityConfigTest.TestController.class)
 @Import({SecurityConfig.class, JwtProvider.class, JwtKeyConfig.class, SecurityConfigTest.TestController.class})
-@TestPropertySource(properties = "peachtalk.security.permit-all=false")
 class SecurityConfigTest {
 
     @Autowired

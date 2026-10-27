@@ -58,12 +58,31 @@ class GlobalExceptionHandlerTest {
         String validated(@Valid @RequestBody ValidatedRequest request) {
             return "ok";
         }
+
+        @PostMapping("/test/date")
+        String date(@RequestBody DateRequest request) {
+            return "ok";
+        }
     }
 
     record BodyRequest(String text) {
     }
 
+    record DateRequest(java.time.LocalDate day) {
+    }
+
     record ValidatedRequest(@NotBlank(message = "텍스트를 입력해 주세요.") String text) {
+    }
+
+    @Test
+    void invalidDateFormat_returns_400_validationFailed_withReason() throws Exception {
+        // 날짜 값만 형식이 틀리면 사용자가 고칠 수 있도록 사유를 알려 준다
+        mockMvc.perform(post("/test/date")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"day\": \"2001-13-01\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("날짜 형식이 올바르지 않습니다. YYYY-MM-DD 형식으로 입력해 주세요."));
     }
 
     @Test
