@@ -2,8 +2,10 @@ package com.peachfive.peachtalk.user.controller;
 
 import com.peachfive.peachtalk.user.dto.LoginRequest;
 import com.peachfive.peachtalk.user.dto.LoginResponse;
+import com.peachfive.peachtalk.user.dto.ReissueRequest;
 import com.peachfive.peachtalk.user.dto.SignupRequest;
 import com.peachfive.peachtalk.user.dto.SignupResponse;
+import com.peachfive.peachtalk.user.dto.TokenResponse;
 import com.peachfive.peachtalk.user.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -40,5 +42,12 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    // AUTH-3 토큰 재발급. 로그인 없이 호출 (Access Token이 만료된 상태에서 부르므로)
+    // 응답의 refreshToken도 새것이다 (회전). 앱은 둘 다 바꿔 저장해야 한다
+    @PostMapping("/reissue")
+    public ResponseEntity<TokenResponse> reissue(@Valid @RequestBody ReissueRequest request) {
+        return ResponseEntity.ok(authService.reissue(request));
     }
 }

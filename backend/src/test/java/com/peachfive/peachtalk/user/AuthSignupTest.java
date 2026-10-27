@@ -9,17 +9,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.peachfive.peachtalk.common.security.JwtProvider;
+import com.peachfive.peachtalk.common.security.RefreshTokenClaims;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import com.peachfive.peachtalk.user.service.RefreshTokenService;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,8 +34,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
-// 회원가입 API(AUTH-1)를 실제 앱 설정·로컬 DB로 호출해 확인한다
+// 회원가입 API(AUTH-1)를 실제 앱 설정·로컬 DB·Redis로 호출해 확인한다
 // @Transactional: 테스트마다 끝나면 롤백하므로 DB에 데이터가 남지 않는다
+// Redis에는 롤백이 적용되지 않으므로, 가입으로 저장된 Refresh Token은 @AfterEach에서 지운다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -42,11 +48,21 @@ class AuthSignupTest {
     @Autowired private MemberRepository memberRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private JwtProvider jwtProvider;
+    @Autowired private RefreshTokenService refreshTokenService;
+    @Autowired private StringRedisTemplate redisTemplate;
 
     // 기존 데이터와 겹치지 않는 이메일·닉네임
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String email = "signup-" + suffix + "@example.com";
     private final String nickname = "s" + suffix;
+
+    // @AfterEach는 테스트 트랜잭션이 롤백되기 전에 실행되므로, 이번 테스트에서 가입한 회원을 찾을 수 있다
+    @AfterEach
+    void cleanUpRefreshTokens() {
+        memberRepository.findByEmailIgnoreCaseAndStatusNot(email, MemberStatus.WITHDRAWN)
+                .ifPresent(member -> refreshTokenService.deleteAll(member.getId()));
+    }
 
     private static String requestJson(String email, String password, String nickname,
                                       String birthday, String statusMessage, String agreements) {
@@ -126,6 +142,16 @@ class AuthSignupTest {
                 "SELECT count(*) FROM subscriptions WHERE member_id = ? AND plan_code = 'FREE' AND expires_at IS NULL",
                 Integer.class, member.getId());
         assertThat(freePlans).isEqualTo(1);
+    }
+
+    @Test
+    void signup_storesRefreshTokenInRedis() throws Exception {
+        String body = signup(validJson()).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String refreshToken = JsonPath.read(body, "$.tokens.refreshToken");
+
+        RefreshTokenClaims claims = jwtProvider.parseRefreshToken(refreshToken);
+        assertThat(redisTemplate.hasKey("refresh:" + claims.memberId() + ":" + claims.tokenId())).isTrue();
     }
 
     @Test

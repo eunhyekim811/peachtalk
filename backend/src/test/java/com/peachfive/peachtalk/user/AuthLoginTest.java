@@ -5,23 +5,30 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.jayway.jsonpath.JsonPath;
+import com.peachfive.peachtalk.common.security.JwtProvider;
+import com.peachfive.peachtalk.common.security.RefreshTokenClaims;
 import com.peachfive.peachtalk.subscription.entity.Payment;
 import com.peachfive.peachtalk.subscription.entity.Subscription;
 import com.peachfive.peachtalk.subscription.repository.PaymentRepository;
 import com.peachfive.peachtalk.subscription.repository.SubscriptionRepository;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import com.peachfive.peachtalk.user.service.RefreshTokenService;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,8 +36,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-// 로그인 API(AUTH-2)를 실제 앱 설정·로컬 DB로 호출해 확인한다
+// 로그인 API(AUTH-2)를 실제 앱 설정·로컬 DB·Redis로 호출해 확인한다
 // @Transactional: 테스트마다 끝나면 롤백하므로 DB에 데이터가 남지 않는다
+// Redis에는 롤백이 적용되지 않으므로, 로그인으로 저장된 Refresh Token은 @AfterEach에서 지운다
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -45,8 +53,32 @@ class AuthLoginTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private EntityManager entityManager;
+    @Autowired private JwtProvider jwtProvider;
+    @Autowired private RefreshTokenService refreshTokenService;
+    @Autowired private StringRedisTemplate redisTemplate;
 
     private Member member;
+
+    @AfterEach
+    void cleanUpRefreshTokens() {
+        refreshTokenService.deleteAll(member.getId());
+    }
+
+    // 응답의 Refresh Token에 해당하는 Redis 키가 있는지 (refresh:{memberId}:{tokenId})
+    private boolean isStored(String refreshToken) {
+        RefreshTokenClaims claims = jwtProvider.parseRefreshToken(refreshToken);
+        return Boolean.TRUE.equals(
+                redisTemplate.hasKey("refresh:" + claims.memberId() + ":" + claims.tokenId()));
+    }
+
+    private String loginAndGetRefreshToken() throws Exception {
+        String body = mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(member.getEmail(), PASSWORD)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return JsonPath.read(body, "$.tokens.refreshToken");
+    }
 
     // 기존 데이터와 겹치지 않는 테스트 회원 + Free 구독
     @BeforeEach
@@ -95,6 +127,35 @@ class AuthLoginTest {
                 .andExpect(jsonPath("$.tokens.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.tokens.accessTokenExpiresIn").value(1800))
                 .andExpect(jsonPath("$.tokens.refreshTokenExpiresIn").value(1209600));
+    }
+
+    @Test
+    void login_storesRefreshTokenInRedis() throws Exception {
+        String refreshToken = loginAndGetRefreshToken();
+
+        assertThat(isStored(refreshToken)).isTrue();
+    }
+
+    @Test
+    void login_onTwoDevices_storesTwoRefreshTokens() throws Exception {
+        // 다중 기기: 두 번 로그인하면 기기마다 다른 Refresh Token이 따로 저장되고, 앞의 것도 유지된다
+        String phone = loginAndGetRefreshToken();
+        String tablet = loginAndGetRefreshToken();
+
+        assertThat(phone).isNotEqualTo(tablet);
+        assertThat(isStored(phone)).isTrue();
+        assertThat(isStored(tablet)).isTrue();
+    }
+
+    @Test
+    void failedLogin_storesNoRefreshToken() throws Exception {
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(member.getEmail(), "wrong-password1")))
+                .andExpect(status().isUnauthorized());
+
+        // 테스트에서는 키가 적어 KEYS로 확인한다 (운영 코드는 SCAN 사용)
+        assertThat(redisTemplate.keys("refresh:" + member.getId() + ":*")).isEmpty();
     }
 
     @Test

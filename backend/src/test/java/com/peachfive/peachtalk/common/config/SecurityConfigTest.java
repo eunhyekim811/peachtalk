@@ -128,7 +128,7 @@ class SecurityConfigTest {
     @Test
     void protectedPath_withRefreshToken_returns_401_unauthorized() throws Exception {
         // Refresh Token은 API 호출에 쓸 수 없다
-        String refreshToken = jwtProvider.createRefreshToken(101L);
+        String refreshToken = jwtProvider.createRefreshToken(101L).token();
 
         mockMvc.perform(get("/members/me").header(HttpHeaders.AUTHORIZATION, bearer(refreshToken)))
                 .andExpect(status().isUnauthorized())
