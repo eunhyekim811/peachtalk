@@ -37,16 +37,19 @@ public class JwtProvider {
     }
 
     public String createAccessToken(Long memberId, String role) {
-        return baseBuilder(memberId, properties.accessTokenExpiresIn())
+        return baseBuilder(memberId, properties.accessTokenExpiresIn(), newTokenId())
                 .claim(CLAIM_TYPE, TYPE_ACCESS)
                 .claim(CLAIM_ROLE, role)
                 .compact();
     }
 
-    public String createRefreshToken(Long memberId) {
-        return baseBuilder(memberId, properties.refreshTokenExpiresIn())
+    // Refresh Token은 고유 ID(jti)를 함께 돌려준다. 호출하는 쪽이 이 ID로 Redis에 저장한다
+    public IssuedRefreshToken createRefreshToken(Long memberId) {
+        String tokenId = newTokenId();
+        String token = baseBuilder(memberId, properties.refreshTokenExpiresIn(), tokenId)
                 .claim(CLAIM_TYPE, TYPE_REFRESH)
                 .compact();
+        return new IssuedRefreshToken(token, tokenId);
     }
 
     // 만료면 ExpiredJwtException, 위조·형식 오류·종류가 다르면 JwtException
@@ -55,9 +58,13 @@ public class JwtProvider {
         return new LoginMember(Long.valueOf(claims.getSubject()), claims.get(CLAIM_ROLE, String.class));
     }
 
-    // 토큰 재발급에서 사용. 예외는 parseAccessToken과 같다
-    public Long parseRefreshToken(String token) {
-        return Long.valueOf(parseAndCheckType(token, TYPE_REFRESH).getSubject());
+    // 토큰 재발급·로그아웃에서 사용. 회원 ID와 고유 ID(jti)를 돌려준다. 예외는 parseAccessToken과 같다
+    public RefreshTokenClaims parseRefreshToken(String token) {
+        Claims claims = parseAndCheckType(token, TYPE_REFRESH);
+        if (claims.getId() == null || claims.getId().isBlank()) {
+            throw new JwtException("Refresh Token에 고유 ID가 없습니다.");
+        }
+        return new RefreshTokenClaims(Long.valueOf(claims.getSubject()), claims.getId());
     }
 
     public long accessTokenExpiresIn() {
@@ -77,13 +84,17 @@ public class JwtProvider {
         return claims;
     }
 
+    private static String newTokenId() {
+        return UUID.randomUUID().toString();
+    }
+
     // 모든 토큰 공통: 발급자, 회원 ID(sub), 고유 ID(jti), 발급·만료 시각, RS256 서명
-    private JwtBuilder baseBuilder(Long memberId, long expiresInSeconds) {
+    private JwtBuilder baseBuilder(Long memberId, long expiresInSeconds, String tokenId) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .issuer(properties.issuer())
                 .subject(String.valueOf(memberId))
-                .id(UUID.randomUUID().toString())
+                .id(tokenId)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(expiresInSeconds)))
                 .signWith(privateKey, Jwts.SIG.RS256);

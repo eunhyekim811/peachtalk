@@ -2,13 +2,16 @@ package com.peachfive.peachtalk.user.service;
 
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.common.security.IssuedRefreshToken;
 import com.peachfive.peachtalk.common.security.JwtProvider;
+import com.peachfive.peachtalk.common.security.RefreshTokenClaims;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
 import com.peachfive.peachtalk.user.dto.AgreementRequest;
 import com.peachfive.peachtalk.user.dto.LoginRequest;
 import com.peachfive.peachtalk.user.dto.LoginResponse;
 import com.peachfive.peachtalk.user.dto.MemberResponse;
 import com.peachfive.peachtalk.user.dto.MemberSummaryResponse;
+import com.peachfive.peachtalk.user.dto.ReissueRequest;
 import com.peachfive.peachtalk.user.dto.SignupRequest;
 import com.peachfive.peachtalk.user.dto.SignupResponse;
 import com.peachfive.peachtalk.user.dto.TokenResponse;
@@ -18,6 +21,7 @@ import com.peachfive.peachtalk.user.entity.MemberStatus;
 import com.peachfive.peachtalk.user.entity.TermsType;
 import com.peachfive.peachtalk.user.repository.MemberConsentRepository;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import io.jsonwebtoken.JwtException;
 import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -29,7 +33,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// 회원가입·로그인·토큰 발급. 재발급(95)·로그아웃(96)도 여기에 추가한다
+// 회원가입·로그인·토큰 재발급. 로그아웃(96)도 여기에 추가한다
 @Service
 public class AuthService {
 
@@ -109,6 +113,39 @@ public class AuthService {
         return new LoginResponse(MemberSummaryResponse.of(member, planCode), tokens);
     }
 
+    // 토큰 재발급 (회전 방식): Refresh Token을 한 번 쓰면 버리고, 새 Access·Refresh를 함께 발급한다
+    // 아래 경우는 모두 401 INVALID_REFRESH_TOKEN (앱은 다시 로그인)
+    //  - 서명 위조·형식 오류·만료·Access Token을 보낸 경우
+    //  - Redis에 없는 경우 (이미 사용함·로그아웃함·TTL 만료)
+    //  - 회원이 없거나 탈퇴·이용 제한 상태인 경우 → 그 회원의 모든 기기 Refresh Token도 지운다
+    @Transactional(readOnly = true)
+    public TokenResponse reissue(ReissueRequest request) {
+        RefreshTokenClaims claims = parseRefreshToken(request.refreshToken());
+
+        // 한 번만 쓸 수 있게: Redis에서 지우는 데 성공한 요청만 진행한다 (동시에 두 번 와도 하나만 성공)
+        if (!refreshTokenService.consume(claims.memberId(), claims.tokenId())) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+
+        Member member = memberRepository.findById(claims.memberId())
+                .filter(found -> found.getStatus() == MemberStatus.ACTIVE)
+                .orElseThrow(() -> {
+                    refreshTokenService.deleteAll(claims.memberId());
+                    return new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+                });
+
+        return issueTokens(member);
+    }
+
+    // 서명·발급자·만료·종류(refresh)를 확인한다. 실패 사유는 앱에 구분해 알려 주지 않는다 (모두 다시 로그인)
+    private RefreshTokenClaims parseRefreshToken(String refreshToken) {
+        try {
+            return jwtProvider.parseRefreshToken(refreshToken);
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+    }
+
     // 동의한 약관을 종류별로 하나씩 모은다. 필수 약관이 하나라도 빠지면 400
     private Map<TermsType, AgreementRequest> requireAgreements(List<AgreementRequest> agreements) {
         Map<TermsType, AgreementRequest> agreed = new LinkedHashMap<>();
@@ -139,12 +176,13 @@ public class AuthService {
         }
     }
 
-    // Access·Refresh Token을 발급하고 Refresh는 저장한다. 로그인·회원가입이 같이 쓴다
+    // Access·Refresh Token을 발급하고 Refresh는 Redis에 저장한다. 로그인·회원가입·재발급이 같이 쓴다
+    // 다중 기기: 발급할 때마다 tokenId가 달라 기기별로 따로 저장된다
     TokenResponse issueTokens(Member member) {
         String accessToken = jwtProvider.createAccessToken(member.getId(), member.getRole().name());
-        String refreshToken = jwtProvider.createRefreshToken(member.getId());
-        refreshTokenService.save(member.getId(), refreshToken);
-        return TokenResponse.bearer(accessToken, refreshToken,
+        IssuedRefreshToken refreshToken = jwtProvider.createRefreshToken(member.getId());
+        refreshTokenService.save(member.getId(), refreshToken.tokenId());
+        return TokenResponse.bearer(accessToken, refreshToken.token(),
                 jwtProvider.accessTokenExpiresIn(), jwtProvider.refreshTokenExpiresIn());
     }
 }

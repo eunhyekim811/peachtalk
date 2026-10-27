@@ -46,15 +46,47 @@ class JwtProviderTest {
     }
 
     @Test
-    void refreshToken_roundTrip_keepsMemberId() {
-        String token = jwtProvider.createRefreshToken(101L);
+    void refreshToken_roundTrip_keepsMemberIdAndTokenId() {
+        IssuedRefreshToken issued = jwtProvider.createRefreshToken(101L);
 
-        assertThat(jwtProvider.parseRefreshToken(token)).isEqualTo(101L);
+        RefreshTokenClaims claims = jwtProvider.parseRefreshToken(issued.token());
+
+        // 발급할 때 받은 고유 ID와 토큰 안의 고유 ID가 같아야 Redis 키로 찾을 수 있다
+        assertThat(claims.memberId()).isEqualTo(101L);
+        assertThat(claims.tokenId()).isNotBlank().isEqualTo(issued.tokenId());
+    }
+
+    @Test
+    void refreshTokens_haveDifferentTokenIds_evenForSameMember() {
+        // 다중 기기: 같은 회원이라도 로그인할 때마다 다른 고유 ID → Redis에 기기별로 따로 저장된다
+        String first = jwtProvider.createRefreshToken(101L).tokenId();
+        String second = jwtProvider.createRefreshToken(101L).tokenId();
+
+        assertThat(first).isNotEqualTo(second);
+    }
+
+    @Test
+    void expiredRefreshToken_throwsExpiredJwtException() {
+        JwtProvider expiredRefreshProvider =
+                new JwtProvider(new JwtProperties("peachtalk", 1800, -60, null, null), keyPair);
+        String expired = expiredRefreshProvider.createRefreshToken(101L).token();
+
+        assertThatThrownBy(() -> jwtProvider.parseRefreshToken(expired))
+                .isInstanceOf(ExpiredJwtException.class);
+    }
+
+    @Test
+    void refreshTokenSignedWithOtherKey_isRejected() {
+        String forged = provider(otherKeyPair, "peachtalk", 1800).createRefreshToken(101L).token();
+
+        assertThatThrownBy(() -> jwtProvider.parseRefreshToken(forged))
+                .isInstanceOf(JwtException.class)
+                .isNotInstanceOf(ExpiredJwtException.class);
     }
 
     @Test
     void refreshToken_usedAsAccessToken_isRejected() {
-        String refreshToken = jwtProvider.createRefreshToken(101L);
+        String refreshToken = jwtProvider.createRefreshToken(101L).token();
 
         assertThatThrownBy(() -> jwtProvider.parseAccessToken(refreshToken))
                 .isInstanceOf(JwtException.class);
