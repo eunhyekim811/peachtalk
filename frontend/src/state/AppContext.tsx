@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { UserProfile } from '../types/user';
 import { Character, CharacterId } from '../types/character';
 import { ChatRoomSettings, ChatRoomSettingsMap } from '../types/chatRoomSettings';
@@ -7,7 +7,6 @@ import { authService } from '../services/authService';
 import { characterService } from '../services/characterService';
 import { profileService, UpdateProfileParams } from '../services/profileService';
 import { DEFAULT_USER_PROFILE } from '../mocks/user';
-import { CHARACTER_LIST } from '../mocks/characters';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 import { colors } from '../theme/colors';
@@ -22,6 +21,8 @@ interface AppContextType {
   user: UserProfile;
   isAuthenticated: boolean;
   characters: Character[];
+  charactersLoading: boolean;
+  charactersError: boolean;
   currentPlan: PlanTier;
   chatRoomSettings: ChatRoomSettingsMap;
   hiddenChatIds: CharacterId[];
@@ -42,24 +43,47 @@ const AppContext = createContext<AppContextType | null>(null);
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile>(DEFAULT_USER_PROFILE);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [characters, setCharacters] = useState<Character[]>(CHARACTER_LIST);
+  const [characters, setCharacters] = useState<Character[]>([]);
+  const [charactersLoading, setCharactersLoading] = useState(true);
+  const [charactersError, setCharactersError] = useState(false);
   const [currentPlan, setCurrentPlan] = useState<PlanTier>('PRO');
-  const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({
-    ayaa: { roomName: '아야와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
-    komi: { roomName: '코미와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
-    niah: { roomName: '니아와의 하루', nicknameEnabled: false, nickname: '', backgroundColor: colors.chatBackground, backgroundImageUri: null },
-  });
+  const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({});
   const [hiddenChatIds, setHiddenChatIds] = useState<CharacterId[]>([]);
+  const charactersRequest = useRef(0);
+
+  const applyCharacters = (list: Character[]) => {
+    setChatRoomSettings((previous) => Object.fromEntries(list.map(({ id, name }) => [id, Object.prototype.hasOwnProperty.call(previous, id) ? previous[id] : {
+      roomName: `${name}와의 하루`, nicknameEnabled: false, nickname: '',
+      backgroundColor: colors.chatBackground, backgroundImageUri: null,
+    }])));
+    setCharacters(list);
+  };
+
+  const loadCharacters = async () => {
+    const requestId = ++charactersRequest.current;
+    setCharactersLoading(true);
+    setCharactersError(false);
+    try {
+      const list = await characterService.getCharacters();
+      if (requestId === charactersRequest.current) applyCharacters(list);
+    } catch {
+      if (requestId === charactersRequest.current) setCharactersError(true);
+    } finally {
+      if (requestId === charactersRequest.current) setCharactersLoading(false);
+    }
+  };
 
   useEffect(() => {
     // 초기 프로필 및 캐릭터 로드
-    characterService.getCharacters().then(setCharacters);
+    void loadCharacters();
     profileService.getProfile().then(setUser);
   }, []);
 
+  const characterIdsKey = JSON.stringify(characters.map(({ id }) => id));
   useEffect(() => {
     let active = true;
-    Promise.all(CHARACTER_LIST.map(async ({ id }) => {
+    const characterIds: CharacterId[] = JSON.parse(characterIdsKey);
+    Promise.all(characterIds.map(async (id) => {
       const key = backgroundStorageKey(id);
       let uri = await AsyncStorage.getItem(key);
       // 이전 캐릭터 코드로 저장한 배경 사진은 새 저장 키로 한 번 이관한다.
@@ -78,24 +102,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setChatRoomSettings((previous) => {
         const next = { ...previous };
         saved.forEach(([id, uri]) => {
-          next[id] = { ...next[id], backgroundImageUri: uri };
+          if (next[id]) next[id] = { ...next[id], backgroundImageUri: uri };
         });
         return next;
       });
     }).catch(() => {});
     return () => { active = false; };
-  }, []);
+  }, [characterIdsKey]);
 
   const login = async (email: string, pass: string) => {
     const session = await authService.login({ email, password: pass });
     if (session.user) setUser(session.user);
     setIsAuthenticated(true);
+    void loadCharacters();
   };
 
   const register = async (email: string, pass: string, name: string) => {
     const session = await authService.register({ email, password: pass, name });
     if (session.user) setUser(session.user);
     setIsAuthenticated(true);
+    void loadCharacters();
   };
 
   const logout = async () => {
@@ -115,8 +141,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const refreshCharacters = async () => {
-    const list = await characterService.getCharacters();
-    setCharacters(list);
+    await loadCharacters();
   };
 
   const updateChatRoomSettings = (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => {
@@ -147,6 +172,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         user,
         isAuthenticated,
         characters,
+        charactersLoading,
+        charactersError,
         currentPlan,
         chatRoomSettings,
         hiddenChatIds,

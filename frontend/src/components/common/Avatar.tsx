@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, Image, ImageSourcePropType } from 'react-native';
 import { colors } from '../../theme/colors';
 import { Icon } from './Icon';
@@ -28,6 +28,8 @@ export const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const borderRadius = size / 2;
   const initial = name ? name.trim().charAt(0).toUpperCase() : '';
+  const sourceKey = imageSource || imageUrl;
+  const [failedSource, setFailedSource] = useState<typeof sourceKey>(null);
 
   return (
     <View style={[styles.container, { width: size, height: size }]}>
@@ -42,11 +44,12 @@ export const Avatar: React.FC<AvatarProps> = ({
           },
         ]}
       >
-        {imageSource || imageUrl ? (
+        {sourceKey && sourceKey !== failedSource ? (
           <Image
             source={imageSource || { uri: imageUrl! }}
             style={{ width: size, height: size, borderRadius }}
             resizeMode="cover"
+            onError={() => setFailedSource(sourceKey)}
           />
         ) : isUserPlaceholder ? (
           <Icon name="user" size={size * 0.52} color="#FFFFFF" strokeWidth={1.8} />

@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { characterImages } from '../../assets/characterImages';
 import type { Character } from '../../types/character';
 import type { ChatMessage } from '../../types/chat';
 import type { ChatRoomSettings } from '../../types/chatRoomSettings';
 import type { UserProfile } from '../../types/user';
 import { colors } from '../../theme/colors';
 import { Avatar } from '../common/Avatar';
+import { CharacterImage } from '../common/CharacterImage';
 import { Icon } from '../common/Icon';
+// API 연결 시 삭제 필요: 시작
+import { characterImages } from '../../assets/characterImages';
+// API 연결 시 삭제 필요: 끝
 
 interface CinemaChatViewProps {
   character: Character;
@@ -42,7 +45,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
     <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]} onLayout={(event) => setSceneHeight(event.nativeEvent.layout.height)}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {settings.backgroundImageUri && <Image source={{ uri: settings.backgroundImageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-        <Image source={characterImages[character.id]} style={styles.portrait} resizeMode="cover" accessibilityLabel={`${character.name} 시네마 이미지`} />
+        <CharacterImage character={character} style={styles.portrait} accessibilityLabel={`${character.name} 시네마 이미지`} />
         <View style={styles.pinkWash} />
       </View>
 
@@ -50,13 +53,17 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
         <View style={styles.speaker}>
           <Avatar
             size={compact ? 30 : 42}
+            // API 연결 시 복원: imageUrl={isAi ? character.profileImageUrl : user.avatarImageUri}
+            // API 연결 시 삭제 필요: 시작
             imageSource={isAi ? characterImages[character.id] : undefined}
+            // API 연결 시 삭제 필요: 끝
             imageUrl={isAi ? undefined : user.avatarImageUri}
+            textColor={isAi ? character.themeColor : colors.textPrimary}
             isUserPlaceholder={!isAi}
             backgroundColor={colors.avatarPlaceholder}
             name={isAi ? character.name : user.name}
           />
-          <Text style={styles.speakerName}>{isAi ? character.name : user.name}</Text>
+          <Text style={[styles.speakerName, isAi && { color: character.themeColor }]}>{isAi ? character.name : user.name}</Text>
         </View>
         <View style={[styles.dialogueCard, compact && styles.dialogueCardCompact]}>
           <ScrollView

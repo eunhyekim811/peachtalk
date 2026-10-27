@@ -1,14 +1,16 @@
 import type { ImageSourcePropType } from 'react-native';
 import type { CharacterId } from '../types/character';
 
-export const characterImages: Record<CharacterId, ImageSourcePropType> = {
+// API 연결 시 삭제 필요: 시작 — 서버에서 받은 대표·미니 이미지 URL로 교체한다.
+export const characterImages: Partial<Record<CharacterId, ImageSourcePropType>> = {
   ayaa: require('../../assets/characters/ayaa.png'),
   komi: require('../../assets/characters/komi.png'),
   niah: require('../../assets/characters/niah.png'),
 };
 
-export const characterMiniImages: Record<CharacterId, ImageSourcePropType> = {
+export const characterMiniImages: Partial<Record<CharacterId, ImageSourcePropType>> = {
   ayaa: require('../../assets/characters/ayaa-mini.png'),
   komi: require('../../assets/characters/komi-mini.png'),
   niah: require('../../assets/characters/niah-mini.png'),
 };
+// API 연결 시 삭제 필요: 끝

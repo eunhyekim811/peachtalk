@@ -26,10 +26,12 @@ import { ChatInput } from '../../components/common/ChatInput';
 import type { ActionSheetOption } from '../../components/common/ActionSheet';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Avatar } from '../../components/common/Avatar';
-import { characterImages } from '../../assets/characterImages';
 import { PopupMenu } from '../../components/common/PopupMenu';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
+// API 연결 시 삭제 필요: 시작
+import { characterImages } from '../../assets/characterImages';
+// API 연결 시 삭제 필요: 끝
 
 // A route change starts a separate screen state, so a delayed response from the
 // previous character cannot replace this room's messages.
@@ -296,7 +298,15 @@ const ChatRoomContent: React.FC = () => {
         title={roomSettings.roomName}
         subtitle="● 대화 중"
         subtitleColor={colors.peachPrimary}
-        leading={isCinema ? undefined : <Avatar size={42} imageSource={characterImages[character.id]} name={character.name} />}
+        leading={isCinema ? undefined : <Avatar
+          size={42}
+          // API 연결 시 복원: imageUrl={character.profileImageUrl}
+          // API 연결 시 삭제 필요: 시작
+          imageSource={characterImages[character.id]}
+          // API 연결 시 삭제 필요: 끝
+          textColor={character.themeColor}
+          name={character.name}
+        />}
         backgroundColor={colors.backgroundSecondary}
         onBack={() => navigation.goBack()}
         rightActions={[

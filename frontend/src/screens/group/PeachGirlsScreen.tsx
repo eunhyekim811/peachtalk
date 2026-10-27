@@ -7,10 +7,12 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Avatar } from '../../components/common/Avatar';
 import { AppHeader } from '../../components/common/AppHeader';
 import { Icon } from '../../components/common/Icon';
-import { characterImages } from '../../assets/characterImages';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
+// API 연결 시 삭제 필요: 시작
+import { characterImages } from '../../assets/characterImages';
+// API 연결 시 삭제 필요: 끝
 
 const SOCIAL_LINKS = [
   { label: 'YouTube', url: 'https://youtube.com/@peach_girls?si=1sHGXSREb-FbnSJd' },
@@ -102,8 +104,16 @@ export const PeachGirlsScreen: React.FC = () => {
                 accessibilityRole="button"
                 accessibilityLabel={`${character.name} 프로필 보기`}
               >
-                <Avatar size={72} name={character.name} imageSource={characterImages[character.id]} />
-                <Text style={styles.memberName}>{character.name}</Text>
+                <Avatar
+                  size={72}
+                  name={character.name}
+                  // API 연결 시 복원: imageUrl={character.profileImageUrl}
+                  // API 연결 시 삭제 필요: 시작
+                  imageSource={characterImages[character.id]}
+                  // API 연결 시 삭제 필요: 끝
+                  textColor={character.themeColor}
+                />
+                <Text style={[styles.memberName, { color: character.themeColor }]}>{character.name}</Text>
                 <Text style={styles.memberEnglish}>{character.englishName}</Text>
               </TouchableOpacity>
             ))}
