@@ -87,6 +87,28 @@ OS 환경변수에 같은 이름의 값이 있으면 .env보다 우선한다. .e
 리다이렉션·일부 IDE 콘솔·macOS/Linux에서는 자동 무입력 발화를 지원하지 않는다.
 사용자가 작성 중이면 먼저 말하지 않고, 사용자가 돌아오기 전에는 한 번만 발화한다.
 
+### 선제발화가 안 나올 때: 같은 PowerShell이어도 확인할 것
+
+자동 선제발화는 `app.persona.gms_cli`의 기능이다. 예전 `app.persona.cli`에는 자동 타이머가 없다. 실행한 모듈과 코드를 먼저 확인한다. 아래 명령은 자신의 `ai-service` 폴더에서 한 단계씩 실행한다.
+
+```powershell
+.\.venv\Scripts\python.exe -c "import sys; print('platform:', sys.platform); print('interactive stdin:', sys.stdin.isatty())"
+```
+
+현재 자동 입력 경로의 조건은 `win32`와 `True`다. PowerShell이더라도 파이프·리다이렉션·일부 실행 콘솔에서는 표준입력이 대화형이 아닐 수 있다. VS Code라는 이유만으로 미지원이라고 단정하지 않고 위 결과를 본다. WSL/Linux/macOS에서는 현재 자동 idle 입력을 지원하지 않는다.
+
+기존 CLI에서 `/quit`한 뒤, 대기 시간을 명시해 확인한다.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.persona.gms_cli --character komi --idle-seconds 10
+```
+
+시작 인사가 끝난 뒤 글자·공백을 입력하지 말고 10초와 모델 응답 생성 시간을 기다린다. `--no-opening`은 시작 인사만 끄며 무입력 타이머와는 별개다. 초안이 있으면 방해하지 않고, 한 번의 입력 대기에서는 한 번만 먼저 말한다. 계속 반복해서 먼저 말하는 타이머가 아니다.
+
+**`--idle-seconds 0`으로 시작하면 `/resume` 안내가 켜짐으로 보여도 대기 시간은 여전히 0이므로 자동 발화하지 않는다.** 양수 옵션으로 프로세스를 다시 실행해야 한다. `/pause` 상태인지도 확인한다. 코드나 프롬프트를 바꾼 뒤에도 실행 중인 CLI를 재시작한다.
+
+2026-10-28 Windows 대화형 PTY에서 idle=3, 실제 모델로 발화 → pause 중 발화 없음 → resume 후 재발화를 확인했다. 이는 모든 팀원의 터미널이나 앱 FCM 푸시를 검증한 결과가 아니다. 여전히 안 되면 실행 명령, 위 진단 결과, CLI 버전과 오류 코드·시각을 함께 확인한다. 키와 `.env` 원문은 공유하지 않는다.
+
 ## 4. 오류·속도 확인
 
 진단은 기본으로 켜져 있다. 오류가 나면 CLI_* 코드, 단계, 시간, 예외 원문, 오류 본문 또는 마지막 스트림 이벤트, 스택을 출력한다.
