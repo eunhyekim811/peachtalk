@@ -1,9 +1,9 @@
+import { Text } from './AppText';
 import { KeyboardScreen } from './KeyboardScreen';
 import React, { useState } from 'react';
 import {
   Modal,
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   TextInput,

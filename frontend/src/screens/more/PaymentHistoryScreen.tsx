@@ -1,5 +1,6 @@
+import { Text } from '../../components/common/AppText';
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList } from 'react-native';
+import { View, StyleSheet, FlatList } from 'react-native';
 import { PaymentHistoryItem } from '../../types/subscription';
 import { subscriptionService } from '../../services/subscriptionService';
 import { colors } from '../../theme/colors';

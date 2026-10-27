@@ -1,5 +1,6 @@
+import { Text } from '../../components/common/AppText';
 import React from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Image, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 // API 연결 시 삭제 필요: 시작
 import { characterMiniImages } from '../../assets/characterImages';
 // API 연결 시 삭제 필요: 끝

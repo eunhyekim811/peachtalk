@@ -1,5 +1,6 @@
+import { Text } from '../../components/common/AppText';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Icon } from '../../components/common/Icon';
 import { MOCK_NOTICES } from '../../mocks/notices';
 import { useNavigation } from '../../navigation/NavigationContext';

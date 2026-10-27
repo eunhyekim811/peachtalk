@@ -1,7 +1,7 @@
+import { Text } from '../../components/common/AppText';
 import React, { useState, useEffect } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -67,7 +67,7 @@ export const SubscriptionScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.introBox}>
-          <Text style={styles.introTitle}>피치걸스와 매일 더 가깝게 🍑</Text>
+          <Text style={styles.introTitle}>피치걸스와 매일 더 가깝게 </Text>
           <Text style={styles.introSubtitle}>
             원하는 멤버십을 선택하여 피치걸스와의 특별한 대화 및 음성 혜택을 누려보세요.
           </Text>

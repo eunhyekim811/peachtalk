@@ -6,7 +6,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   id: 'usr-default-001',
   name: 'USER',
   email: 'user@example.com',
-  statusMessage: '피치걸스 1호 팬 🍑',
+  statusMessage: '피치걸스 1호 팬 ',
   birthday: '',
   avatarPlaceholderColor: colors.avatarPlaceholder,
   avatarBgColor: colors.backgroundTertiary,

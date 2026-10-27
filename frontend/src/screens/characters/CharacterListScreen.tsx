@@ -1,7 +1,7 @@
+import { Text } from '../../components/common/AppText';
 import React from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
