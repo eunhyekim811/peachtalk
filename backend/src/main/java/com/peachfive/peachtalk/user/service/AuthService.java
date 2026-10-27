@@ -9,6 +9,7 @@ import com.peachfive.peachtalk.subscription.service.SubscriptionService;
 import com.peachfive.peachtalk.user.dto.AgreementRequest;
 import com.peachfive.peachtalk.user.dto.LoginRequest;
 import com.peachfive.peachtalk.user.dto.LoginResponse;
+import com.peachfive.peachtalk.user.dto.LogoutRequest;
 import com.peachfive.peachtalk.user.dto.MemberResponse;
 import com.peachfive.peachtalk.user.dto.MemberSummaryResponse;
 import com.peachfive.peachtalk.user.dto.ReissueRequest;
@@ -33,7 +34,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// 회원가입·로그인·토큰 재발급. 로그아웃(96)도 여기에 추가한다
+// 회원가입·로그인·토큰 재발급·로그아웃
 @Service
 public class AuthService {
 
@@ -135,6 +136,24 @@ public class AuthService {
                 });
 
         return issueTokens(member);
+    }
+
+    // 로그아웃: 이 기기의 Refresh Token만 지운다. 다른 기기는 그대로 둔다 (다중 기기, S15P31C109-89)
+    // Access Token은 만료(최대 30분)까지 유효하다 (블랙리스트 없음, S15P31C109-89)
+    // 아래 경우는 지울 것이 없으므로 아무것도 하지 않고 성공(204)으로 끝낸다
+    //  - 위조·형식 오류·만료된 토큰, 이미 로그아웃했거나 재발급에 쓴 토큰 → 이미 쓸 수 없는 상태
+    //  - 다른 회원의 토큰 → 남의 기기를 로그아웃시키지 않는다
+    public void logout(Long memberId, LogoutRequest request) {
+        RefreshTokenClaims claims;
+        try {
+            claims = jwtProvider.parseRefreshToken(request.refreshToken());
+        } catch (JwtException | IllegalArgumentException e) {
+            return;
+        }
+        if (!claims.memberId().equals(memberId)) {
+            return;
+        }
+        refreshTokenService.delete(memberId, claims.tokenId());
     }
 
     // 서명·발급자·만료·종류(refresh)를 확인한다. 실패 사유는 앱에 구분해 알려 주지 않는다 (모두 다시 로그인)

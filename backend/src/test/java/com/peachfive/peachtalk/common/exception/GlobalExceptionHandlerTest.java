@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -63,6 +65,16 @@ class GlobalExceptionHandlerTest {
         String date(@RequestBody DateRequest request) {
             return "ok";
         }
+
+        @GetMapping("/test/redis-down")
+        String redisDown() {
+            throw new RedisConnectionFailureException("Unable to connect to Redis");
+        }
+
+        @GetMapping("/test/redis-timeout")
+        String redisTimeout() {
+            throw new QueryTimeoutException("Redis command timed out");
+        }
     }
 
     record BodyRequest(String text) {
@@ -72,6 +84,21 @@ class GlobalExceptionHandlerTest {
     }
 
     record ValidatedRequest(@NotBlank(message = "텍스트를 입력해 주세요.") String text) {
+    }
+
+    @Test
+    void redisConnectionFailure_returns_503_serviceUnavailable() throws Exception {
+        mockMvc.perform(get("/test/redis-down"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.message").value("잠시 후 다시 시도해 주세요."));
+    }
+
+    @Test
+    void storageTimeout_returns_503_serviceUnavailable() throws Exception {
+        mockMvc.perform(get("/test/redis-timeout"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
     }
 
     @Test

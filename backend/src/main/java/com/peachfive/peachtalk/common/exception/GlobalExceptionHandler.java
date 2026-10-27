@@ -4,6 +4,8 @@ import com.peachfive.peachtalk.common.response.ErrorResponse;
 import java.time.format.DateTimeParseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -78,6 +80,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
         return toResponse(ErrorCode.NOT_FOUND);
+    }
+
+    // 저장소(Redis 등)에 잠시 닿지 않을 때. 서버 코드 문제가 아니라 일시적인 장애라 503으로 알리고, 앱은 잠시 후 다시 시도한다
+    // - RedisConnectionFailureException: Redis에 연결하지 못함 (꺼져 있음·포트 막힘)
+    // - QueryTimeoutException: 연결은 됐지만 응답이 제한 시간 안에 오지 않음 (Redis 명령·DB 쿼리 시간 초과)
+    // 회원가입·로그인·토큰 재발급·로그아웃은 Refresh Token을 Redis에 저장·삭제하므로 Redis 장애 시 이 응답이 나간다
+    @ExceptionHandler({RedisConnectionFailureException.class, QueryTimeoutException.class})
+    public ResponseEntity<ErrorResponse> handleStorageUnavailable(RuntimeException e) {
+        log.warn("저장소 연결 실패·시간 초과: {}", e.toString());
+        return toResponse(ErrorCode.SERVICE_UNAVAILABLE);
     }
 
     // 위에서 못 잡은 나머지 전부. 원인은 로그에만 남기고 앱에는 내부 오류로만 알린다.
