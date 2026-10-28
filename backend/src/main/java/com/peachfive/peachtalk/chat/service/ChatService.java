@@ -19,6 +19,7 @@ import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import java.util.List;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
 /**
@@ -29,19 +30,24 @@ import org.springframework.stereotype.Service;
 @Service
 public class ChatService {
 
+    // FastAPI에 보낼 대화 이력 개수: 최근 20턴(메시지 40개). S15P31C109-118 계약
+    private static final int AI_HISTORY_LIMIT = 40;
+
     private final CharacterRepository characterRepository;
     private final CharacterGroupRepository characterGroupRepository;
     private final MessageRepository messageRepository;
     private final ConversationService conversationService;
+    private final ChatReadService chatReadService;
     private final AiClient aiClient;
 
     public ChatService(CharacterRepository characterRepository, CharacterGroupRepository characterGroupRepository,
                        MessageRepository messageRepository, ConversationService conversationService,
-                       AiClient aiClient) {
+                       ChatReadService chatReadService, AiClient aiClient) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
         this.messageRepository = messageRepository;
         this.conversationService = conversationService;
+        this.chatReadService = chatReadService;
         this.aiClient = aiClient;
     }
 
@@ -62,6 +68,7 @@ public class ChatService {
         }
         Message aiMessage = messageRepository.save(
                 new Message(conversation.getId(), MessageRole.ASSISTANT, response.answer().text()));
+        chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId()); // 정상 응답 받고 ai 메시지 저장했으면 그 메시지는 읽음 처리
 
         return new SendMessageResponse(
                 request.clientMessageId(),
@@ -83,8 +90,9 @@ public class ChatService {
 
     private AiChatRequest toAiRequest(Long memberId, Character character, Message userMessage) {
         List<AiMessage> history = messageRepository
-                .findTop40ByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
-                        userMessage.getConversationId(), MessageStatus.NORMAL, userMessage.getId())
+                .findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
+                        userMessage.getConversationId(), MessageStatus.NORMAL, userMessage.getId(),
+                        Limit.of(AI_HISTORY_LIMIT))
                 .reversed().stream()   // 최신순으로 가져왔으니 뒤집어서 오래된 순으로
                 .map(AiMessage::from)
                 .toList();
