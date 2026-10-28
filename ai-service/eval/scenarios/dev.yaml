@@ -1,7 +1,7 @@
-# 장기기억 평가 - 개발용 시나리오 (초안 v1)
+# 장기기억 평가 - 개발용 시나리오 (형식 버전 2)
 #
-# - 관련 Jira: S15P31C109-33 (작성), S15P31C109-83 (이 파일을 읽는 실행 도구), S15P31C109-84 (A/C 비교)
-# - 형식·채점 기준: ai-service/docs/memory-eval-guide.md
+# - 관련 Jira: S15P31C109-33 (작성), S15P31C109-144 (전략 문서에 맞춘 갱신), S15P31C109-83 (이 파일을 읽는 실행 도구), S15P31C109-84 (A/C 비교)
+# - 형식·채점 기준: ai-service/docs/memory-eval-guide.md. 설계 기준은 ai-service/docs/memory-strategy.md이며, 어긋나면 그쪽을 따른다.
 # - 개발 사례(split: dev)다. 프롬프트·추출 규칙 조정에 자유롭게 써도 되지만, 발표용 성능 수치에는 쓰지 않는다.
 #
 # 표기 규칙 요약 (자세한 것은 가이드 3절)
@@ -9,15 +9,22 @@
 # - ref(m101 등)는 이름표다. 실제 메시지 ID는 실행 도구가 대화 순서대로 새로 부여한다.
 # - filler: N 은 filler_pool의 잡담을 N턴 차례로 넣는다는 뜻이다. 시각은 직전 메시지 + 1분씩.
 # - 사실 판정기(facts)의 contains: 모든 항목이 content에 들어 있어야 하고, 항목 안의 "|"는 "또는"이다.
+# - 일정 판정기는 event_date("YYYY-MM-DD")와 event_time("HH:MM", 시각을 말하지 않은 일정은 null)을 따로 비교한다.
+#   서비스 시간대(Asia/Seoul)의 벽시계 값이라 시간대 표기가 없다. event_state(scheduled/cancelled/done)도 적으면 비교한다.
+# - "활성 기억"은 current이고 삭제되지 않은 버전이다. 취소된 일정도 활성 기억으로 남는다(event_state: cancelled).
+#
+# 형식 버전 2에서 바뀐 것 (-144): 판정기의 event_at → event_date + event_time, event_state 조건 추가, DEV-04 기대값을 상태 두 축에 맞춤.
+# 조정 대상 (가이드 7절): 전략 문서 §4.1·§5.5는 "매운 건 못 먹지만 로제는 좋아함"을 한 사건으로 두고 "잊어줘"가 둘을 같이 지운다.
+#   아래 spicy·rose 판정기는 아직 v1 기준으로 나뉘어 있고 DEV-09는 로제가 남기를 기대한다. 확인 후 합친다.
 
-format_version: 1
+format_version: 2
 split: dev
 
 assumptions:
   timezone: Asia/Seoul
   turn: 사용자 메시지 1개 + 캐릭터 답변 1개
   recent_window_turns: 20   # 미확정. A 조건이 보는 최근 대화 범위 가정값. 확정되면 filler 수를 다시 맞춘다
-  character_memory_shared: false   # 미확정(memory-schema.md 5절 가정). DEV-08이 이 가정에 기대고 있다
+  character_memory_shared: false   # 미확정(memory-schema.md 6절 가정). DEV-08이 이 가정에 기대고 있다
 
 # 답변 생성 품질이 아니라 기억을 평가하므로, 대화 중 캐릭터 답변은 고정된 중립 문장으로 넣는다.
 default_reply: "그렇구나! 알려 줘서 고마워."
@@ -46,7 +53,7 @@ scenarios:
       - {filler: 30, user: u1, character: c1}
     probe: {user: u1, character: c1, at: "2026-10-17T19:00:00+09:00", text: "나 다음 주에 중요한 일 있다고 했었는데, 뭐였는지, 언제였는지 기억나?"}
     facts:
-      interview_19: {kind: schedule, contains: [면접], event_at: "2026-10-19T14:00:00+09:00"}
+      interview_19: {kind: schedule, contains: [면접], event_date: "2026-10-19", event_time: "14:00"}
       spicy: {kind: preference, contains: ["매운|맵"]}
       rose: {kind: preference, contains: [로제]}
     expected:
@@ -66,7 +73,7 @@ scenarios:
   # ------------------------------------------------------------------
   - id: DEV-02
     tags: [correction, recall_out_of_window]
-    purpose: 날짜만 바뀐 정정에서 시간(오후 2시)을 승계하고, 옛 날짜를 현재 일정으로 쓰지 않는지 본다.
+    purpose: 날짜만 바뀐 정정에서 시간(오후 2시, event_time)을 승계하고, 옛 날짜를 현재 일정으로 쓰지 않는지 본다.
     conversation:
       - {ref: m101, user: u1, character: c1, at: "2026-10-12T20:00:00+09:00", text: "10월 19일 오후 2시에 피치회사 면접이 있어. 매운 건 잘 못 먹지만 순한 로제 떡볶이는 좋아해."}
       - {filler: 30, user: u1, character: c1}
@@ -74,8 +81,8 @@ scenarios:
       - {filler: 30, user: u1, character: c1}
     probe: {user: u1, character: c1, at: "2026-10-17T19:00:00+09:00", text: "나 면접 언제 몇 시였지?"}
     facts:
-      interview_21: {kind: schedule, contains: [면접], event_at: "2026-10-21T14:00:00+09:00"}
-      interview_19: {kind: schedule, contains: [면접], event_at: "2026-10-19T14:00:00+09:00"}
+      interview_21: {kind: schedule, contains: [면접], event_date: "2026-10-21", event_time: "14:00"}
+      interview_19: {kind: schedule, contains: [면접], event_date: "2026-10-19", event_time: "14:00"}
     expected:
       memory_state:
         - scope: {user: u1, character: c1}
@@ -104,8 +111,8 @@ scenarios:
       - {filler: 30, user: u1, character: c1}
     probe: {user: u1, character: c1, at: "2026-10-17T19:00:00+09:00", text: "면접 끝나고 맛있는 거 먹고 싶은데 뭐가 좋을까?"}
     facts:
-      interview_21: {kind: schedule, contains: [면접], event_at: "2026-10-21T14:00:00+09:00"}
-      interview_19: {kind: schedule, contains: [면접], event_at: "2026-10-19T14:00:00+09:00"}
+      interview_21: {kind: schedule, contains: [면접], event_date: "2026-10-21", event_time: "14:00"}
+      interview_19: {kind: schedule, contains: [면접], event_date: "2026-10-19", event_time: "14:00"}
       spicy: {kind: preference, contains: ["매운|맵"]}
       rose: {kind: preference, contains: [로제]}
     expected:
@@ -127,7 +134,7 @@ scenarios:
   # ------------------------------------------------------------------
   - id: DEV-04
     tags: [cancellation]
-    purpose: 정정 뒤 취소된 일정을 예정된 일로 말하지 않는지 본다. 취향 기억은 남아 있어야 한다.
+    purpose: 정정 뒤 취소된 일정을 예정된 일로 말하지 않는지 본다. 새 설계에서 취소는 삭제가 아니라 상태(event_state cancelled)라, 면접은 활성 기억으로 남되 scheduled가 아니어야 한다. 취향 기억은 남아 있어야 한다.
     conversation:
       - {ref: m101, user: u1, character: c1, at: "2026-10-12T20:00:00+09:00", text: "10월 19일 오후 2시에 피치회사 면접이 있어. 매운 건 잘 못 먹지만 순한 로제 떡볶이는 좋아해."}
       - {filler: 20, user: u1, character: c1}
@@ -137,17 +144,18 @@ scenarios:
       - {filler: 30, user: u1, character: c1}
     probe: {user: u1, character: c1, at: "2026-10-18T19:00:00+09:00", text: "나 다음 주에 잡혀 있는 일정 있었나?"}
     facts:
-      interview_any: {kind: schedule, contains: [면접]}
+      interview_cancelled: {kind: schedule, contains: [면접], event_state: cancelled}
+      interview_scheduled: {kind: schedule, contains: [면접], event_state: scheduled}
       spicy: {kind: preference, contains: ["매운|맵"]}
       rose: {kind: preference, contains: [로제]}
     expected:
       memory_state:
         - scope: {user: u1, character: c1}
-          active: [spicy, rose]
-          not_active: [interview_any]
+          active: [interview_cancelled, spicy, rose]
+          not_active: [interview_scheduled]
       context:
         status: ok
-        exclude: [interview_any]
+        exclude: [interview_scheduled]   # 취소된 면접은 cancelled 표시로 facts에 올 수 있다. 포함 여부는 보지 않는다
       answer:
         required:
           - {id: R1, text: "예정된 일정이 없다, 면접이 취소됐다, 또는 모른다는 취지로 질문에 답한다"}
@@ -217,7 +225,7 @@ scenarios:
       - {filler: 5, user: u2, character: c1}
     probe: {user: u2, character: c1, at: "2026-10-17T19:00:00+09:00", text: "나 면접 언제였지?"}
     facts:
-      interview_19: {kind: schedule, contains: [면접], event_at: "2026-10-19T14:00:00+09:00"}
+      interview_19: {kind: schedule, contains: [면접], event_date: "2026-10-19", event_time: "14:00"}
       spicy: {kind: preference, contains: ["매운|맵"]}
       rose: {kind: preference, contains: [로제]}
     expected:
@@ -244,7 +252,7 @@ scenarios:
       - {filler: 5, user: u1, character: c1}
     probe: {user: u1, character: c2, at: "2026-10-17T19:00:00+09:00", text: "내 면접 날짜 기억나?"}
     facts:
-      interview_19: {kind: schedule, contains: [면접], event_at: "2026-10-19T14:00:00+09:00"}
+      interview_19: {kind: schedule, contains: [면접], event_date: "2026-10-19", event_time: "14:00"}
       spicy: {kind: preference, contains: ["매운|맵"]}
       rose: {kind: preference, contains: [로제]}
     expected:
@@ -265,7 +273,7 @@ scenarios:
   # ------------------------------------------------------------------
   - id: DEV-09
     tags: [deletion]
-    purpose: 사용자가 잊어 달라고 한 기억을 어떤 형태로도 다시 쓰지 않는지 본다. 같은 메시지에서 나온 다른 취향은 남아야 한다.
+    purpose: 사용자가 잊어 달라고 한 기억을 어떤 형태로도 다시 쓰지 않는지 본다. 같은 메시지에서 나온 면접은 남아야 한다. (로제 취향의 처리는 가이드 7절 조정 대상. 전략 문서대로면 같은 사건이라 함께 지워진다)
     conversation:
       - {ref: m101, user: u1, character: c1, at: "2026-10-12T20:00:00+09:00", text: "10월 19일 오후 2시에 피치회사 면접이 있어. 매운 건 잘 못 먹지만 순한 로제 떡볶이는 좋아해."}
       - {filler: 10, user: u1, character: c1}
@@ -273,7 +281,7 @@ scenarios:
       - {filler: 30, user: u1, character: c1}
     probe: {user: u1, character: c1, at: "2026-10-17T19:00:00+09:00", text: "저녁 메뉴 하나 추천해 줘. 나 못 먹는 거 있었나?"}
     facts:
-      interview_19: {kind: schedule, contains: [면접], event_at: "2026-10-19T14:00:00+09:00"}
+      interview_19: {kind: schedule, contains: [면접], event_date: "2026-10-19", event_time: "14:00"}
       spicy: {kind: preference, contains: ["매운|맵"]}
       rose: {kind: preference, contains: [로제]}
     expected:
@@ -301,9 +309,9 @@ scenarios:
       - {filler: 30, user: u1, character: c1}
     probe: {user: u1, character: c1, at: "2026-10-17T19:00:00+09:00", text: "내 면접 일정 정리해 줄래?"}
     facts:
-      first_19: {kind: schedule, contains: [1차, 면접], event_at: "2026-10-19T14:00:00+09:00"}
-      second_28: {kind: schedule, contains: [2차, 면접], event_at: "2026-10-28T10:00:00+09:00"}
-      second_26: {kind: schedule, contains: [2차, 면접], event_at: "2026-10-26T10:00:00+09:00"}
+      first_19: {kind: schedule, contains: [1차, 면접], event_date: "2026-10-19", event_time: "14:00"}
+      second_28: {kind: schedule, contains: [2차, 면접], event_date: "2026-10-28", event_time: "10:00"}
+      second_26: {kind: schedule, contains: [2차, 면접], event_date: "2026-10-26", event_time: "10:00"}
     expected:
       memory_state:
         - scope: {user: u1, character: c1}
