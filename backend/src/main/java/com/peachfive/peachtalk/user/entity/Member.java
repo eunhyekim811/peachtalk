@@ -20,6 +20,10 @@ import java.time.OffsetDateTime;
 @Table(name = "members")
 public class Member {
 
+    // DB 부분 UNIQUE 인덱스 이름. 동시에 같은 이메일·닉네임으로 저장하다 걸린 경우를 409로 바꿀 때 쓴다
+    public static final String EMAIL_UNIQUE_INDEX = "ux_members_email_active";
+    public static final String NICKNAME_UNIQUE_INDEX = "ux_members_nickname_active";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -87,6 +91,31 @@ public class Member {
     @PreUpdate
     void touchUpdatedAt() {
         this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 내 정보 수정. 형식·중복 검사는 호출하는 쪽(MemberService)이 먼저 한다
+    public void changeNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
+    // 빈 문자열·공백이면 상태 메시지를 지운다
+    public void changeStatusMessage(String statusMessage) {
+        this.statusMessage = blankToNull(statusMessage);
+    }
+
+    // 이미지 키(저장소 경로). null이면 이미지 없음 → 앱이 기본 이미지를 보여 준다
+    public String getImageKey(MemberImageType type) {
+        return switch (type) {
+            case PROFILE -> profileImageKey;
+            case BACKGROUND -> backgroundImageKey;
+        };
+    }
+
+    public void changeImageKey(MemberImageType type, String key) {
+        switch (type) {
+            case PROFILE -> this.profileImageKey = key;
+            case BACKGROUND -> this.backgroundImageKey = key;
+        }
     }
 
     public boolean isSuspended() {

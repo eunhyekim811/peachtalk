@@ -5,19 +5,19 @@ import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.common.security.IssuedRefreshToken;
 import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.common.security.RefreshTokenClaims;
+import com.peachfive.peachtalk.common.storage.ImageFile;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
 import com.peachfive.peachtalk.user.dto.AgreementRequest;
 import com.peachfive.peachtalk.user.dto.LoginRequest;
 import com.peachfive.peachtalk.user.dto.LoginResponse;
 import com.peachfive.peachtalk.user.dto.LogoutRequest;
-import com.peachfive.peachtalk.user.dto.MemberResponse;
-import com.peachfive.peachtalk.user.dto.MemberSummaryResponse;
 import com.peachfive.peachtalk.user.dto.ReissueRequest;
 import com.peachfive.peachtalk.user.dto.SignupRequest;
 import com.peachfive.peachtalk.user.dto.SignupResponse;
 import com.peachfive.peachtalk.user.dto.TokenResponse;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.entity.MemberConsent;
+import com.peachfive.peachtalk.user.entity.MemberImageType;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
 import com.peachfive.peachtalk.user.entity.TermsType;
 import com.peachfive.peachtalk.user.repository.MemberConsentRepository;
@@ -33,6 +33,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 // 회원가입·로그인·토큰 재발급·로그아웃
 @Service
@@ -45,36 +46,38 @@ public class AuthService {
     // DB 제약 ck_members_birthday와 같은 하한
     private static final LocalDate MIN_BIRTHDAY = LocalDate.of(1900, 1, 1);
 
-    // DB 부분 UNIQUE 인덱스 이름 (V1__create_member_tables.sql). 동시 가입 충돌을 409로 바꿀 때 쓴다
-    private static final String EMAIL_UNIQUE_INDEX = "ux_members_email_active";
-    private static final String NICKNAME_UNIQUE_INDEX = "ux_members_nickname_active";
-
     private final MemberRepository memberRepository;
     private final MemberConsentRepository memberConsentRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenService refreshTokenService;
     private final SubscriptionService subscriptionService;
+    private final MemberImageService memberImageService;
 
     public AuthService(MemberRepository memberRepository, MemberConsentRepository memberConsentRepository,
                        PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
-                       RefreshTokenService refreshTokenService, SubscriptionService subscriptionService) {
+                       RefreshTokenService refreshTokenService, SubscriptionService subscriptionService,
+                       MemberImageService memberImageService) {
         this.memberRepository = memberRepository;
         this.memberConsentRepository = memberConsentRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
         this.refreshTokenService = refreshTokenService;
         this.subscriptionService = subscriptionService;
+        this.memberImageService = memberImageService;
     }
 
-    // 회원가입: 회원·약관 동의·Free 구독을 한 트랜잭션에 저장하고 바로 로그인 상태로 만든다
-    // 중간에 실패하면 전부 롤백되어 반쯤 만들어진 계정이 남지 않는다
+    // 회원가입: 회원·약관 동의·Free 구독·이미지(선택)를 한 트랜잭션에 저장하고 바로 로그인 상태로 만든다
+    // 중간에 실패하면 전부 롤백되어 반쯤 만들어진 계정이 남지 않는다 (올린 이미지도 지운다, MemberImageService)
     @Transactional
-    public SignupResponse signup(SignupRequest request) {
+    public SignupResponse signup(SignupRequest request, MultipartFile profileImage, MultipartFile backgroundImage) {
         Map<TermsType, AgreementRequest> agreed = requireAgreements(request.agreements());
         if (request.birthday().isBefore(MIN_BIRTHDAY)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "생일을 다시 확인해 주세요.");
         }
+        // 이미지는 회원을 저장하기 전에 검사만 하고, 회원 ID가 생긴 뒤 올린다 (키에 회원 ID가 들어간다)
+        ImageFile newProfile = memberImageService.validate(profileImage);
+        ImageFile newBackground = memberImageService.validate(backgroundImage);
         // 이메일·닉네임 중복은 별도 확인 API 없이 가입 처리 안에서 검사한다 (탈퇴 회원은 제외)
         if (memberRepository.existsByEmailIgnoreCaseAndStatusNot(request.email(), MemberStatus.WITHDRAWN)) {
             throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
@@ -89,10 +92,13 @@ public class AuthService {
         agreed.values().forEach(agreement -> memberConsentRepository.save(
                 new MemberConsent(member.getId(), agreement.termsType(), agreement.version())));
         subscriptionService.grantFreePlan(member.getId());
+        // 키는 커밋할 때 DB에 반영된다 (JPA 변경 감지)
+        memberImageService.apply(member, MemberImageType.PROFILE, newProfile, false);
+        memberImageService.apply(member, MemberImageType.BACKGROUND, newBackground, false);
 
         TokenResponse tokens = issueTokens(member);
         String planCode = subscriptionService.getCurrentPlanCode(member.getId());
-        return new SignupResponse(MemberResponse.of(member, planCode), tokens);
+        return new SignupResponse(memberImageService.toMemberResponse(member, planCode), tokens);
     }
 
     @Transactional(readOnly = true)
@@ -111,7 +117,7 @@ public class AuthService {
 
         TokenResponse tokens = issueTokens(member);
         String planCode = subscriptionService.getCurrentPlanCode(member.getId());
-        return new LoginResponse(MemberSummaryResponse.of(member, planCode), tokens);
+        return new LoginResponse(memberImageService.toSummaryResponse(member, planCode), tokens);
     }
 
     // 토큰 재발급 (회전 방식): Refresh Token을 한 번 쓰면 버리고, 새 Access·Refresh를 함께 발급한다
@@ -185,10 +191,10 @@ public class AuthService {
             return memberRepository.saveAndFlush(member);
         } catch (DataIntegrityViolationException e) {
             String cause = String.valueOf(e.getMostSpecificCause().getMessage());
-            if (cause.contains(EMAIL_UNIQUE_INDEX)) {
+            if (cause.contains(Member.EMAIL_UNIQUE_INDEX)) {
                 throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
             }
-            if (cause.contains(NICKNAME_UNIQUE_INDEX)) {
+            if (cause.contains(Member.NICKNAME_UNIQUE_INDEX)) {
                 throw new BusinessException(ErrorCode.NICKNAME_ALREADY_EXISTS);
             }
             throw e;

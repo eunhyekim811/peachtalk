@@ -2,6 +2,7 @@ package com.peachfive.peachtalk.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.common.security.RefreshTokenClaims;
+import com.peachfive.peachtalk.common.storage.FakeImageStorage;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
@@ -44,6 +46,10 @@ class AuthSignupTest {
 
     private static final String PASSWORD = "peach1234";
 
+    // 각 형식의 시그니처 + 아무 데이터 (이미지 검사는 첫 바이트로 형식을 판단한다)
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 1, 2, 3};
+    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3};
+
     @Autowired private MockMvc mockMvc;
     @Autowired private MemberRepository memberRepository;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -51,6 +57,7 @@ class AuthSignupTest {
     @Autowired private JwtProvider jwtProvider;
     @Autowired private RefreshTokenService refreshTokenService;
     @Autowired private StringRedisTemplate redisTemplate;
+    @Autowired private FakeImageStorage imageStorage;
 
     // 기존 데이터와 겹치지 않는 이메일·닉네임
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
@@ -173,14 +180,45 @@ class AuthSignupTest {
     }
 
     @Test
-    void signup_withImageParts_isAccepted() throws Exception {
-        // 이미지 저장은 S15P31C109-93에서 붙인다. 지금은 받기만 하고 가입은 정상 처리
+    void signup_withImages_storesThem_andReturnsUrls() throws Exception {
         MockMultipartFile profileImage = new MockMultipartFile("profileImage", "profile.png",
-                MediaType.IMAGE_PNG_VALUE, new byte[]{1, 2, 3});
+                MediaType.IMAGE_PNG_VALUE, PNG);
+        MockMultipartFile backgroundImage = new MockMultipartFile("backgroundImage", "bg.jpg",
+                MediaType.IMAGE_JPEG_VALUE, JPEG);
 
-        mockMvc.perform(multipart("/auth/signup").file(requestPart(validJson())).file(profileImage))
+        mockMvc.perform(multipart("/auth/signup").file(requestPart(validJson()))
+                        .file(profileImage).file(backgroundImage))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.member.profileImageUrl").isEmpty());
+                .andExpect(jsonPath("$.member.profileImageUrl",
+                        matchesPattern("http://localhost:8080/fake-images/members/\\d+/profile-[0-9a-f]{8}\\.png")))
+                .andExpect(jsonPath("$.member.backgroundImageUrl",
+                        matchesPattern("http://localhost:8080/fake-images/members/\\d+/background-[0-9a-f]{8}\\.jpg")));
+
+        Member member = memberRepository.findByEmailIgnoreCaseAndStatusNot(email, MemberStatus.WITHDRAWN)
+                .orElseThrow();
+        assertThat(imageStorage.contains(member.getProfileImageKey())).isTrue();
+        assertThat(imageStorage.contains(member.getBackgroundImageKey())).isTrue();
+    }
+
+    @Test
+    void signup_withoutImages_hasNoImageUrls() throws Exception {
+        signup(validJson())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.member.profileImageUrl").isEmpty())
+                .andExpect(jsonPath("$.member.backgroundImageUrl").isEmpty());
+    }
+
+    @Test
+    void signup_withNotAllowedImageType_returns_422_andCreatesNoMember() throws Exception {
+        MockMultipartFile gif = new MockMultipartFile("profileImage", "profile.gif", "image/gif",
+                new byte[]{'G', 'I', 'F', '8', '9', 'a', 1, 2, 3});
+
+        mockMvc.perform(multipart("/auth/signup").file(requestPart(validJson())).file(gif))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_FILE_TYPE"))
+                .andExpect(jsonPath("$.message").value("허용되지 않는 파일 형식입니다."));
+
+        assertThat(memberRepository.findByEmailIgnoreCaseAndStatusNot(email, MemberStatus.WITHDRAWN)).isEmpty();
     }
 
     // ===== 중복 =====

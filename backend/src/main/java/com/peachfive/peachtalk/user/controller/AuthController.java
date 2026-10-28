@@ -37,8 +37,7 @@ public class AuthController {
             @Valid @RequestPart("request") SignupRequest request,
             @RequestPart(value = "profileImage", required = false) MultipartFile profileImage,
             @RequestPart(value = "backgroundImage", required = false) MultipartFile backgroundImage) {
-        // TODO(S15P31C109-93): 이미지 저장소를 붙이면 profileImage·backgroundImage를 저장한다. 지금은 받기만 한다
-        return ResponseEntity.ok(authService.signup(request));
+        return ResponseEntity.ok(authService.signup(request, profileImage, backgroundImage));
     }
 
     // AUTH-2 로그인
