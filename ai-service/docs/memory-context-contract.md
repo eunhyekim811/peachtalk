@@ -3,7 +3,7 @@
 - 관련 Jira: [S15P31C109-32](https://ssafy.atlassian.net/browse/S15P31C109-32) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신)
 - 제공: 윤성용(기억) / 사용: 김신정(페르소나·답변 생성)
 - 상태: v2 (2026-10-28). **설계 기준은 `memory-strategy.md`(v1.1)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다.
-- 코드: `app/memory/schemas.py` (`ContextRequest`, `MemoryContext`, `MemoryFact`). 아직 v1 필드(`event_at`)이며 -146에서 이 문서에 맞춘다.
+- 코드: `app/memory/schemas.py` (`ContextRequest`, `MemoryContext`, `MemoryFact`). -146에서 이 문서의 필드(`event_date`·`event_time`·`event_state`)에 맞췄다. JSON에서 `event_time`은 `"14:00"`(시:분)으로 나간다.
 
 ## 1. 호출 방식
 

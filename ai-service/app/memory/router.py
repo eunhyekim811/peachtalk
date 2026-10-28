@@ -28,13 +28,13 @@ def ping() -> dict[str, str]:
 
 @router.post("/events", status_code=status.HTTP_201_CREATED)
 def create_event(body: MemoryEventCreate, session: SessionDep) -> MemoryFact:
-    """사건 1개와 첫 버전(v1, active)을 저장한다. 같은 사건인지는 판단하지 않는다."""
+    """사건 1개와 첫 버전(v1, current)을 저장한다. 같은 사건인지는 판단하지 않는다."""
     return service.create_event(session, body)
 
 
 @router.get("/events")
 def list_active_events(user_id: UserId, character_id: CharacterId, session: SessionDep) -> MemoryEventList:
-    """이 사용자·캐릭터의 활성 기억 목록. 없으면 빈 목록(200)이다."""
+    """이 사용자·캐릭터의 활성 기억(current·비삭제) 목록. 취소된 일정도 event_state와 함께 온다. 없으면 빈 목록(200)이다."""
     return service.list_active_events(session, user_id, character_id)
 
 
