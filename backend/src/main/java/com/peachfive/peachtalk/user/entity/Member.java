@@ -11,6 +11,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 
 /**
  * members 테이블 (V1__create_member_tables.sql).
@@ -118,8 +119,27 @@ public class Member {
         }
     }
 
+    // 회원 탈퇴. 행은 지우지 않고 상태만 바꾼다 (이력 보관, 파기는 withdrawn_at 기준으로 나중에)
+    // 이용 제한 회원도 탈퇴할 수 있다. 사유는 선택이며 빈 문자열·공백이면 저장하지 않는다
+    // 비밀번호·구독 확인과 이미지·토큰 정리는 호출하는 쪽(MemberService)이 맡는다
+    // DB 제약: WITHDRAWN ⇔ withdrawn_at 있음 (ck_members_withdrawn), 사유는 WITHDRAWN일 때만 (ck_members_withdrawal_reason)
+    public void withdraw(String reason) {
+        if (isWithdrawn()) {
+            // 서비스가 탈퇴 회원을 먼저 401로 걸러 내므로 여기까지 오면 코드 오류다
+            throw new IllegalStateException("이미 탈퇴한 회원입니다. memberId=" + id);
+        }
+        this.status = MemberStatus.WITHDRAWN;
+        // DB(TIMESTAMPTZ)는 마이크로초까지만 저장한다. 메모리 값도 맞춰서 AI 알림 시각과 DB 값이 같게 한다
+        this.withdrawnAt = OffsetDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        this.withdrawalReason = blankToNull(reason);
+    }
+
     public boolean isSuspended() {
         return status == MemberStatus.SUSPENDED;
+    }
+
+    public boolean isWithdrawn() {
+        return status == MemberStatus.WITHDRAWN;
     }
 
     // 빈 문자열·공백은 NULL로 저장 (DB 제약 ck_members_status_message)

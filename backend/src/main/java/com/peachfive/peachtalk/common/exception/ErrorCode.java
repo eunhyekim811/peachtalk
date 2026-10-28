@@ -24,6 +24,10 @@ public enum ErrorCode {
     NICKNAME_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "이미지 용량이 초과되었습니다."),
     INVALID_FILE_TYPE(HttpStatus.UNPROCESSABLE_CONTENT, "허용되지 않는 파일 형식입니다."),
+    // 탈퇴 비밀번호 확인 실패. 401이 아닌 400: 401은 앱이 로그인 만료로 보고 로그인 화면으로 보낸다
+    PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "비밀번호가 일치하지 않습니다."),
+    // 유료 구독 중인 회원이 구독 확인(confirmActiveSubscription=true) 없이 탈퇴를 요청함
+    ACTIVE_SUBSCRIPTION_NOT_CONFIRMED(HttpStatus.CONFLICT, "유료 구독 중입니다. 탈퇴 전 구독 상태를 확인해 주세요."),
 
     // 채팅 (FastAPI 대화 요청)
     AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "답변이 늦어지고 있어요. 잠시 후 다시 보내 주세요."),
