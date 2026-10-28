@@ -19,6 +19,7 @@ S15P31C109/
     │   ├── chat-flow_latest.png       # 채팅 한 번의 처리 흐름 다이어그램 (md와 같은 버전)
     │   └── archive/                   # 구버전 아키텍처 보관 폴더 (md/png 한 쌍씩, 요청 시에만 읽을 것)
     ├── mockup/                        # 프론트 화면 목업 이미지 (팀원 작성). UI 작업 시에만 참고, 수정 금지
+    ├── memory/                        # 장기기억 설계도(설명용 그림). 설계 기준은 ai-service/docs/memory-strategy.md
     ├── weekly-report/                 # 주간 KPT. week-NN/<이름>-kpt.md. Jira 키 예외, 규칙은 docs/weekly-report/README.md
     └── team.md                        # 팀원, 분야별 역할, 기능별 담당
 ```
