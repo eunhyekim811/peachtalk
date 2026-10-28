@@ -4,7 +4,7 @@
 - 담당: 윤성용
 - 상태: v3 (2026-10-28). **설계 기준은 `memory-strategy.md`(v1.1)이며, 이 문서와 어긋나면 그쪽을 따른다.** "미확정" 항목은 담당자 확인 후 갱신한다.
 - 마이그레이션: `alembic/versions/0003_memory_version_state_and_event_date.py`(-145)가 이 문서의 2·4절 구조를 만든다. 0002는 팀원 로컬에 이미 적용됐을 수 있어 **고치지 않고** 0003으로 바꿨다. 임베딩 열은 -82, 작업 테이블은 작업·워커 티켓(신규 예정)에서 만든다.
-- 코드: `app/memory/models.py`는 아직 v2(상태 열 하나 `status`, `event_at`, `is_deleted`) 기준이다. -146에서 이 문서에 맞춘다.
+- 코드: `app/memory/models.py`(테이블), `schemas.py`(입출력), `service.py`(저장·조회). -146에서 이 문서의 열 이름에 맞췄다. 정정·취소·완료는 -78, 삭제는 -147, 조회 깔때기는 -80에서 구현한다.
 - 연습: `docs/memory_walkthrough.sql` (면접 예시를 SQL로 재현. v2 열 이름 기준이라 갱신 전)
 
 ## 1. 개념

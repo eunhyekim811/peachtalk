@@ -1,12 +1,13 @@
-"""기억 입출력 형식 테스트. 면접 예시가 샘플 데이터 역할을 겸한다."""
+"""기억 입출력 형식 테스트. 면접 예시가 샘플 데이터 역할을 겸한다. (-146에서 v3 열로 맞춤)"""
 
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
 
 from app.memory.schemas import (
     ContextRequest,
+    EvidenceItem,
     ExtractionResult,
     MemoryCandidate,
     MemoryContext,
@@ -34,7 +35,9 @@ def test_message_101_extracts_schedule_and_two_preferences() -> None:
                 kind="schedule",
                 content="10월 19일 오후 2시 피치회사 면접",
                 event_key="interview:피치회사",
-                event_at=datetime(2026, 10, 19, 14, 0, tzinfo=KST),
+                event_date=date(2026, 10, 19),
+                event_time=time(14, 0),
+                evidence=[EvidenceItem(role="user", quote="10월 19일 오후 2시에 피치회사 면접이 있어")],
                 confidence=0.95,
             ),
             MemoryCandidate(
@@ -55,21 +58,45 @@ def test_message_101_extracts_schedule_and_two_preferences() -> None:
     )
 
     assert len(result.candidates) == 3
-    assert result.candidates[0].event_at.isoformat() == "2026-10-19T14:00:00+09:00"
+    assert result.candidates[0].event_date.isoformat() == "2026-10-19"
+    assert result.candidates[0].event_time == time(14, 0)
+
+
+def test_message_at_requires_timezone() -> None:
+    # 발화 시각은 "순간"이라 시간대가 필요하다. 일정 값(event_date·event_time)과는 다르다.
+    with pytest.raises(ValidationError) as exc_info:
+        ExtractionResult(user_id=1, character_id=1, source_message_id=101, message_at=datetime(2026, 10, 12, 20, 0))
+
+    assert "시간대가 있어야 합니다" in str(exc_info.value)
 
 
 def test_message_125_is_a_correction_targeting_existing_event() -> None:
     candidate = MemoryCandidate(
         action="correct",
         kind="schedule",
-        content="면접이 10월 21일로 변경, 시간은 동일",
+        content="10월 21일 오후 2시 피치회사 면접",
         event_key="interview:피치회사",
-        event_at=datetime(2026, 10, 21, 14, 0, tzinfo=KST),
+        event_date=date(2026, 10, 21),
+        event_time=time(14, 0),
         target_event_id=1,
         confidence=0.9,
     )
 
     assert candidate.target_event_id == 1
+
+
+def test_message_130_cancel_and_done_need_only_target() -> None:
+    cancel = MemoryCandidate(
+        action="cancel", kind="schedule", content="면접 취소", event_key="interview:피치회사",
+        target_event_id=1, confidence=0.9,
+    )
+    done = MemoryCandidate(
+        action="done", kind="schedule", content="면접 봄", event_key="interview:피치회사",
+        target_event_id=1, confidence=0.9,
+    )
+
+    assert cancel.event_date is None
+    assert done.action == "done"
 
 
 def test_ambiguous_target_is_marked_for_review() -> None:
@@ -78,7 +105,7 @@ def test_ambiguous_target_is_marked_for_review() -> None:
         kind="schedule",
         content="그 면접 21일로 변경",
         event_key="interview:?",
-        event_at=datetime(2026, 10, 21, 14, 0, tzinfo=KST),
+        event_date=date(2026, 10, 21),
         target_event_id=1,
         confidence=0.4,
         needs_review=True,
@@ -92,12 +119,28 @@ def test_ambiguous_target_is_marked_for_review() -> None:
     ("fields", "expected_message"),
     [
         (
-            {"action": "create", "kind": "schedule", "event_at": None},
-            "schedule 후보에는 event_at이 필요합니다",
+            {"action": "create", "kind": "schedule", "event_date": None},
+            "schedule 후보에는 event_date가 필요합니다",
+        ),
+        (
+            {"action": "create", "kind": "schedule", "event_time": time(14, 0)},
+            "event_time만 있고 event_date가 없습니다",
+        ),
+        (
+            {"action": "create", "kind": "preference", "event_date": date(2026, 10, 19)},
+            "preference 기억에는 event_date·event_time을 넣지 않습니다",
+        ),
+        (
+            {"action": "cancel", "kind": "preference", "target_event_id": 1},
+            "cancel·done은 schedule 후보에만",
         ),
         (
             {"action": "correct", "kind": "preference", "target_event_id": None},
             "correct 후보에는 target_event_id가 필요합니다",
+        ),
+        (
+            {"action": "done", "kind": "schedule", "target_event_id": None},
+            "done 후보에는 target_event_id가 필요합니다",
         ),
         (
             {"action": "create", "kind": "preference", "target_event_id": 1},
@@ -112,12 +155,8 @@ def test_ambiguous_target_is_marked_for_review() -> None:
             "less than or equal to 1",
         ),
         (
-            {
-                "action": "create",
-                "kind": "schedule",
-                "event_at": datetime(2026, 10, 19, 14, 0),  # 시간대 없음
-            },
-            "시간대가 있어야 합니다",
+            {"action": "create", "kind": "preference", "evidence": [{"role": "narrator", "quote": "x"}]},
+            "Input should be 'user' or 'assistant'",
         ),
     ],
 )
@@ -131,10 +170,13 @@ def test_invalid_candidates_are_rejected(fields: dict, expected_message: str) ->
 
 
 def test_unknown_field_is_rejected() -> None:
-    # LLM이 정하지 않은 필드를 만들어 내면 조용히 무시하지 않고 거부한다.
+    # LLM이 정하지 않은 필드를 만들어 내면 조용히 무시하지 않고 거부한다. v2의 event_at도 마찬가지다.
+    with pytest.raises(ValidationError):
+        MemoryCandidate(action="create", kind="fact", content="x", event_key="k", confidence=0.9, extra="?")
     with pytest.raises(ValidationError):
         MemoryCandidate(
-            action="create", kind="fact", content="x", event_key="k", confidence=0.9, extra="?"
+            action="create", kind="fact", content="x", event_key="k", confidence=0.9,
+            event_at=datetime(2026, 10, 19, 14, 0, tzinfo=KST),
         )
 
 
@@ -147,8 +189,10 @@ def _fact(**overrides) -> MemoryFact:
         version_id=4,
         version=2,
         kind="schedule",
-        content="면접이 10월 21일로 변경, 시간은 동일",
-        event_at=datetime(2026, 10, 21, 14, 0, tzinfo=KST),
+        content="10월 21일 오후 2시 피치회사 면접",
+        event_date=date(2026, 10, 21),
+        event_time=time(14, 0),
+        event_state="scheduled",
         source_message_id=125,
     )
     return MemoryFact(**{**base, **overrides})
@@ -194,13 +238,52 @@ def test_context_status_and_facts_must_agree() -> None:
         MemoryContext(status="empty", user_id=1, character_id=1, facts=[_fact()])
 
 
-def test_context_serializes_to_json_with_timezone() -> None:
+def test_context_serializes_date_and_hhmm_time() -> None:
     context = MemoryContext(status="ok", user_id=1, character_id=1, facts=[_fact()])
 
     payload = context.model_dump(mode="json")
 
-    assert payload["facts"][0]["event_at"] == "2026-10-21T14:00:00+09:00"
+    assert payload["facts"][0]["event_date"] == "2026-10-21"
+    assert payload["facts"][0]["event_time"] == "14:00"
+    assert payload["facts"][0]["event_state"] == "scheduled"
     assert payload["status"] == "ok"
+
+
+def test_fact_without_time_serializes_null_time() -> None:
+    payload = _fact(event_time=None).model_dump(mode="json")
+
+    assert payload["event_date"] == "2026-10-21"
+    assert payload["event_time"] is None
+
+
+def test_cancelled_schedule_is_a_valid_fact() -> None:
+    fact = _fact(version_id=5, version=3, content="10월 21일 피치회사 면접 취소됨", event_state="cancelled")
+
+    assert fact.event_state == "cancelled"
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected_message"),
+    [
+        ({"kind": "schedule", "event_state": None}, "schedule 기억에는 event_state가 있어야 합니다"),
+        ({"kind": "schedule", "event_date": None, "event_time": None}, "schedule 기억에는 event_date가 있어야 합니다"),
+        ({"kind": "schedule", "event_date": None}, "event_time만 있고 event_date가 없습니다"),
+        (
+            {"kind": "preference", "event_date": None, "event_time": None},
+            "preference 기억에는 event_state를 넣지 않습니다",
+        ),
+        (
+            {"kind": "preference", "event_state": None},
+            "preference 기억에는 event_date·event_time을 넣지 않습니다",
+        ),
+        ({"event_state": "active"}, "Input should be 'scheduled', 'cancelled' or 'done'"),
+    ],
+)
+def test_invalid_facts_are_rejected(fields: dict, expected_message: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        _fact(**fields)
+
+    assert expected_message in str(exc_info.value)
 
 
 # --- 기억 저장·조회 (/memory/events) ---------------------------------------------
@@ -213,7 +296,8 @@ def _create(**overrides) -> MemoryEventCreate:
         kind="schedule",
         event_key="interview:피치회사",
         content="10월 19일 오후 2시 피치회사 면접",
-        event_at=datetime(2026, 10, 19, 14, 0, tzinfo=KST),
+        event_date=date(2026, 10, 19),
+        event_time=time(14, 0),
         source_message_id=101,
     )
     return MemoryEventCreate(**{**base, **overrides})
@@ -222,38 +306,52 @@ def _create(**overrides) -> MemoryEventCreate:
 def test_create_schedule_from_message_101() -> None:
     request = _create()
 
-    assert request.event_at.isoformat() == "2026-10-19T14:00:00+09:00"
+    assert request.event_date == date(2026, 10, 19)
+    assert request.event_time == time(14, 0)
+    assert request.evidence is None
 
 
-def test_create_preference_without_event_at() -> None:
+def test_create_schedule_with_date_only() -> None:
+    request = _create(event_time=None)
+
+    assert request.event_time is None
+
+
+def test_create_preference_without_date() -> None:
     request = _create(
-        kind="preference", event_key="food:순한로제떡볶이", content="순한 로제 떡볶이는 좋아함", event_at=None
+        kind="preference",
+        event_key="food:순한로제떡볶이",
+        content="순한 로제 떡볶이는 좋아함",
+        event_date=None,
+        event_time=None,
     )
 
-    assert request.event_at is None
+    assert request.event_date is None
 
 
-def test_create_strips_surrounding_spaces() -> None:
-    request = _create(content="  10월 19일 오후 2시 피치회사 면접  ")
+def test_create_accepts_hhmm_string_and_strips_spaces() -> None:
+    request = _create(content="  10월 19일 오후 2시 피치회사 면접  ", event_date="2026-10-19", event_time="14:00")
 
     assert request.content == "10월 19일 오후 2시 피치회사 면접"
+    assert request.event_time == time(14, 0)
 
 
 @pytest.mark.parametrize(
     ("fields", "expected_message"),
     [
-        ({"kind": "schedule", "event_at": None}, "schedule 기억에는 event_at이 필요합니다"),
+        ({"kind": "schedule", "event_date": None, "event_time": None}, "schedule 기억에는 event_date가 필요합니다"),
+        ({"kind": "schedule", "event_date": None}, "event_time만 있고 event_date가 없습니다"),
         (
-            {"kind": "preference", "event_at": datetime(2026, 10, 19, 14, 0, tzinfo=KST)},
-            "preference 기억에는 event_at을 넣지 않습니다",
+            {"kind": "preference", "event_time": None},
+            "preference 기억에는 event_date·event_time을 넣지 않습니다",
         ),
-        ({"event_at": datetime(2026, 10, 19, 14, 0)}, "시간대가 있어야 합니다"),
         ({"content": "   "}, "at least 1 character"),
         ({"event_key": ""}, "at least 1 character"),
-        ({"kind": "hobby"}, "Input should be 'schedule', 'preference' or 'fact'"),
+        ({"kind": "hobby"}, "Input should be 'schedule', 'preference', 'fact' or 'episode'"),
         ({"user_id": 0}, "greater than 0"),
         ({"character_id": -1}, "greater than 0"),
         ({"source_message_id": 0}, "greater than 0"),
+        ({"evidence": [{"role": "user", "quote": "   "}]}, "at least 1 character"),
     ],
 )
 def test_invalid_create_requests_are_rejected(fields: dict, expected_message: str) -> None:
@@ -264,12 +362,14 @@ def test_invalid_create_requests_are_rejected(fields: dict, expected_message: st
 
 
 def test_create_rejects_unknown_field() -> None:
-    # 저장 경로에서 정하지 않은 값(예: status, version)을 호출 측이 지정하지 못하게 한다.
+    # 저장 경로에서 정하지 않은 값(예: version_status, version)을 호출 측이 지정하지 못하게 한다.
     with pytest.raises(ValidationError):
-        _create(status="active")
+        _create(version_status="current")
+    with pytest.raises(ValidationError):
+        _create(event_at=datetime(2026, 10, 19, 14, 0, tzinfo=KST))  # v2의 옛 필드
 
 
-def test_history_lists_versions_with_status() -> None:
+def test_history_lists_versions_with_two_axis_status() -> None:
     history = MemoryEventHistory(
         event_id=1,
         user_id=1,
@@ -281,24 +381,36 @@ def test_history_lists_versions_with_status() -> None:
                 version_id=1,
                 version=1,
                 content="10월 19일 오후 2시 피치회사 면접",
-                event_at=datetime(2026, 10, 19, 14, 0, tzinfo=KST),
-                status="superseded",
+                event_date=date(2026, 10, 19),
+                event_time=time(14, 0),
+                version_status="superseded",
+                event_state="scheduled",
                 source_message_id=101,
                 created_at=datetime(2026, 10, 12, 20, 0, tzinfo=KST),
             ),
             MemoryVersionItem(
                 version_id=4,
                 version=2,
-                content="면접이 10월 21일로 변경, 시간은 동일",
-                event_at=datetime(2026, 10, 21, 14, 0, tzinfo=KST),
-                status="active",
+                content="10월 21일 오후 2시 피치회사 면접",
+                event_date=date(2026, 10, 21),
+                event_time=time(14, 0),
+                version_status="current",
+                event_state="scheduled",
                 source_message_id=125,
                 created_at=datetime(2026, 10, 15, 21, 0, tzinfo=KST),
             ),
         ],
     )
 
-    assert [v.status for v in history.versions] == ["superseded", "active"]
+    assert [(v.version_status, v.event_state) for v in history.versions] == [
+        ("superseded", "scheduled"),
+        ("current", "scheduled"),
+    ]
+    assert history.pending_review is False
+    assert history.model_dump(mode="json")["versions"][1]["event_time"] == "14:00"
 
+    # v2의 상태값(active/cancelled)은 version_status로 받지 않는다.
     with pytest.raises(ValidationError):
-        MemoryVersionItem(**{**history.versions[0].model_dump(), "status": "deleted"})
+        MemoryVersionItem(**{**history.versions[0].model_dump(), "version_status": "active"})
+    with pytest.raises(ValidationError):
+        MemoryVersionItem(**{**history.versions[0].model_dump(), "version_status": "cancelled"})

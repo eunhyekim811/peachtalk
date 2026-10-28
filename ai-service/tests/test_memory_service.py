@@ -1,9 +1,9 @@
-"""기억 저장·조회 로직 테스트 (S15P31C109-77). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
+"""기억 저장·조회 로직 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
 
 면접 예시: 사용자 A가 캐릭터와 대화하며 메시지 101에서 일정 1개·취향 2개를 말한다.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timezone
 
 import pytest
 from sqlalchemy import create_engine
@@ -13,9 +13,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.memory import service
 from app.memory.models import MemoryEvent, MemoryVersion
-from app.memory.schemas import MemoryEventCreate
-
-KST = timezone(timedelta(hours=9))
+from app.memory.schemas import EvidenceItem, MemoryEventCreate
 
 # 개발 DB에 다른 데이터가 있어도 섞이지 않도록 쓰지 않을 만한 큰 ID를 쓴다.
 USER_A = 990_001
@@ -32,7 +30,9 @@ def _message_101(user_id: int = USER_A, character_id: int = CHAR_1) -> list[Memo
             kind="schedule",
             event_key="interview:피치회사",
             content="10월 19일 오후 2시 피치회사 면접",
-            event_at=datetime(2026, 10, 19, 14, 0, tzinfo=KST),
+            event_date=date(2026, 10, 19),
+            event_time=time(14, 0),
+            evidence=[EvidenceItem(role="user", quote="10월 19일 오후 2시에 피치회사 면접이 있어")],
         ),
         MemoryEventCreate(**common, kind="preference", event_key="food:매운음식", content="매운 음식을 잘 못 먹음"),
         MemoryEventCreate(
@@ -48,30 +48,34 @@ def _save_message_101(session: Session, **owner) -> list[int]:
 # --- 저장 -----------------------------------------------------------------------
 
 
-def test_create_event_saves_first_active_version(db_session: Session) -> None:
+def test_create_event_saves_first_current_version(db_session: Session) -> None:
     fact = service.create_event(db_session, _message_101()[0])
 
     assert fact.version == 1
     assert fact.kind == "schedule"
+    assert fact.event_state == "scheduled"
     assert fact.source_message_id == 101
     assert fact.pending_review is False
 
     event = db_session.get(MemoryEvent, fact.event_id)
     assert event.last_source_message_id == 101
-    assert event.is_deleted is False
-    assert [(v.version, v.status) for v in event.versions] == [(1, "active")]
+    assert event.deleted_at is None
+    assert event.pending_review is False
+    assert [(v.version, v.version_status, v.event_state) for v in event.versions] == [(1, "current", "scheduled")]
+    assert event.versions[0].evidence == [{"role": "user", "quote": "10월 19일 오후 2시에 피치회사 면접이 있어"}]
 
 
-def test_event_at_is_shown_in_app_timezone_after_db_round_trip(db_session: Session) -> None:
+def test_event_date_and_time_come_back_unchanged_after_db_round_trip(db_session: Session) -> None:
     service.create_event(db_session, _message_101()[0])
 
     fact = service.list_active_events(db_session, USER_A, CHAR_1).facts[0]
 
-    # 개발 DB는 UTC로 돌려준다. 응답은 같은 순간을 설정 시간대(기본 Asia/Seoul)로 표시해야 한다.
-    assert fact.event_at.isoformat() == "2026-10-19T14:00:00+09:00"
+    # 벽시계 값이라 시간대 변환이 없다. 넣은 그대로 나와야 한다.
+    assert fact.event_date == date(2026, 10, 19)
+    assert fact.event_time == time(14, 0)
 
 
-def test_app_timezone_setting_changes_display_not_moment(
+def test_app_timezone_setting_does_not_change_event_date_time(
     db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service.create_event(db_session, _message_101()[0])
@@ -79,8 +83,55 @@ def test_app_timezone_setting_changes_display_not_moment(
 
     fact = service.list_active_events(db_session, USER_A, CHAR_1).facts[0]
 
-    assert fact.event_at.isoformat() == "2026-10-19T05:00:00+00:00"
-    assert fact.event_at == datetime(2026, 10, 19, 14, 0, tzinfo=KST)
+    # v2의 event_at은 시간대에 따라 05:00Z로 바뀌었지만, 벽시계 값은 설정과 무관하다.
+    assert fact.event_date == date(2026, 10, 19)
+    assert fact.event_time == time(14, 0)
+
+
+def test_schedule_without_time_keeps_event_time_none(db_session: Session) -> None:
+    request = MemoryEventCreate(
+        user_id=USER_A,
+        character_id=CHAR_1,
+        source_message_id=102,
+        kind="schedule",
+        event_key="trip:부산",
+        content="10월 25일 부산 여행",
+        event_date=date(2026, 10, 25),
+    )
+
+    fact = service.create_event(db_session, request)
+
+    assert fact.event_date == date(2026, 10, 25)
+    assert fact.event_time is None  # 임의 시각으로 채우지 않는다
+    assert fact.event_state == "scheduled"
+
+
+def test_non_schedule_has_no_event_state(db_session: Session) -> None:
+    fact = service.create_event(db_session, _message_101()[1])
+
+    assert fact.event_date is None
+    assert fact.event_time is None
+    assert fact.event_state is None
+
+
+def test_episode_kind_is_accepted(db_session: Session) -> None:
+    request = MemoryEventCreate(
+        user_id=USER_A,
+        character_id=CHAR_1,
+        source_message_id=152,
+        kind="episode",
+        event_key="nickname:전자레인지",
+        content="사용자가 면접 긴장을 데워 주겠다는 농담 뒤 캐릭터를 전자레인지라고 부르기로 함",
+        evidence=[
+            EvidenceItem(role="assistant", quote="전자레인지가 돼서 데워 줄게"),
+            EvidenceItem(role="user", quote="그럼 넌 이제 전자레인지야"),
+        ],
+    )
+
+    fact = service.create_event(db_session, request)
+
+    assert fact.kind == "episode"
+    assert fact.event_state is None
 
 
 # --- 활성 조회 --------------------------------------------------------------------
@@ -102,16 +153,39 @@ def test_other_user_or_character_sees_nothing(db_session: Session) -> None:
     assert service.list_active_events(db_session, USER_A, CHAR_2).facts == []
 
 
-def test_deleted_event_and_non_active_versions_are_excluded(db_session: Session) -> None:
+def test_deleted_event_and_superseded_versions_are_excluded(db_session: Session) -> None:
     interview_id, spicy_id, rose_id = _save_message_101(db_session)
-    # 정정·삭제 로직은 -78에서 만든다. 여기서는 DB 상태를 직접 바꿔 조회 조건만 확인한다.
-    db_session.get(MemoryEvent, spicy_id).is_deleted = True
-    db_session.get(MemoryEvent, interview_id).versions[0].status = "cancelled"
+    # 정정·삭제 로직은 -78·-147에서 만든다. 여기서는 DB 상태를 직접 바꿔 조회 조건만 확인한다.
+    db_session.get(MemoryEvent, spicy_id).deleted_at = datetime.now(timezone.utc)
+    db_session.get(MemoryEvent, interview_id).versions[0].version_status = "superseded"
     db_session.flush()
 
     result = service.list_active_events(db_session, USER_A, CHAR_1)
 
     assert [f.event_id for f in result.facts] == [rose_id]
+
+
+def test_cancelled_schedule_stays_active_with_its_state(db_session: Session) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    # 취소는 삭제가 아니다. current 버전의 event_state만 cancelled가 된다(-78에서 새 버전으로 구현).
+    db_session.get(MemoryEvent, interview_id).versions[0].event_state = "cancelled"
+    db_session.flush()
+
+    result = service.list_active_events(db_session, USER_A, CHAR_1)
+
+    interview = next(f for f in result.facts if f.event_id == interview_id)
+    assert interview.event_state == "cancelled"
+    assert interview.event_date == date(2026, 10, 19)  # 회상용으로 날짜는 남는다
+
+
+def test_pending_review_flag_is_passed_through(db_session: Session) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    db_session.get(MemoryEvent, interview_id).pending_review = True
+    db_session.flush()
+
+    result = service.list_active_events(db_session, USER_A, CHAR_1)
+
+    assert [f.pending_review for f in result.facts] == [True, False, False]
 
 
 # --- 이력 조회 --------------------------------------------------------------------
@@ -121,15 +195,17 @@ def test_history_lists_versions_in_order(db_session: Session) -> None:
     interview_id = _save_message_101(db_session)[0]
     # 정정 로직(-78) 전이므로 v2를 직접 넣어 정렬만 확인한다.
     event = db_session.get(MemoryEvent, interview_id)
-    event.versions[0].status = "superseded"
+    event.versions[0].version_status = "superseded"
     db_session.flush()
     db_session.add(
         MemoryVersion(
             event_id=interview_id,
             version=2,
-            content="면접이 10월 21일로 변경, 시간은 동일",
-            event_at=datetime(2026, 10, 21, 14, 0, tzinfo=KST),
-            status="active",
+            content="10월 21일 오후 2시 피치회사 면접",
+            event_date=date(2026, 10, 21),
+            event_time=time(14, 0),  # "시간은 그대로" 승계
+            version_status="current",
+            event_state="scheduled",
             source_message_id=125,
         )
     )
@@ -139,10 +215,15 @@ def test_history_lists_versions_in_order(db_session: Session) -> None:
     history = service.get_event_history(db_session, interview_id, USER_A, CHAR_1)
 
     assert history.event_key == "interview:피치회사"
-    assert [(v.version, v.status, v.source_message_id) for v in history.versions] == [
-        (1, "superseded", 101),
-        (2, "active", 125),
+    assert history.pending_review is False
+    assert [(v.version, v.version_status, v.event_state, v.event_date, v.source_message_id) for v in history.versions] == [
+        (1, "superseded", "scheduled", date(2026, 10, 19), 101),
+        (2, "current", "scheduled", date(2026, 10, 21), 125),
     ]
+    assert history.versions[0].evidence == [
+        EvidenceItem(role="user", quote="10월 19일 오후 2시에 피치회사 면접이 있어")
+    ]
+    assert history.versions[1].evidence is None
 
 
 @pytest.mark.parametrize(
@@ -157,7 +238,7 @@ def test_history_hides_events_that_are_not_yours(db_session: Session, case: str)
     elif case == "other_character":
         character_id = CHAR_2
     elif case == "deleted":
-        db_session.get(MemoryEvent, interview_id).is_deleted = True
+        db_session.get(MemoryEvent, interview_id).deleted_at = datetime.now(timezone.utc)
         db_session.flush()
     else:
         event_id = interview_id + 1_000_000
