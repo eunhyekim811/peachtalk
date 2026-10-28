@@ -10,9 +10,9 @@ public record MemberSummaryResponse(
         String role,
         String planCode) {
 
-    public static MemberSummaryResponse of(Member member, String planCode) {
-        // TODO(S15P31C109-93): 이미지 저장소를 붙이면 profileImageKey를 URL로 바꾼다. 지금은 이미지가 없어 null
-        return new MemberSummaryResponse(member.getId(), member.getNickname(), null,
+    // 이미지 URL은 저장소 키를 바꾼 값 (MemberImageService.toUrl). 이미지가 없으면 null
+    public static MemberSummaryResponse of(Member member, String planCode, String profileImageUrl) {
+        return new MemberSummaryResponse(member.getId(), member.getNickname(), profileImageUrl,
                 member.getRole().name(), planCode);
     }
 }

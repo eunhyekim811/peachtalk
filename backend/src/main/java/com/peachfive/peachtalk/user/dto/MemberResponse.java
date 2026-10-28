@@ -21,15 +21,16 @@ public record MemberResponse(
     // 앱에는 한국 시간(+09:00)으로 보낸다. DB에는 UTC로 저장되어 있다
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    public static MemberResponse of(Member member, String planCode) {
-        // TODO(S15P31C109-93): 이미지 저장소를 붙이면 이미지 키를 URL로 바꾼다. 지금은 이미지가 없어 null
+    // 이미지 URL은 저장소 키를 바꾼 값 (MemberImageService.toUrl). 이미지가 없으면 null
+    public static MemberResponse of(Member member, String planCode,
+                                    String profileImageUrl, String backgroundImageUrl) {
         return new MemberResponse(
                 member.getId(),
                 member.getEmail(),
                 member.getNickname(),
                 member.getBirthday(),
-                null,
-                null,
+                profileImageUrl,
+                backgroundImageUrl,
                 member.getStatusMessage(),
                 member.getRole().name(),
                 planCode,
