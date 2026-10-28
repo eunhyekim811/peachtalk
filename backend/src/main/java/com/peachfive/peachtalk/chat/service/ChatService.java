@@ -19,6 +19,7 @@ import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import java.util.List;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
 /**
@@ -28,6 +29,9 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class ChatService {
+
+    // FastAPI에 보낼 대화 이력 개수: 최근 20턴(메시지 40개). S15P31C109-118 계약
+    private static final int AI_HISTORY_LIMIT = 40;
 
     private final CharacterRepository characterRepository;
     private final CharacterGroupRepository characterGroupRepository;
@@ -83,8 +87,9 @@ public class ChatService {
 
     private AiChatRequest toAiRequest(Long memberId, Character character, Message userMessage) {
         List<AiMessage> history = messageRepository
-                .findTop40ByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
-                        userMessage.getConversationId(), MessageStatus.NORMAL, userMessage.getId())
+                .findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
+                        userMessage.getConversationId(), MessageStatus.NORMAL, userMessage.getId(),
+                        Limit.of(AI_HISTORY_LIMIT))
                 .reversed().stream()   // 최신순으로 가져왔으니 뒤집어서 오래된 순으로
                 .map(AiMessage::from)
                 .toList();
