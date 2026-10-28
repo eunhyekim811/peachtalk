@@ -42,6 +42,13 @@ public class Conversation {
         this.createdAt = OffsetDateTime.now();
     }
 
+    // 어디까지 읽었는지 갱신. 앞으로만 간다 (기기 두 대에서 오래된 화면이 더 작은 ID로 덮어쓰지 않게)
+    public void markReadUpTo(Long messageId) {
+        if (lastReadMessageId == null || messageId > lastReadMessageId) {
+            this.lastReadMessageId = messageId;
+        }
+    }
+
     public Long getId() {
         return id;
     }
