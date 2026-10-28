@@ -46,6 +46,13 @@ public class ChatReadService {
         return new ReadResponse(countUnread(conversation));
     }
 
+    // 메시지를 보낸 사용자는 그 방에 있으므로, 받은 AI 답변까지 읽은 것으로 기록한다 (ChatService에서 호출)
+    @Transactional
+    public void markReadUpTo(Long conversationId, Long messageId) {
+        conversationRepository.findById(conversationId)
+                .ifPresent(conversation -> conversation.markReadUpTo(messageId));
+    }
+
     public long countUnread(Conversation conversation) {
         Long lastRead = conversation.getLastReadMessageId();
         return messageRepository.countByConversationIdAndRoleAndStatusAndIdGreaterThan(

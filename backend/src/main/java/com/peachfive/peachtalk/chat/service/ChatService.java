@@ -37,15 +37,17 @@ public class ChatService {
     private final CharacterGroupRepository characterGroupRepository;
     private final MessageRepository messageRepository;
     private final ConversationService conversationService;
+    private final ChatReadService chatReadService;
     private final AiClient aiClient;
 
     public ChatService(CharacterRepository characterRepository, CharacterGroupRepository characterGroupRepository,
                        MessageRepository messageRepository, ConversationService conversationService,
-                       AiClient aiClient) {
+                       ChatReadService chatReadService, AiClient aiClient) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
         this.messageRepository = messageRepository;
         this.conversationService = conversationService;
+        this.chatReadService = chatReadService;
         this.aiClient = aiClient;
     }
 
@@ -66,6 +68,7 @@ public class ChatService {
         }
         Message aiMessage = messageRepository.save(
                 new Message(conversation.getId(), MessageRole.ASSISTANT, response.answer().text()));
+        chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId());
 
         return new SendMessageResponse(
                 request.clientMessageId(),
