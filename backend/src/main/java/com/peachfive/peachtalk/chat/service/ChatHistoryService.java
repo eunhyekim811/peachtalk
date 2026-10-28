@@ -41,6 +41,8 @@ public class ChatHistoryService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         int size = limit == null ? DEFAULT_LIMIT : Math.clamp(limit, 1, MAX_LIMIT);
+        // 앱쪽에서 limit을 보내줄 수도 있는데, 이상한 값을 줘도 서버에서 막을 수 있는 안전 장치
+        // Math.clamp(값, 최소, 최대): 값이 최소~최대 범위를 벗어나면 가장 가까운 경계값으로 맞춰주는 메서드
 
         // 아직 대화방을 연 적이 없으면 빈 이력 (조회만 하고 대화방을 만들지 않는다)
         return conversationRepository.findByMemberIdAndCharacterId(memberId, characterId)
@@ -52,14 +54,14 @@ public class ChatHistoryService {
         // 한 개 더 가져와서, 남는 게 있으면 더 오래된 페이지가 있다는 뜻
         List<Message> newestFirst = messageRepository.findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
                 conversationId, MessageStatus.NORMAL, cursor == null ? Long.MAX_VALUE : cursor,
-                Limit.of(size + 1));
-        boolean hasMore = newestFirst.size() > size;
+                Limit.of(size + 1)); // cursor는 최초에는 null -> MAX_VALUE
+        boolean hasMore = newestFirst.size() > size; // limit 보다 더 많이 가져왔다 -> 메시지가 더 있다 (DB에 COUNT 집계 안 하기 위해서 이렇게)
         List<Message> page = hasMore ? newestFirst.subList(0, size) : newestFirst;
 
         List<ChatMessageResponse> items = page.reversed().stream()   // 오래된 순으로 뒤집기
                 .map(message -> ChatMessageResponse.from(message, characterId))
                 .toList();
-        String nextCursor = hasMore ? items.getFirst().id() : null;   // 이번 페이지에서 가장 오래된 메시지 ID
+        String nextCursor = hasMore ? items.getFirst().id() : null;   // nextCursor가 null이 되면 더 읽을 메시지가 없음
         return new MessagePageResponse(items, nextCursor);
     }
 }

@@ -68,7 +68,7 @@ public class ChatService {
         }
         Message aiMessage = messageRepository.save(
                 new Message(conversation.getId(), MessageRole.ASSISTANT, response.answer().text()));
-        chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId());
+        chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId()); // 정상 응답 받고 ai 메시지 저장했으면 그 메시지는 읽음 처리
 
         return new SendMessageResponse(
                 request.clientMessageId(),

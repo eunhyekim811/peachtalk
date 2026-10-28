@@ -42,17 +42,18 @@ public class ChatReadService {
         if (!messageRepository.existsByIdAndConversationId(lastReadMessageId, conversation.getId())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        conversation.markReadUpTo(lastReadMessageId);   // 트랜잭션이 끝날 때 바뀐 값이 저장된다
+        conversation.markReadUpTo(lastReadMessageId);   // 트랜잭션이 끝날 때 바뀐 값이 저장된다 (JPA의 변경감지)
         return new ReadResponse(countUnread(conversation));
     }
 
-    // 메시지를 보낸 사용자는 그 방에 있으므로, 받은 AI 답변까지 읽은 것으로 기록한다 (ChatService에서 호출)
+    // AI에게 메시지를 보내면 사용자는 그 대화방 안에 있으므로 conversations 테이블의 last_read_message_id를 맨 뒤로 옮긴다
     @Transactional
     public void markReadUpTo(Long conversationId, Long messageId) {
         conversationRepository.findById(conversationId)
-                .ifPresent(conversation -> conversation.markReadUpTo(messageId));
+                .ifPresent(conversation -> conversation.markReadUpTo(messageId)); // Conversation의 markReadUpTo가 last_read_message_id를 뒤로 옮김
     }
 
+    // 안 읽은 메시지는 전부 AI의 메시지니까 last_read_message_id 뒤에 AI 메시지가 몇 개인지 센다
     public long countUnread(Conversation conversation) {
         Long lastRead = conversation.getLastReadMessageId();
         return messageRepository.countByConversationIdAndRoleAndStatusAndIdGreaterThan(
