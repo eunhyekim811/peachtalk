@@ -50,7 +50,7 @@ cd C:\S15P31C109\ai-service
 .\.venv\Scripts\python.exe -m app.guardrail.cli
 ```
 
-빈 입력과 종료 명령은 모델을 호출하지 않는다. CLI는 Yes/No, API와 동일한 결과, 모델이 제공한 usage를 출력한다. usage가 없으면 추정하지 않는다. 추론·캐시 토큰은 전체 토큰에 다시 더하지 않는다.
+빈 입력과 종료 명령은 모델을 호출하지 않는다. CLI는 기본적으로 No이면 `No`만, Yes이면 `Yes`와 고정 공지만 출력한다. API 결과 JSON과 usage는 기본 출력에 표시하지 않는다. 토큰 사용량은 `python -m app.guardrail.cli --show-usage`로 실행한 경우에만 표시한다. usage가 없으면 추정하지 않는다. 추론·캐시 토큰은 전체 토큰에 다시 더하지 않는다. 출력 표시 옵션은 모델의 토큰 사용량을 바꾸지 않는다.
 
 ## 계약 변경·검증
 

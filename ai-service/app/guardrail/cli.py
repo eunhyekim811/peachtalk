@@ -1,5 +1,7 @@
 """python -m app.guardrail.cli: 문장 → Yes/No → 고정 공지 또는 통과."""
 
+import argparse
+
 from app.core.errors import AppError
 from app.guardrail.model_client import GmsModelClient, get_model_client
 from app.guardrail.prompts import TERM_DETECTION_PROMPT
@@ -19,7 +21,7 @@ def print_usage(usage: dict[str, int]) -> None:
     ))
 
 
-def run(client: GmsModelClient) -> int:
+def run(client: GmsModelClient, *, show_usage: bool = False) -> int:
     print("문장 검사: Yes=제한 대상 감지, No=미감지")
     print("Yes이면 준비된 공지, No이면 통과. /exit 또는 /quit으로 종료")
     try:
@@ -36,24 +38,30 @@ def run(client: GmsModelClient) -> int:
                 print(f"ERROR [{exc.code}]: {exc.message}")
                 if exc.code == "GUARDRAIL_NOT_CONFIGURED":
                     return 1
-                if usage:
+                if show_usage and usage:
                     print_usage(usage)
                 continue
             print(verdict.root)
-            print(result_from_verdict(verdict).model_dump_json(exclude_none=True))
-            print_usage(usage)
+            result = result_from_verdict(verdict)
+            if result.blocked:
+                print(result.message)
+            if show_usage:
+                print_usage(usage)
     except (EOFError, KeyboardInterrupt):
         print("\n종료합니다.")
         return 0
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--show-usage", action="store_true", help="판정별 GMS 토큰 사용량 표시")
+    args = parser.parse_args()
     try:
         client = get_model_client()
     except AppError as exc:
         print(f"ERROR [{exc.code}]: {exc.message}")
         return 1
-    return run(client)
+    return run(client, show_usage=args.show_usage)
 
 
 if __name__ == "__main__":

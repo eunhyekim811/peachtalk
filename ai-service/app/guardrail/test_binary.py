@@ -149,11 +149,22 @@ def test_cli_uses_same_decision_and_skips_blank_exit(gms, monkeypatch, capsys):
     assert cli.run(client) == 0
     lines = capsys.readouterr().out.splitlines()
     assert "Yes" in lines and "No" in lines
-    results = [json.loads(line) for line in lines if line.startswith("{")]
-    assert results == [{"blocked": True, "message": DETECTION_NOTICE}, {"blocked": False}]
+    assert lines[2:] == ["Yes", DETECTION_NOTICE, "No"]
     assert [text for _, text in calls] == ["first", "second"]
-    assert "input=100 output=1 total=101" in "\n".join(lines)
+    assert not any(line.startswith("usage:") for line in lines)
     assert state["calls"] == 0
+
+
+def test_cli_usage_is_explicitly_opt_in(gms, monkeypatch, capsys):
+    client, state = gms
+    state["usage"] = {"prompt_tokens": 149, "completion_tokens": 4, "total_tokens": 153}
+    entries = iter(["test", "/quit"])
+    monkeypatch.setattr("builtins.input", lambda _: next(entries))
+    assert cli.run(client, show_usage=True) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2] == "No"
+    assert "usage: input=149 output=4 total=153" in lines[3]
+    assert not any(line.startswith("{") for line in lines)
 
 
 def test_cli_error_is_not_reported_as_no(gms, monkeypatch, capsys):
