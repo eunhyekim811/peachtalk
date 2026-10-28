@@ -6,28 +6,44 @@ import com.peachfive.peachtalk.common.storage.ImageFile;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
 import com.peachfive.peachtalk.user.dto.MemberResponse;
 import com.peachfive.peachtalk.user.dto.UpdateMemberRequest;
+import com.peachfive.peachtalk.user.dto.WithdrawMemberRequest;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.entity.MemberImageType;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import java.time.OffsetDateTime;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
-// 내 정보 조회·수정 (마이페이지)
+// 내 정보 조회·수정·회원 탈퇴 (마이페이지)
 @Service
 public class MemberService {
+
+    private static final Logger log = LoggerFactory.getLogger(MemberService.class);
 
     private final MemberRepository memberRepository;
     private final SubscriptionService subscriptionService;
     private final MemberImageService memberImageService;
+    private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenService refreshTokenService;
+    private final AiMemberEventClient aiMemberEventClient;
 
     public MemberService(MemberRepository memberRepository, SubscriptionService subscriptionService,
-                         MemberImageService memberImageService) {
+                         MemberImageService memberImageService, PasswordEncoder passwordEncoder,
+                         RefreshTokenService refreshTokenService, AiMemberEventClient aiMemberEventClient) {
         this.memberRepository = memberRepository;
         this.subscriptionService = subscriptionService;
         this.memberImageService = memberImageService;
+        this.passwordEncoder = passwordEncoder;
+        this.refreshTokenService = refreshTokenService;
+        this.aiMemberEventClient = aiMemberEventClient;
     }
 
     // AUTH-5 내 정보 조회
@@ -68,6 +84,52 @@ public class MemberService {
         saveMember(member);
 
         return memberImageService.toMemberResponse(member, subscriptionService.getCurrentPlanCode(member.getId()));
+    }
+
+    // AUTH-7 회원 탈퇴. 행은 지우지 않고 상태만 WITHDRAWN으로 바꾼다
+    // 검사 순서: 회원 확인(없음·탈퇴 401) → 비밀번호(틀리면 400) → 유료 구독 확인(미확인 409)
+    //  - 이용 제한 회원도 탈퇴할 수 있다
+    //  - 비밀번호를 먼저 보는 이유: 본인 확인 전에는 구독 여부를 알려 주지 않는다
+    // 트랜잭션 안: 상태·탈퇴 시각·사유 저장, 이미지 키 비우기
+    // 커밋 후: 이미지 파일 삭제(MemberImageService), Refresh Token 전체 삭제, AI 서비스에 탈퇴 알림
+    //  - 커밋 후 작업이 실패해도 탈퇴는 되돌리지 않고 로그만 남긴다 (탈퇴 회원은 이미 로그인·재발급이 막혀 있다)
+    @Transactional
+    public void withdraw(Long memberId, WithdrawMemberRequest request) {
+        Member member = memberRepository.findById(memberId)
+                .filter(found -> !found.isWithdrawn())
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        if (!passwordEncoder.matches(request.password(), member.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.PASSWORD_MISMATCH);
+        }
+        if (subscriptionService.hasActivePaidSubscription(memberId) && !request.isActiveSubscriptionConfirmed()) {
+            throw new BusinessException(ErrorCode.ACTIVE_SUBSCRIPTION_NOT_CONFIRMED);
+        }
+
+        memberImageService.apply(member, MemberImageType.PROFILE, null, true);
+        memberImageService.apply(member, MemberImageType.BACKGROUND, null, true);
+        member.withdraw(request.reason());
+        memberRepository.saveAndFlush(member);
+
+        afterCommit(memberId, member.getWithdrawnAt());
+    }
+
+    private void afterCommit(Long memberId, OffsetDateTime withdrawnAt) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    refreshTokenService.deleteAll(memberId);
+                } catch (RuntimeException e) {
+                    log.warn("탈퇴 회원 Refresh Token 삭제 실패 memberId={}: {}", memberId, e.toString());
+                }
+                try {
+                    aiMemberEventClient.notifyWithdrawn(memberId, withdrawnAt);
+                } catch (RuntimeException e) {
+                    // 나중에 다시 보낼 수 있도록 회원 ID와 탈퇴 시각을 남긴다
+                    log.warn("AI 서비스 탈퇴 알림 실패 memberId={}, withdrawnAt={}: {}", memberId, withdrawnAt, e.toString());
+                }
+            }
+        });
     }
 
     // 자기 닉네임을 그대로 보낸 경우는 위에서 걸러지므로, 여기서는 다른 회원과의 중복만 본다 (탈퇴 회원은 제외)
