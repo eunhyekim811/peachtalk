@@ -3,7 +3,8 @@
 - 관련 Jira: [S15P31C109-31](https://ssafy.atlassian.net/browse/S15P31C109-31) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신)
 - 담당: 윤성용
 - 상태: v3 (2026-10-28). **설계 기준은 `memory-strategy.md`(v1.1)이며, 이 문서와 어긋나면 그쪽을 따른다.** "미확정" 항목은 담당자 확인 후 갱신한다.
-- 코드·마이그레이션: `app/memory/models.py`와 `alembic/versions/0002_create_memory_tables.py`는 아직 v2(상태 열 하나 `status`, `event_at`, `is_deleted`) 기준이다. v3 마이그레이션은 **0002를 고치지 않고 후속 번호로 추가**한다(-145, 팀원 로컬에 0002가 이미 적용됐을 수 있다). 코드·테스트 정합은 -146, 임베딩 열은 -82, 작업 테이블은 작업·워커 티켓(신규 예정)에서 만든다.
+- 마이그레이션: `alembic/versions/0003_memory_version_state_and_event_date.py`(-145)가 이 문서의 2·4절 구조를 만든다. 0002는 팀원 로컬에 이미 적용됐을 수 있어 **고치지 않고** 0003으로 바꿨다. 임베딩 열은 -82, 작업 테이블은 작업·워커 티켓(신규 예정)에서 만든다.
+- 코드: `app/memory/models.py`는 아직 v2(상태 열 하나 `status`, `event_at`, `is_deleted`) 기준이다. -146에서 이 문서에 맞춘다.
 - 연습: `docs/memory_walkthrough.sql` (면접 예시를 SQL로 재현. v2 열 이름 기준이라 갱신 전)
 
 ## 1. 개념
@@ -65,7 +66,7 @@
 | version_status | TEXT | `current` / `superseded`. "이 사건의 최신 기록인가" |
 | event_state | TEXT, NULL 가능 | `scheduled` / `cancelled` / `done`. "그 일이 어떻게 됐나". **`schedule`에만 값이 있고 그 외 NULL** |
 | source_message_id | BIGINT | 근거가 된 사용자 메시지 ID (public 메시지 ID). 항상 **사용자** 메시지 |
-| evidence | 형식 미정(TEXT 또는 JSONB, -145에서 확정) | content의 각 부분을 뒷받침하는 발화를 "역할: 인용"으로. 원문을 다시 못 읽으니 유일한 근거. 사연은 캐릭터 발화도 들어간다. 삭제되면 비운다 |
+| evidence | JSONB, NULL 가능 | content의 각 부분을 뒷받침하는 발화 목록. 항목은 `{"role": "user" \| "assistant", "quote": "인용"}`. 원문을 다시 못 읽으니 유일한 근거. 사연은 캐릭터 발화도 들어간다. 삭제되면 비운다(NULL). TEXT 대신 JSONB로 둔 이유: 역할별로 꺼내 쓰기 쉽고 다시 쪼갤 필요가 없다 |
 | embedding | vector(1536) (-82에서 추가) | content 임베딩. 의미 검색용. 삭제되면 비운다 |
 | embedding_model | TEXT (-82에서 추가) | 임베딩을 만든 모델 이름. 모델을 바꾸면 옛 값을 구분하기 위해 |
 | created_at | TIMESTAMPTZ | 생성 시각 |
@@ -151,9 +152,9 @@ registered ─(응답 반환)─▶ queued ─(워커 집음)─▶ running ─�
 
 ## 4. DB가 보장하는 것 (제약조건)
 
-v3 제약은 -145에서 만든다. 현재 0002에 있는 것은 v2 제약(`ck_memory_versions_status`, `ux_memory_versions_active`)이다.
+아래는 0003(-145)에서 만든 제약이다. `memory_jobs`의 제약은 작업·워커 티켓에서 만든다.
 
-| 이름(안) | 규칙 |
+| 이름 | 규칙 |
 | --- | --- |
 | `memory_versions_event_id_fkey` | 없는 사건을 가리키는 버전은 만들 수 없다 |
 | `ck_memory_events_kind` | kind는 `schedule` / `preference` / `fact` / `episode` 중 하나 |
@@ -266,7 +267,6 @@ v2에 있던 미확정 4개 중 셋은 전략 문서 §8에서 닫혔다: 메시
 | 캐릭터 간 기억 공유 | 공유 안 함 | 팀·기업 |
 | `episode` 범위 | 사용자가 확정한 사연만. 캐릭터 발화만으로는 사건이 생기지 않음 | 팀 |
 | 임베딩 모델 | GMS `text-embedding-3-small`(1,536차원) 채택 제안. 거리 분포 확인 후 확정 | 김채원 (-82) |
-| `evidence` 열 형식 | TEXT 또는 JSONB | -145 |
 | `failed` 행 `payload` 보관 기간, `failed` 뒤 멈춤 정책, `registered` 회수 대기 시간 | 미정 (예: 회수 10분) | 윤성용, 평가 후 |
 | 삭제 잔존물 정리, 회원 탈퇴 시 ai 스키마 정리 | 후속 티켓 | 윤성용·김은혜 |
 
