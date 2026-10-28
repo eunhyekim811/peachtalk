@@ -14,3 +14,8 @@ export const characterMiniImages: Partial<Record<CharacterId, ImageSourcePropTyp
   niah: require('../../assets/characters/niah-mini.png'),
 };
 // API 연결 시 삭제 필요: 끝
+
+// Local profile framing only; keep the card position and other portraits unchanged.
+export const characterProfileImageScales: Partial<Record<CharacterId, number>> = {
+  ayaa: 1.12,
+};

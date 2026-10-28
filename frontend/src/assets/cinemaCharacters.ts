@@ -7,6 +7,7 @@ export type CinemaExpression = typeof CINEMA_EXPRESSION_KEYS[number];
 
 export interface CinemaPresentation {
   backgroundColor: string;
+  roomBackground?: ImageSourcePropType;
   accentColor: string;
   portraits: Record<CinemaExpression, ImageSourcePropType>;
   motion: { rise: number; zoom: number; upMs: number; downMs: number; nodDegrees: number };
@@ -16,6 +17,7 @@ export interface CinemaPresentation {
 // later be supplied by character configuration without changing the renderer.
 export const CINEMA_CHARACTERS: Partial<Record<CharacterId, CinemaPresentation>> = {
   ayaa: {
+    roomBackground: require('../../assets/cinema/bg-aya-v1.png'),
     backgroundColor: '#BCAEE1', accentColor: '#76549F',
     portraits: {
       neutral: require('../../assets/cinema/aya-cinema-face-clean-v5-neutral.png'),
@@ -27,6 +29,7 @@ export const CINEMA_CHARACTERS: Partial<Record<CharacterId, CinemaPresentation>>
     motion: { rise: 2, zoom: 0.008, upMs: 2800, downMs: 3200, nodDegrees: 0.45 },
   },
   komi: {
+    roomBackground: require('../../assets/cinema/bg-komi-v1.png'),
     backgroundColor: '#F6C6D9', accentColor: '#A83F70',
     portraits: {
       neutral: require('../../assets/cinema/komi-cinema-face-clean-v5-neutral.png'),
@@ -38,6 +41,7 @@ export const CINEMA_CHARACTERS: Partial<Record<CharacterId, CinemaPresentation>>
     motion: { rise: 2.4, zoom: 0.009, upMs: 2300, downMs: 2700, nodDegrees: 0.65 },
   },
   niah: {
+    roomBackground: require('../../assets/cinema/bg-nia-v1.png'),
     backgroundColor: '#C4E5DC', accentColor: '#287761',
     portraits: {
       neutral: require('../../assets/cinema/nia-cinema-face-clean-v5-neutral.png'),

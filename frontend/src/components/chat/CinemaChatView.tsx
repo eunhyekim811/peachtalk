@@ -8,6 +8,7 @@ import type { UserProfile } from '../../types/user';
 import { colors } from '../../theme/colors';
 import { Avatar } from '../common/Avatar';
 import { CharacterImage } from '../common/CharacterImage';
+import { ReplyPendingIndicator } from './ReplyPendingIndicator';
 import { CinemaCharacterPortrait } from './CinemaCharacterPortrait';
 import { getCinemaPresentation, CINEMA_EXPRESSIONS } from '../../assets/cinemaCharacters';
 import { Icon } from '../common/Icon';
@@ -21,16 +22,18 @@ interface CinemaChatViewProps {
   messages: ChatMessage[];
   settings: ChatRoomSettings;
   isLoading: boolean;
+  isReplyDelayed?: boolean;
   onPlayAudio: (message: ChatMessage) => void;
   onLongPress: (message: ChatMessage) => void;
   onRetry: (message: ChatMessage) => void;
 }
 
-export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, settings, isLoading, onPlayAudio, onLongPress, onRetry }) => {
+export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, settings, isLoading, isReplyDelayed, onPlayAudio, onLongPress, onRetry }) => {
   // Keep a message ID so returning to this view and newly arriving replies show the latest dialogue.
   const latestId = messages[messages.length - 1]?.id;
   const [activeId, setActiveId] = useState(latestId);
   const presentation = getCinemaPresentation(character.id);
+  const backgroundSource = settings.backgroundImageUri ? { uri: settings.backgroundImageUri } : presentation?.roomBackground;
   const [expression, setExpression] = useState(0);
   const [showExpressions, setShowExpressions] = useState(false);
   const [sceneHeight, setSceneHeight] = useState(600);
@@ -40,7 +43,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const foundIndex = messages.findIndex((message) => message.id === activeId);
   const index = foundIndex >= 0 ? foundIndex : messages.length - 1;
   const message = messages[index];
-  const isAi = message?.sender !== 'user';
+  const isAi = isLoading || message?.sender !== 'user';
   const canGoBack = index > 0;
   const canGoNext = index >= 0 && index < messages.length - 1;
   const isVoicePending = message?.voiceState === 'generating';
@@ -51,7 +54,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   return (
     <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]} onLayout={(event) => setSceneHeight(event.nativeEvent.layout.height)}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        {settings.backgroundImageUri && <Image source={{ uri: settings.backgroundImageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
+        {backgroundSource && <Image source={backgroundSource} style={StyleSheet.absoluteFill} resizeMode="cover" />}
         {presentation ? <CinemaCharacterPortrait key={character.id} characterId={character.id} characterName={character.name}
           expression={expression} reactionKey={message?.sender === 'ai' ? message.id : undefined} />
           : <CharacterImage character={character} style={styles.portrait} accessibilityLabel={`${character.name} 시네마 이미지`} />}
@@ -103,13 +106,12 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
             showsVerticalScrollIndicator
             keyboardShouldPersistTaps="handled"
           >
-            <Pressable onLongPress={() => message && onLongPress(message)} delayLongPress={350} accessibilityLabel="시네마 대사">
+            {isLoading ? <ReplyPendingIndicator characterName={character.name} delayed={isReplyDelayed} /> : <Pressable onLongPress={() => message && onLongPress(message)} delayLongPress={350} accessibilityLabel="시네마 대사">
               <Text style={styles.dialogueText} accessibilityLiveRegion="polite">
                 {message?.text || '대화를 시작해 보세요.'}
               </Text>
-            </Pressable>
+            </Pressable>}
           </ScrollView>
-          {isLoading && <Text style={styles.typing}>{character.name}가 답장을 준비하고 있어요…</Text>}
           {message?.status === 'failed' && (
             <TouchableOpacity style={styles.retry} onPress={() => onRetry(message)} accessibilityRole="button" accessibilityLabel="메시지 재전송">
               <Icon name="refresh" color={colors.error} size={15} />
@@ -187,7 +189,6 @@ const styles = StyleSheet.create({
   dialogueCardCompact: { paddingTop: 18, paddingBottom: 6 },
   dialogueContent: { paddingBottom: 8 },
   dialogueText: { color: colors.textPrimary, fontSize: 18, lineHeight: 29, letterSpacing: -0.3 },
-  typing: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, marginBottom: 6 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 8 },
   controlsSpacer: { flex: 1 },
   audioButton: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, minHeight: 36, borderWidth: 1, borderColor: colors.peachBorder, backgroundColor: colors.peachLight, borderRadius: 20 },

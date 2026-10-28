@@ -2,7 +2,7 @@ import { Text } from '../../components/common/AppText';
 import React from 'react';
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 // API 연결 시 삭제 필요: 시작
-import { characterMiniImages } from '../../assets/characterImages';
+import { characterMiniImages, characterProfileImageScales } from '../../assets/characterImages';
 // API 연결 시 삭제 필요: 끝
 import { CharacterImage } from '../../components/common/CharacterImage';
 import { Icon } from '../../components/common/Icon';
@@ -30,7 +30,7 @@ export const CharacterProfileScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <CharacterImage character={character} resizeMode="contain" style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
+        <CharacterImage character={character} resizeMode="contain" imageScale={characterProfileImageScales[character.id] ?? 1} style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.headerButton}

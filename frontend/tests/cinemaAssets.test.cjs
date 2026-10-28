@@ -33,3 +33,13 @@ test('unknown external character IDs do not inherit another character sprite', (
     assert.equal(getCinemaPresentation(id), undefined);
   }
 });
+
+
+test('each character has a distinct existing sample room background', () => {
+  const backgrounds = ['ayaa', 'komi', 'niah'].map(id => getCinemaPresentation(id).roomBackground);
+  assert.equal(new Set(backgrounds).size, 3);
+  for (const file of backgrounds) {
+    assert.ok(file);
+    assert.equal(fs.readFileSync(file).subarray(1, 4).toString(), 'PNG');
+  }
+});

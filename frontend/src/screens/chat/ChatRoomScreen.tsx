@@ -56,6 +56,30 @@ const ChatRoomContent: React.FC = () => {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const sendLock = useRef(false);
+  const atBottom = useRef(true);
+  const lastReplyId = useRef<string | undefined>(undefined);
+  const [hasNewReply, setHasNewReply] = useState(false);
+  const [showLatestButton, setShowLatestButton] = useState(false);
+  const [isReplyDelayed, setIsReplyDelayed] = useState(false);
+  useEffect(() => {
+    setIsReplyDelayed(false);
+    if (!isLoading) return;
+    const timer = setTimeout(() => setIsReplyDelayed(true), 8000);
+    return () => clearTimeout(timer);
+  }, [isLoading]);
+  useEffect(() => {
+    const latest = [...messages].reverse().find(message => message.sender === 'ai');
+    if (latest?.id && latest.id !== lastReplyId.current && !atBottom.current) setHasNewReply(true);
+    lastReplyId.current = latest?.id;
+  }, [messages]);
+  const scrollToLatest = () => {
+    pendingSearch.current = null;
+    setHighlightedMessageId(null);
+    atBottom.current = true;
+    setHasNewReply(false);
+    setShowLatestButton(false);
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  };
   const [showSendNotice, setShowSendNotice] = useState(false);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'chat' | 'cinema'>('chat');
@@ -75,10 +99,32 @@ const ChatRoomContent: React.FC = () => {
   const refreshLock = useRef(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [pendingReply, setPendingReply] = useState<ChatMessage | null>(null);
+  const replyRowKeys = useRef(new Map<string, string>());
+  const followComposer = useRef(false);
+  const composeScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const displayedMessages = isLoading && pendingReply ? [...messages, pendingReply] : messages;
+
+  const handleComposerActivity = () => {
+    followComposer.current = true;
+    scrollToLatest();
+    if (composeScrollTimer.current) clearTimeout(composeScrollTimer.current);
+    composeScrollTimer.current = setTimeout(() => {
+      if (followComposer.current) flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }, 120);
+  };
+  useEffect(() => {
+    const keyboard = Keyboard.addListener('keyboardDidShow', handleComposerActivity);
+    return () => {
+      keyboard.remove();
+      if (composeScrollTimer.current) clearTimeout(composeScrollTimer.current);
+    };
+  }, []);
 
   const scrollToSearchResult = () => {
     if (!pendingSearch.current) return;
-    const index = messages.findIndex((message) => message.id === pendingSearch.current?.id);
+    const chronologicalIndex = displayedMessages.findIndex((message) => message.id === pendingSearch.current?.id);
+    const index = chronologicalIndex < 0 ? -1 : displayedMessages.length - 1 - chronologicalIndex;
     if (index >= 0) flatListRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.45 });
   };
 
@@ -137,6 +183,8 @@ const ChatRoomContent: React.FC = () => {
   };
 
   const showSentReply = (clientMessageId: string, reply: ChatMessage) => {
+    // The pending dots and the real answer use one stable list row.
+    if (reply.sender === 'ai') replyRowKeys.current.set(reply.id, `pending-${clientMessageId}`);
     setMessages((previous) => {
       const sent = previous.map((message) => message.id === clientMessageId
         ? { ...message, status: 'sent' as const } : message);
@@ -178,6 +226,11 @@ const ChatRoomContent: React.FC = () => {
     const clientMessageId = `msg-user-${Date.now()}`;
     pendingSearch.current = null;
     setHighlightedMessageId(null);
+    atBottom.current = true;
+    followComposer.current = true;
+    setHasNewReply(false);
+    setPendingReply({ id: `pending-${clientMessageId}`, characterId: character.id,
+      sender: 'ai', text: '', createdAt: new Date().toISOString(), status: 'sending', voiceState: 'none' });
     setIsLoading(true);
     setMessages((previous) => [...previous, {
       id: clientMessageId, characterId: character.id, sender: 'user', text,
@@ -191,11 +244,8 @@ const ChatRoomContent: React.FC = () => {
         clientMessageId,
       });
       showSentReply(clientMessageId, reply);
+      setIsLoading(false);
       await refreshMessages();
-      // 스크롤 최하단 이동
-      setTimeout(() => {
-        if (!pendingSearch.current) flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
     } catch {
       setMessages((previous) => previous.map((message) =>
         message.id === clientMessageId ? { ...message, status: 'failed' } : message));
@@ -220,6 +270,8 @@ const ChatRoomContent: React.FC = () => {
     if (sendLock.current) { setShowSendNotice(true); return; }
     if (refreshLock.current) return;
     sendLock.current = true;
+    setPendingReply({ id: `pending-${failedMsg.id}`, characterId: character.id,
+      sender: 'ai', text: '', createdAt: new Date().toISOString(), status: 'sending', voiceState: 'none' });
     setIsLoading(true);
     setSendError(null);
     setMessages((previous) => previous.map((message) =>
@@ -227,6 +279,7 @@ const ChatRoomContent: React.FC = () => {
     try {
       const reply = await chatService.retryMessage(character.id, failedMsg.id);
       showSentReply(failedMsg.id, reply);
+      setIsLoading(false);
       await refreshMessages();
     } catch (err: any) {
       setMessages((previous) => previous.map((message) =>
@@ -296,8 +349,6 @@ const ChatRoomContent: React.FC = () => {
       <View ref={headerRef} collapsable={false}>
         <AppHeader
         title={roomSettings.roomName}
-        subtitle="● 대화 중"
-        subtitleColor={colors.peachPrimary}
         leading={isCinema ? undefined : <Avatar
           size={42}
           // API 연결 시 복원: imageUrl={character.profileImageUrl}
@@ -341,6 +392,7 @@ const ChatRoomContent: React.FC = () => {
           messages={messages}
           settings={roomSettings}
           isLoading={isLoading}
+          isReplyDelayed={isReplyDelayed}
           onPlayAudio={handlePlayAudio}
           onLongPress={handleLongPressMessage}
           onRetry={handleRetry}
@@ -359,11 +411,12 @@ const ChatRoomContent: React.FC = () => {
         {/* 대화 메시지 목록 FlatList */}
         <FlatList
         ref={flatListRef}
-        data={messages}
-        keyExtractor={(item) => item.id}
+        inverted
+        data={[...displayedMessages].reverse()}
+        keyExtractor={(item) => replyRowKeys.current.get(item.id) || item.id}
         renderItem={({ item, index }) => (
           <View>
-          {(index === 0 || new Date(messages[index - 1].createdAt).toDateString() !== new Date(item.createdAt).toDateString()) && (
+          {(index === displayedMessages.length - 1 || new Date(displayedMessages[displayedMessages.length - index - 2].createdAt).toDateString() !== new Date(item.createdAt).toDateString()) && (
             <View style={styles.dateHeader}><View style={styles.datePill}>
               <Text style={styles.dateText}>{new Date(item.createdAt).toLocaleDateString('ko-KR', {
                 year: 'numeric', month: 'long', day: 'numeric', weekday: 'long',
@@ -378,23 +431,32 @@ const ChatRoomContent: React.FC = () => {
             onPlayAudio={handlePlayAudio}
             onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: character.id })}
             isHighlighted={item.id === highlightedMessageId}
+            isPending={isLoading && item.id === pendingReply?.id}
+            isReplyDelayed={isReplyDelayed}
           />
           </View>
         )}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode="none"
         ListEmptyComponent={<Text style={styles.emptyText}>첫 메시지를 보내 대화를 시작해보세요.</Text>}
-        ListFooterComponent={isLoading ? <Text style={styles.typingText}>{character.name}가 입력하고 있어요…</Text> : null}
+        scrollEventThrottle={100}
+        onScrollBeginDrag={() => { followComposer.current = false; }}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
+        onScroll={({ nativeEvent: { contentOffset } }) => {
+          atBottom.current = followComposer.current || contentOffset.y < 24;
+          setShowLatestButton(!atBottom.current);
+          if (atBottom.current) setHasNewReply(false);
+        }}
         onLayout={() => {
-          // 키보드로 보이는 높이가 줄어도 마지막 메시지가 입력창 위에 오게 한다.
-          if (!pendingSearch.current && !highlightedMessageId) {
-            flatListRef.current?.scrollToEnd({ animated: false });
+          // Inverted offset 0 anchors the final line above the composer, including keyboard resize.
+          if ((followComposer.current || atBottom.current) && !pendingSearch.current && !highlightedMessageId) {
+            flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
           }
         }}
         onContentSizeChange={() => {
           if (pendingSearch.current) scrollToSearchResult();
-          else if (!highlightedMessageId) flatListRef.current?.scrollToEnd({ animated: false });
+          else if ((followComposer.current || atBottom.current) && !highlightedMessageId) flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
           const request = pendingSearch.current;
@@ -405,6 +467,10 @@ const ChatRoomContent: React.FC = () => {
           searchScrollTimer.current = setTimeout(scrollToSearchResult, 150);
         }}
         />
+        {showLatestButton && !atBottom.current && !followComposer.current && <TouchableOpacity style={styles.newReply} onPress={scrollToLatest} hitSlop={7}
+          accessibilityRole="button" accessibilityLabel={hasNewReply ? "새 답변으로 이동" : "최신 대화로 이동"}>
+          <Text style={styles.newReplyText}>{hasNewReply ? '새 메시지 ↓' : '최신 대화로 ↓'}</Text>
+        </TouchableOpacity>}
       </View>
       )}
 
@@ -426,9 +492,12 @@ const ChatRoomContent: React.FC = () => {
       {sendError && <Text style={styles.sendError} accessibilityRole="alert">{sendError}</Text>}
       {/* 둥근 Capsule 형태의 입력창 */}
       <ChatInput
+        draftKey={character.id}
+        onComposerActivity={handleComposerActivity}
         onSend={handleSendMessage}
         isLoading={isLoading}
-        disabled={isHistoryLoading || !!historyError || isRefreshing}
+        disabled={isHistoryLoading || !!historyError}
+        sendDisabled={isRefreshing}
         onSendBlocked={() => setShowSendNotice(true)}
         remainingQuota={30}
       />
@@ -436,7 +505,7 @@ const ChatRoomContent: React.FC = () => {
       <SlideDownNotice
         visible={showSendNotice}
         onHidden={() => setShowSendNotice(false)}
-        message="잠시 후에 이용해주세요."
+        message="답장을 기다리고 있어요. 다음 메시지는 미리 작성할 수 있어요."
       />
 
       <SlideDownNotice
@@ -515,7 +584,8 @@ const styles = StyleSheet.create({
   refreshButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
   refreshButtonText: { color: colors.peachPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
   sendError: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, color: colors.error, backgroundColor: colors.backgroundSecondary, fontSize: fontSize.xs },
-  typingText: { padding: spacing.lg, color: colors.textSecondary, fontSize: fontSize.xs },
+  newReply: { position: 'absolute', bottom: 6, alignSelf: 'center', minHeight: 30, justifyContent: 'center', paddingVertical: 2, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.bubbleAiBg, borderWidth: 1, borderColor: colors.peachBorder },
+  newReplyText: { color: colors.peachPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.medium },
 });
 
 export default ChatRoomScreen;

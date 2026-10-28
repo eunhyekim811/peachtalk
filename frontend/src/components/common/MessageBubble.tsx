@@ -5,12 +5,14 @@ import {
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { ChatMessage } from '../../types/chat';
 import { Character } from '../../types/character';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
+import { ReplyPendingIndicator } from '../chat/ReplyPendingIndicator';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 // API 연결 시 삭제 필요: 시작
@@ -25,6 +27,8 @@ interface MessageBubbleProps {
   onPlayAudio?: (message: ChatMessage) => void;
   onProfilePress?: () => void;
   isHighlighted?: boolean;
+  isPending?: boolean;
+  isReplyDelayed?: boolean;
 }
 
 const formatBubbleTime = (isoString: string): string => {
@@ -48,8 +52,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onPlayAudio,
   onProfilePress,
   isHighlighted = false,
+  isPending = false,
+  isReplyDelayed = false,
 }) => {
   const isAi = message.sender === 'ai';
+  const { width } = useWindowDimensions();
+  // Both senders get the same text width, reserving avatar and timestamp space explicitly.
+  const bubbleMaxWidth = Math.max(80, width - spacing.lg - spacing.sm - 42 - spacing.sm - 48);
+  const wrapperMaxWidth = width - spacing.lg - spacing.sm - (isAi ? 42 + spacing.sm : 0);
   const timeText = formatBubbleTime(message.createdAt);
 
   return (
@@ -82,7 +92,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       )}
 
       {/* 메시지 영역 */}
-      <View style={[styles.bubbleWrapper, isAi ? styles.bubbleWrapperAi : styles.bubbleWrapperUser]}>
+      <View style={[styles.bubbleWrapper, { maxWidth: wrapperMaxWidth }, isAi ? styles.bubbleWrapperAi : styles.bubbleWrapperUser]}>
         {isAi && (
           <Text style={[styles.aiSenderName, { color: character.themeColor }]}>
             {character.name}
@@ -115,23 +125,28 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           {/* 말풍선 본문 */}
           <TouchableOpacity
             activeOpacity={0.85}
-            onLongPress={() => onLongPress && onLongPress(message)}
+            disabled={isPending}
+            onLongPress={() => !isPending && onLongPress && onLongPress(message)}
             delayLongPress={300}
             style={[
               styles.bubble,
+              { maxWidth: bubbleMaxWidth },
               isAi ? styles.bubbleAi : styles.bubbleUser,
               message.status === 'failed' && styles.bubbleFailed,
               isHighlighted && styles.bubbleHighlighted,
             ]}
           >
-            <Text
+            {isPending ? <ReplyPendingIndicator characterName={character.name} delayed={isReplyDelayed} /> : <Text
+              textBreakStrategy="simple"
+              lineBreakStrategyIOS="none"
+              android_hyphenationFrequency="none"
               style={[
                 styles.messageText,
                 isAi ? styles.messageTextAi : styles.messageTextUser,
               ]}
             >
               {message.text}
-            </Text>
+            </Text>}
 
             {/* 음성 메시지 플레이어 슬롯 (AI 메시지일 때) */}
             {/* 정책 확정 전 임시 숨김. 확정 후 주석을 해제합니다.
@@ -172,7 +187,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </TouchableOpacity>
 
           {/* AI 메시지 타임스탬프 (우측) */}
-          {isAi && (
+          {isAi && !isPending && (
             <View style={styles.aiMetaContainer}>
               <Text style={styles.timeText}>{timeText}</Text>
             </View>
@@ -186,7 +201,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 const styles = StyleSheet.create({
   rowContainer: {
     marginVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.sm,
     flexDirection: 'row',
   },
   rowAi: {
@@ -201,7 +217,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   bubbleWrapper: {
-    maxWidth: '84%',
     flexShrink: 1,
   },
   bubbleWrapperAi: {
@@ -222,9 +237,12 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   bubble: {
-    paddingHorizontal: spacing.md,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm,
     paddingVertical: spacing.md + 2,
     borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'transparent',
     flexShrink: 1,
   },
   bubbleAi: {
@@ -235,6 +253,7 @@ const styles = StyleSheet.create({
   },
   bubbleUser: {
     backgroundColor: colors.bubbleUserBg,
+    borderColor: colors.bubbleUserBorder,
     borderTopRightRadius: 24,
   },
   bubbleFailed: {

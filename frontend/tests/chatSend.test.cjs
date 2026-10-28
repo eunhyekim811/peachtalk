@@ -44,19 +44,43 @@ async function main() {
   find(renderInput(busy), 'Button').props.onPress();
   assert.equal(blocked, 1); assert.equal(accepted, 1);
   assert.equal(find(renderInput(busy), 'TextInput').props.editable, true);
+  const refreshingInput = { ...props, sendDisabled: true };
+  assert.equal(find(renderInput(refreshingInput), 'TextInput').props.editable, true);
+  const attemptsBeforeRefresh = accepted;
+  find(renderInput(refreshingInput), 'Button').props.onPress();
+  assert.equal(accepted, attemptsBeforeRefresh);
+  // Leaving and remounting a room restores its own unsent draft, never another room's.
+  slots = []; cursor = 0;
+  const draftProps = { draftKey: 'nia', onSend: () => false };
+  find(renderInput(draftProps), 'TextInput').props.onChangeText('니아에게 쓰던 초안');
+  slots = []; cursor = 0;
+  assert.equal(find(renderInput({ ...draftProps, draftKey: 'aya' }), 'TextInput').props.value, '');
+  slots = []; cursor = 0;
+  assert.equal(find(renderInput(draftProps), 'TextInput').props.value, '니아에게 쓰던 초안');
+  find(renderInput(draftProps), 'Button').props.onPress();
+  slots = []; cursor = 0;
+  assert.equal(find(renderInput(draftProps), 'TextInput').props.value, '니아에게 쓰던 초안');
+  find(renderInput({ ...draftProps, onSend: () => true }), 'Button').props.onPress();
+  slots = []; cursor = 0;
+  assert.equal(find(renderInput(draftProps), 'TextInput').props.value, '');
+  assert.equal(find(renderInput(draftProps), 'TextInput').props.submitBehavior, 'newline');
   // 실제 화면 핸들러를 같은 렌더의 콜백으로 100번 호출: state 재렌더 전 경쟁을 재현한다.
   slots = []; cursor = 0;
-  let resolveSend, calls = 0, failRefresh = true;
+  let resolveSend, calls = 0, failRefresh = true, copied = null;
+  let waitForRefresh = false, resolveRefresh;
+  const refreshPending = new Promise(resolve => { resolveRefresh = resolve; });
   const reply = { id: 'ai-1', characterId: 'komi', sender: 'ai', text: '안녕!', status: 'sent' };
   let refreshed = [reply];
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
     'react-native': native,
+    '../../assets/cinemaCharacters': { getCinemaPresentation: () => undefined },
+    'expo-clipboard': { setStringAsync: async text => { copied = text; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../state/AppContext': { useApp: () => ({ characters: [{ id: 'komi', name: '코미' }],
       user: { name: '신' }, chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }), useNavigation: () => ({}) },
-    '../../services/chatService': { chatService: { sendMessage: () => { calls++; return sending; }, getMessages: async () => { if (failRefresh) throw new Error('synthetic refresh failure'); return refreshed; } } },
+    '../../services/chatService': { chatService: { sendMessage: () => { calls++; return sending; }, getMessages: async () => { if (waitForRefresh) await refreshPending; if (failRefresh) throw new Error('synthetic refresh failure'); return refreshed; } } },
   }, '\nexports.testContent = ChatRoomContent;').testContent;
   slots[2] = false;
   const renderScreen = () => { cursor = 0; return screen({}); };
@@ -64,11 +88,21 @@ async function main() {
   assert.equal(send('첫 메시지'), true);
   for (let i = 0; i < 100; i++) assert.equal(send('후속 메시지'), false);
   assert.equal(calls, 1);
+  const waitingList = find(renderScreen(), 'FlatList');
+  assert.equal(waitingList.props.inverted, true);
+  const waitingMessage = waitingList.props.data[0];
+  assert.equal(waitingMessage.sender, 'ai');
+  const waitingKey = waitingList.props.keyExtractor(waitingMessage);
+  const waitingRow = waitingList.props.renderItem({ item: waitingMessage, index: 0 });
+  assert.equal(find(waitingRow, 'MessageBubble').props.isPending, true);
+  assert.equal(waitingList.props.ListFooterComponent, undefined);
   assert.equal(find(renderScreen(), 'SlideDownNotice').props.visible, true);
   resolveSend(reply); await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(renderScreen(), 'ChatInput').props.isLoading, false);
   let tree = renderScreen();
   const shown = find(tree, 'FlatList').props.data;
+  assert.equal(find(tree, 'FlatList').props.keyExtractor(shown.find(message => message.sender === 'ai')), waitingKey);
+  assert.equal(shown.some(message => message.id === waitingMessage.id), false);
   assert.equal(shown.find(message => message.sender === 'user').status, 'sent');
   assert.equal(shown.find(message => message.sender === 'ai').text, '안녕!');
   const refreshButton = find(tree, 'Button');
@@ -86,8 +120,48 @@ async function main() {
   assert.equal(calls, 1);
   assert.ok(!JSON.stringify(renderScreen()).includes('최신 대화를 불러오지 못했어요.'));
 
+  const list = find(renderScreen(), 'FlatList');
+  list.props.onScrollBeginDrag();
+  list.props.onScroll({ nativeEvent: { layoutMeasurement: { height: 400 }, contentOffset: { y: 500 }, contentSize: { height: 1400 } } });
+  const latestButton = find(renderScreen(), 'Button');
+  assert.equal(latestButton.props.accessibilityLabel, '최신 대화로 이동');
+  list.props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
+  assert.ok(!JSON.stringify(renderScreen()).includes('최신 대화로 이동'));
+  list.props.onScroll({ nativeEvent: { contentOffset: { y: 500 } } });
+  find(renderScreen(), 'Button').props.onPress();
+  assert.ok(!JSON.stringify(renderScreen()).includes('최신 대화로 이동'));
+  let scrollCalls = 0;
+  const scrollingList = find(renderScreen(), 'FlatList');
+  scrollingList.props.ref.current = { scrollToOffset: options => { assert.equal(options.offset, 0); scrollCalls++; } };
+  scrollingList.props.onScrollBeginDrag();
+  scrollingList.props.onScroll({ nativeEvent: { layoutMeasurement: { height: 400 }, contentOffset: { y: 500 }, contentSize: { height: 1400 } } });
+  scrollingList.props.onLayout();
+  assert.equal(scrollCalls, 0); // Reading old messages should keep its position.
+  find(renderScreen(), 'ChatInput').props.onComposerActivity();
+  assert.equal(scrollCalls, 1); // Typing resumes following even after reading old messages.
+  scrollingList.props.onScroll({ nativeEvent: { layoutMeasurement: { height: 200 }, contentOffset: { y: 500 }, contentSize: { height: 1400 } } });
+  scrollingList.props.onLayout();
+  assert.ok(!JSON.stringify(renderScreen()).includes('최신 대화로 이동'));
+  assert.equal(scrollCalls, 2); // Keyboard resize must follow even if its scroll event cleared atBottom.
+  scrollingList.props.ref.current = null;
+
+  waitForRefresh = true;
   assert.equal(find(renderScreen(), 'ChatInput').props.onSend('다음 정상 메시지'), true);
   assert.equal(calls, 2);
+  await new Promise(resolve => setImmediate(resolve));
+  const inputDuringRefresh = find(renderScreen(), 'ChatInput').props;
+  assert.equal(inputDuringRefresh.disabled, false); // Refresh must not blur the editable composer.
+  assert.equal(inputDuringRefresh.sendDisabled, true);
+  assert.equal(inputDuringRefresh.isLoading, false);
+  resolveRefresh();
+  await new Promise(resolve => setImmediate(resolve));
+  const bubble = load('src/components/common/MessageBubble.tsx', { 'react-native': native }).MessageBubble;
+  const pendingBubble = bubble({ message: waitingMessage, character: { id: 'komi', name: '코미' }, isPending: true });
+  assert.ok(find(pendingBubble, 'Avatar'));
+  assert.ok(find(pendingBubble, 'ReplyPendingIndicator'));
+  const completedBubble = bubble({ message: reply, character: { id: 'komi', name: '코미' } });
+  assert.ok(find(completedBubble, 'Avatar'));
+  assert.equal(find(completedBubble, 'ReplyPendingIndicator'), undefined);
   console.log('Send UI checks passed: first-only concurrency, rejection draft, busy notice, unlock. Hook harness; no device rendering.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
