@@ -3,6 +3,7 @@
 import argparse
 
 from app.core.errors import AppError
+from app.guardrail.error_notices import print_error_notice
 from app.guardrail.model_client import GmsModelClient, get_model_client
 from app.guardrail.prompts import TERM_DETECTION_PROMPT
 from app.guardrail.service import result_from_verdict
@@ -35,7 +36,7 @@ def run(client: GmsModelClient, *, show_usage: bool = False) -> int:
             try:
                 verdict = client.inspect(TERM_DETECTION_PROMPT, text, on_usage=usage.update)
             except AppError as exc:
-                print(f"ERROR [{exc.code}]: {exc.message}")
+                print_error_notice(exc)
                 if exc.code == "GUARDRAIL_NOT_CONFIGURED":
                     return 1
                 if show_usage and usage:
@@ -59,7 +60,7 @@ def main() -> int:
     try:
         client = get_model_client()
     except AppError as exc:
-        print(f"ERROR [{exc.code}]: {exc.message}")
+        print_error_notice(exc)
         return 1
     return run(client, show_usage=args.show_usage)
 

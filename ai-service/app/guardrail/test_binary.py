@@ -174,7 +174,8 @@ def test_cli_error_is_not_reported_as_no(gms, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
     assert cli.run(client) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert any("ERROR [GUARDRAIL_INVALID_RESULT]" in line for line in lines)
+    assert any(line.startswith("[알림] 검사 결과를 확인하지 못했습니다.") for line in lines)
+    assert "[검사 미완료] 통과 처리하지 않았습니다." in lines
     assert "No" not in lines
     assert not any(line.startswith('{"blocked"') for line in lines)
 
