@@ -1,4 +1,4 @@
-"""기억 저장·조회 API 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤). HTTP 요청·응답 모양과 상태 코드를 확인한다.
+"""기억 저장·조회·변경 API 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 변경 추가). HTTP 요청·응답 모양과 상태 코드를 확인한다.
 
 규칙 자체는 test_memory_service.py에서 확인한다. 여기서는 주소·검증·직렬화·오류 형식을 본다.
 실제 개발 DB를 쓰고, 끝나면 되돌린다.
@@ -164,3 +164,91 @@ def test_bad_requests_are_422_in_common_format(client: TestClient, method: str, 
     body = response.json()
     assert body["code"] == "VALIDATION_ERROR"
     assert set(body) == {"code", "message"}
+
+
+# --- 정정·취소·완료 API (S15P31C109-78) ---------------------------------------------
+
+
+def _change_body(action: str, source_message_id: int, **fields) -> dict:
+    return {"user_id": USER_A, "character_id": CHAR_1, "action": action, "source_message_id": source_message_id, **fields}
+
+
+def test_correct_then_cancel_via_api(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+
+    corrected = client.post(
+        f"/memory/events/{interview_id}/changes",
+        json=_change_body(
+            "correct", 125, content="10월 21일 오후 2시 피치회사 면접", changed_fields=["event_date"], event_date="2026-10-21"
+        ),
+    )
+    assert corrected.status_code == 200, corrected.json()
+    assert corrected.json()["outcome"] == "applied"
+    assert corrected.json()["fact"]["event_date"] == "2026-10-21"
+    assert corrected.json()["fact"]["event_time"] == "14:00"  # 시각은 기존 값 그대로
+
+    cancelled = client.post(f"/memory/events/{interview_id}/changes", json=_change_body("cancel", 130))
+    assert cancelled.status_code == 200
+    assert cancelled.json()["fact"]["event_state"] == "cancelled"
+    assert cancelled.json()["fact"]["version"] == 3
+
+    history = client.get(f"/memory/events/{interview_id}/versions", params={"user_id": USER_A, "character_id": CHAR_1})
+    assert [(v["version"], v["version_status"], v["event_state"]) for v in history.json()["versions"]] == [
+        (1, "superseded", "scheduled"),
+        (2, "superseded", "scheduled"),
+        (3, "current", "cancelled"),
+    ]
+
+
+def test_stale_change_is_200_with_outcome(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+    client.post(f"/memory/events/{interview_id}/changes", json=_change_body("cancel", 130))
+
+    response = client.post(
+        f"/memory/events/{interview_id}/changes",
+        json=_change_body("correct", 125, content="10월 21일 피치회사 면접", changed_fields=["event_date"], event_date="2026-10-21"),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["outcome"] == "stale"
+    assert response.json()["fact"]["event_state"] == "cancelled"
+
+
+def test_cancel_on_preference_is_400(client: TestClient) -> None:
+    spicy_id = _post_message_101(client)[1]["event_id"]
+
+    response = client.post(f"/memory/events/{spicy_id}/changes", json=_change_body("cancel", 125))
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "MEMORY_CHANGE_NOT_SCHEDULE"
+
+
+def test_change_on_someone_elses_event_is_404(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+
+    response = client.post(
+        f"/memory/events/{interview_id}/changes", json={**_change_body("cancel", 130), "user_id": USER_B}
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "MEMORY_EVENT_NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _change_body("correct", 125),  # correct인데 content 없음
+        _change_body("cancel", 130, event_date="2026-10-21"),  # cancel에 날짜
+        _change_body("delete", 140),  # 삭제는 -147, 이 주소에서는 받지 않음
+        _change_body("correct", 125, content="x", changed_fields=["event_time"], event_time="15:00", target_event_id=1),  # 모르는 필드
+        _change_body("correct", 125, content="x", event_date="2026-10-21"),  # 값은 보냈는데 changed_fields에 없음
+        _change_body("correct", 125, content="x", changed_fields=["event_date"]),  # 날짜를 바꾼다면서 값이 없음
+        _change_body("correct", 125, content="x", changed_fields=["content"]),  # 목록에 넣을 수 없는 항목
+        _change_body("correct", 0, content="x"),  # 메시지 ID 0
+    ],
+)
+def test_bad_change_requests_are_422(client: TestClient, body: dict) -> None:
+    response = client.post("/memory/events/1/changes", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"

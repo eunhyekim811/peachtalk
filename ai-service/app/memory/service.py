@@ -2,14 +2,20 @@
 
 라우터는 요청을 받아 여기로 넘기기만 한다. DB 작업과 규칙 검사는 여기서 한다.
 
-현재 범위 (S15P31C109-77, -146에서 v3 열로 맞춤): 사건 생성, 활성 기억 조회, 사건 이력 조회.
-정정·취소·완료는 S15P31C109-78, 삭제는 -147, 추출은 -79, 조회 깔때기는 -80에서 추가한다.
+현재 범위: 사건 생성, 활성 기억 조회, 사건 이력 조회(S15P31C109-77, -146에서 v3 열로 맞춤),
+정정·취소·완료 적용(-78). 삭제는 -147, 재적용·롤백 복구·보류는 -148, 추출은 -79, 조회 깔때기는 -80에서 추가한다.
 
 규칙 (자세한 내용은 docs/memory-schema.md)
 - 조회는 항상 user_id·character_id를 함께 조건으로 건다. 다른 사용자·캐릭터의 기억은 보이지 않는다.
 - "활성 기억"은 deleted_at IS NULL인 사건의 version_status='current' 버전이다.
   취소·완료된 일정도 current로 남으므로 포함되고, event_state로 구분한다.
 - 남의 사건, 삭제된 사건, 없는 사건은 모두 같은 404로 답한다. 존재 여부를 드러내지 않기 위해서다.
+- 변경(정정·취소·완료)은 행을 고치지 않고 새 버전을 더한다. 기존 current를 superseded로 바꾼 뒤 새 current를 넣는다.
+  순서가 중요하다. INSERT가 먼저면 "current 최대 하나" 인덱스에 걸린다.
+- 변경 전에 사건 행을 잠근다(SELECT ... FOR UPDATE). 같은 사건에 두 변경이 동시에 오면 한쪽이 기다렸다가
+  상대가 만든 current를 읽고 그 위에 적용한다. 그래서 125(날짜)와 126(시각)이 겹쳐도 21일 15:00이 된다.
+- 순서 검사: 변경의 source_message_id가 events.last_source_message_id보다 커야 적용한다.
+  작으면 늦게 도착한 옛 결과(stale), 같으면 이미 반영한 메시지(already_applied)라 아무것도 바꾸지 않는다.
 - 일정의 event_date·event_time은 시간대 없는 벽시계 값이라 변환 없이 그대로 내보낸다.
   created_at 같은 "순간" 값만 설정 시간대(APP_TIMEZONE)로 바꿔 내보낸다. DB는 UTC로 돌려줄 수 있다.
 """
@@ -27,6 +33,8 @@ from app.core.errors import AppError
 from app.memory.models import MemoryEvent, MemoryVersion
 from app.memory.schemas import (
     EvidenceItem,
+    MemoryChangeResult,
+    MemoryEventChange,
     MemoryEventCreate,
     MemoryEventHistory,
     MemoryEventList,
@@ -116,6 +124,100 @@ def create_event(session: Session, request: MemoryEventCreate) -> MemoryFact:
         fact = _to_fact(event, version)
         session.commit()
     return fact
+
+
+def _current_version(event: MemoryEvent) -> MemoryVersion:
+    """사건의 current 버전. "반드시 하나"는 코드가 지키는 규칙이라 없으면 데이터 손상으로 본다."""
+    for version in event.versions:
+        if version.version_status == "current":
+            return version
+    raise AppError("MEMORY_EVENT_CORRUPT", "현재 버전이 없는 기억 사건입니다.", status_code=500)
+
+
+def apply_change(
+    session: Session, event_id: int, request: MemoryEventChange
+) -> MemoryChangeResult:
+    """기존 사건에 정정·취소·완료를 새 버전으로 적용한다 (S15P31C109-78, 전략 문서 §5.2·§5.3).
+
+    한 트랜잭션에서: 사건 행 잠금 → 순서 검사 → 기존 current를 superseded로 → 새 current INSERT
+    → last_source_message_id 갱신·pending_review 해제. 어느 단계든 실패하면 전부 되돌아간다.
+    LLM·임베딩 호출은 이 함수 밖에서 끝내 둔다(잠금 시간을 줄이기 위해).
+
+    정정은 changed_fields에 있는 항목만 요청 값을 쓰고, 목록 밖의 날짜·시각은 기존 current에서 가져온다(A안, 전략 §4.3).
+    목록에 event_time이 있고 값이 None이면 "시각 없음"으로 바꾼다. 목록·값의 형식 규칙은 스키마가 먼저 거른다.
+    cancel·done은 event_state만 바뀌고 content·날짜·시각은 기존 값을 유지한다(content는 줄 수 있다).
+    정정은 event_state를 건드리지 않는다. 취소된 일정을 다시 잡는 동작은 이 티켓 범위 밖이다.
+    """
+    with _db_errors():
+        # 잠금은 조회 조건에 넣는다. 꺼낸 뒤 비교하면 그 사이 다른 트랜잭션이 바꿀 수 있다.
+        event = session.scalar(
+            select(MemoryEvent)
+            .where(
+                MemoryEvent.id == event_id,
+                MemoryEvent.user_id == request.user_id,
+                MemoryEvent.character_id == request.character_id,
+                MemoryEvent.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if event is None:
+            raise AppError("MEMORY_EVENT_NOT_FOUND", "기억 사건을 찾을 수 없습니다.", status_code=404)
+
+        if request.action in ("cancel", "done") and event.kind != "schedule":
+            raise AppError(
+                "MEMORY_CHANGE_NOT_SCHEDULE",
+                f"{request.action}은 일정(schedule) 기억에만 적용할 수 있습니다.",
+                status_code=400,
+            )
+        if event.kind != "schedule" and request.changed_fields:
+            raise AppError(
+                "MEMORY_CHANGE_DATE_ON_NON_SCHEDULE",
+                f"{event.kind} 기억에는 날짜·시각이 없으므로 changed_fields를 비워야 합니다.",
+                status_code=400,
+            )
+
+        session.refresh(event, attribute_names=["versions"])  # 잠근 뒤의 최신 버전 목록을 읽는다
+        current = _current_version(event)
+
+        # 순서 검사. 같은 메시지면 재처리, 더 오래된 메시지면 늦게 도착한 옛 결과다.
+        last = event.last_source_message_id or 0
+        if request.source_message_id <= last:
+            outcome = "already_applied" if request.source_message_id == last else "stale"
+            unchanged = MemoryChangeResult(outcome=outcome, fact=_to_fact(event, current))
+            session.rollback()  # 아무것도 안 바꿨다. 잠금만 푼다.
+            return unchanged
+
+        # 새 버전 값. changed_fields에 있는 항목만 요청 값을 쓰고, 나머지는 기존 current에서 가져온다.
+        if request.action == "correct":
+            event_state = current.event_state
+            changed = request.changed_fields
+            event_date = request.event_date if "event_date" in changed else current.event_date
+            event_time = request.event_time if "event_time" in changed else current.event_time
+        else:
+            event_state = "cancelled" if request.action == "cancel" else "done"
+            event_date, event_time = current.event_date, current.event_time
+        content = request.content if request.content is not None else current.content
+
+        current.version_status = "superseded"
+        session.flush()  # UPDATE를 먼저 보낸다. 아니면 새 current INSERT가 유니크 인덱스에 걸린다.
+
+        new_version = MemoryVersion(
+            version=current.version + 1,
+            content=content,
+            event_date=event_date,
+            event_time=event_time,
+            version_status="current",
+            event_state=event_state,
+            evidence=[item.model_dump() for item in request.evidence] if request.evidence else None,
+            source_message_id=request.source_message_id,
+        )
+        event.versions.append(new_version)
+        event.last_source_message_id = request.source_message_id
+        event.pending_review = False
+        session.flush()
+        result = MemoryChangeResult(outcome="applied", fact=_to_fact(event, new_version))
+        session.commit()
+    return result
 
 
 def list_active_events(session: Session, user_id: int, character_id: int) -> MemoryEventList:
