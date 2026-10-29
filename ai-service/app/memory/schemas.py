@@ -6,6 +6,7 @@ DB 테이블(models.py)이 "저장하는 모양"이라면 여기는 "주고받�
 - 기억 Context(ContextRequest, MemoryContext): 기억 모듈 → 페르소나 모듈 (답변 생성 입력)
 - 기억 저장·조회(MemoryEventCreate, MemoryEventList, MemoryEventHistory): /memory/events API 입출력
 - 기억 변경(MemoryEventChange, MemoryChangeResult): 정정·취소·완료를 기존 사건에 적용하는 API 입출력 (S15P31C109-78)
+- 기억 삭제(MemoryDeleteResult): "잊어줘"로 사건을 비운 결과 (S15P31C109-147)
 
 형식·근거·정책 검증 중 "형식"을 여기서 맡는다. 근거·정책 검증은 service에서 한다.
 설계 배경은 docs/memory-schema.md, 페르소나 쪽 계약은 docs/memory-context-contract.md 참고.
@@ -350,6 +351,26 @@ class MemoryChangeResult(BaseModel):
 
     outcome: ChangeOutcome
     fact: MemoryFact
+
+
+DeleteOutcome = Literal["deleted", "stale"]
+
+
+class MemoryDeleteResult(BaseModel):
+    """"잊어줘" 삭제의 결과 (S15P31C109-147). 요청은 본문 없이 주소·쿼리로 받는다.
+
+    - deleted: 사건에 deleted_at을 적고 모든 버전의 content·evidence를 비웠다. 행은 뼈대로 남는다.
+    - stale: 이 사건에 더 나중 메시지가 이미 반영돼 있어 지우지 않았다. 사용자가 나중에 다시 말한 것은
+      새 동의로 보기 때문이다(전략 §5.5). 그 뒤 다시 "잊어줘"가 오면 그때 지운다.
+    이미 지운 사건·남의 사건·없는 사건은 결과가 아니라 404다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: DeleteOutcome
+    event_id: int
+    deleted_at: datetime | None = Field(default=None, description="지운 시각(설정 시간대). stale이면 None")
+    versions_cleared: int = Field(ge=0, description="content·evidence를 비운 버전 수. stale이면 0")
 
 
 class MemoryEventList(BaseModel):

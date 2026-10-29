@@ -13,6 +13,7 @@ from app.core.db import get_session
 from app.memory import service
 from app.memory.schemas import (
     MemoryChangeResult,
+    MemoryDeleteResult,
     MemoryEventChange,
     MemoryEventCreate,
     MemoryEventHistory,
@@ -76,3 +77,21 @@ def apply_change(
     적용하지 않은 경우(늦게 도착한 옛 결과, 같은 메시지 재처리)도 200이며 outcome으로 구분한다.
     """
     return service.apply_change(session, event_id, body)
+
+
+@router.delete(
+    "/events/{event_id}",
+    responses={404: {"description": "남의 사건, 이미 지운 사건, 없는 사건 (구분하지 않음)"}},
+)
+def delete_event(
+    event_id: Annotated[int, Path(gt=0, description="대상 사건 ID")],
+    user_id: UserId,
+    character_id: CharacterId,
+    source_message_id: Annotated[int, Query(gt=0, description="'잊어줘'라고 한 사용자 메시지 ID. 순서 검사 기준")],
+    session: SessionDep,
+) -> MemoryDeleteResult:
+    """"잊어줘"를 사건 단위로 적용한다 (S15P31C109-147). 행은 남기고 모든 버전의 내용·근거를 비운다.
+
+    더 나중 메시지가 이미 반영된 사건은 지우지 않고 200 + outcome=stale로 답한다.
+    """
+    return service.delete_event(session, event_id, user_id, character_id, source_message_id)
