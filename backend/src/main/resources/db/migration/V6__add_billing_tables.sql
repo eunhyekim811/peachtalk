@@ -48,8 +48,9 @@ CREATE TABLE auto_renewals (
                                CONSTRAINT ck_auto_renewals_billing_key CHECK (status = 'ENDED' OR billing_key_id IS NOT NULL),
                                CONSTRAINT ck_auto_renewals_canceled    CHECK (status <> 'CANCEL_SCHEDULED' OR canceled_at IS NOT NULL),
                                CONSTRAINT ck_auto_renewals_ended       CHECK ((status = 'ENDED') = (ended_at IS NOT NULL)),
+                               -- end_type IS NOT NULL을 따로 적는다: NULL IN (...)은 거짓이 아니라 NULL이라 CHECK를 통과해 버린다
                                CONSTRAINT ck_auto_renewals_end_type    CHECK (
-                                   (status = 'ENDED' AND end_type IN ('EXPIRED', 'PAYMENT_FAILED', 'WITHDRAWN'))
+                                   (status = 'ENDED' AND end_type IS NOT NULL AND end_type IN ('EXPIRED', 'PAYMENT_FAILED', 'WITHDRAWN'))
                                        OR (status <> 'ENDED' AND end_type IS NULL)
                                    )
 );
