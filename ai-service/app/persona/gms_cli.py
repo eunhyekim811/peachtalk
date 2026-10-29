@@ -4,6 +4,11 @@ import asyncio
 import json
 from contextlib import suppress
 from time import perf_counter
+from app.core.errors import AppError
+from app.guardrail.error_notices import print_error_notice
+from app.guardrail.model_client import get_model_client as get_guardrail_model_client
+from app.guardrail.schemas import InputInspectionRequest, OutputInspectionRequest
+from app.guardrail.service import GuardrailService
 from app.persona.cli_provider import get_reply_generator, ModelNotConfiguredError
 from app.persona.cli_schemas import ChatRequest
 from app.persona.prompt_builder import load_system_prompt
@@ -80,6 +85,13 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
     except Exception as error:
         show_error(error, stage="settings", started=setup_started)
         return 1
+    try:
+        guardrail_client = get_guardrail_model_client()
+        guardrail_client.validate_configuration()
+        guardrail = GuardrailService(guardrail_client)
+    except AppError as error:
+        print_error_notice(error)
+        return 1
     history = []
     automatic = True
 
@@ -91,13 +103,23 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
         try:
             messages = cli_messages(character, history, text=text, event=event, prompt_mode=prompt_mode)
             prepared = perf_counter()
+            input_check_ms = 0.0
+            if text is not None:
+                stage = "guardrail_input"
+                check_started = perf_counter()
+                inspection = await asyncio.to_thread(
+                    guardrail.check_input, InputInspectionRequest(text=text))
+                input_check_ms = (perf_counter() - check_started) * 1000
+                if inspection.blocked:
+                    print(f"[입력 차단] {inspection.message}")
+                    return False
             stage = "gms"
+            generation_started = perf_counter()
             def display(delta):
-                # Buffer transport deltas: partial emoji sequences never reach the screen.
-                # Actual guardrail inspection remains a separate, unconnected module.
+                # Keep all transport deltas private until the final text passes inspection.
                 pass
             notice = asyncio.create_task(delayed_notice(
-                lambda: first_text_at is not None, started=prepared)) if diagnostics else None
+                lambda: first_text_at is not None, started=generation_started)) if diagnostics else None
             try:
                 if stream and generator.settings.gms_protocol == "responses":
                     result = await generator.stream_result(messages, display)
@@ -108,22 +130,37 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                     notice.cancel()
                     with suppress(asyncio.CancelledError):
                         await notice
+            generated = perf_counter()
+            stage = "output"
             cleaned = clean_persona_text(result.text)
             if not cleaned:
                 raise GmsResponseError("empty_reply")
             result = result.model_copy(update={"text": cleaned})
-            completed = perf_counter()
+            stage = "guardrail_output"
+            check_started = perf_counter()
+            inspection = await asyncio.to_thread(
+                guardrail.check_output, OutputInspectionRequest(text=result.text))
+            output_check_ms = (perf_counter() - check_started) * 1000
+            if inspection.blocked:
+                print(f"[출력 차단] {inspection.message}")
+                return False
         except Exception as error:
             if preview_started:
                 print()
-            show_error(error, stage=stage, started=started,
-                first_text_ms=round((first_text_at-prepared)*1000) if first_text_at is not None else None)
+            if isinstance(error, AppError) and stage in {"guardrail_input", "guardrail_output"}:
+                print_error_notice(error)
+            elif stage in {"guardrail_input", "guardrail_output"}:
+                # Unapproved text must not be exposed through inspection error diagnostics.
+                print_error_notice(AppError("GUARDRAIL_INVALID_RESULT", "검사를 완료하지 못했습니다.", 502))
+            else:
+                show_error(error, stage=stage, started=started,
+                    first_text_ms=round((first_text_at-generation_started)*1000) if first_text_at is not None else None)
             print("[이력] 실패한 요청과 미완료 답변은 대화 이력에 추가하지 않았습니다.")
             return False
         if not preview_started:
             print(f"{character}: {result.text}")
         if show_metrics:
-            print(f"[event={event or 'user'}, model={result.model or 'unknown'}, input={result.prompt_tokens}, output={result.completion_tokens}, prepare_ms={(prepared-started)*1000:.1f}, gms_ms={(completed-prepared)*1000:.0f}, first_text_ms={round((first_text_at-prepared)*1000) if first_text_at is not None else 'buffered'}]")
+            print(f"[event={event or 'user'}, model={result.model or 'unknown'}, input={result.prompt_tokens}, output={result.completion_tokens}, prepare_ms={(prepared-started)*1000:.1f}, input_check_ms={input_check_ms:.0f}, gms_ms={(generated-generation_started)*1000:.0f}, output_check_ms={output_check_ms:.0f}, first_text_ms={round((first_text_at-generation_started)*1000) if first_text_at is not None else 'buffered'}]")
         if event is not None:
             remember_initiative(history, result.text)
         else:
@@ -137,7 +174,7 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
 
     async with generator.connection():
         print(f"[prompt_mode={prompt_mode}, character={character}, model={generator.settings.gms_model}, prompt_version={PROMPT_TEMPLATE_VERSION}]")
-        print("GMS 페르소나 대화: 우리가 작성한 설정 사용. 로컬 가드레일·장기기억·앱 푸시 미연결.")
+        print("GMS 페르소나 대화: 입력·출력 가드레일 연결. 개발용 캐릭터 설정 사용. 장기기억·앱 푸시 미연결.")
         print("/pause·/resume: 자동 선제발화 끄기·켜기, /reset: 초기화, /quit: 종료")
         if opening:
             await turn(event="opening")

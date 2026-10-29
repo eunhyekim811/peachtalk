@@ -18,6 +18,21 @@ from app.core.config import get_settings
 
 
 @pytest.fixture
+def allow_cli_guardrail(monkeypatch):
+    """기존 페르소나 검사에는 모의 판정을 사용한다. 연결 경로는 별도 검사한다."""
+    from app.guardrail.schemas import ModelVerdict
+
+    class Client:
+        def validate_configuration(self):
+            pass
+
+        def inspect(self, system_prompt, text):
+            return ModelVerdict("No")
+
+    monkeypatch.setattr("app.persona.gms_cli.get_guardrail_model_client", Client)
+
+
+@pytest.fixture
 def db_session() -> Iterator[Session]:
     url = get_settings().database_url
     if not url:
