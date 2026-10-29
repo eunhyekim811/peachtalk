@@ -4,7 +4,7 @@
 
 - 관련 Jira: [S15P31C109-28](https://ssafy.atlassian.net/browse/S15P31C109-28) 실행 환경, [S15P31C109-29](https://ssafy.atlassian.net/browse/S15P31C109-29) 구조·공통 설정, [S15P31C109-30](https://ssafy.atlassian.net/browse/S15P31C109-30) DB 연결
 - 현재 범위: 모듈 구조, 공통 설정, 공통 오류 형식, 자동 테스트, PostgreSQL·pgvector 연결, Alembic 마이그레이션
-- AI 기능·Docker 배포 설정은 아직 포함하지 않는다.
+- Docker 실행 구성은 [인프라 실행 안내](../infra/README.md), [AI Dockerfile](../infra/docker/ai/Dockerfile), [로컬 Compose](../infra/compose.local.yaml)에서 관리한다. 서버 구성·AI 기동 검증은 168·170번에서 진행하며 로컬 기동과 실제 기능 연동 성공은 구분한다.
 
 ## 구조
 
