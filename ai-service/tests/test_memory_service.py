@@ -1,19 +1,21 @@
-"""기억 저장·조회 로직 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
+"""기억 저장·조회·변경 로직 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 정정·취소·완료 추가). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
 
 면접 예시: 사용자 A가 캐릭터와 대화하며 메시지 101에서 일정 1개·취향 2개를 말한다.
 """
 
+import threading
 from datetime import date, datetime, time, timezone
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, delete, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.memory import service
 from app.memory.models import MemoryEvent, MemoryVersion
-from app.memory.schemas import EvidenceItem, MemoryEventCreate
+from app.memory.schemas import EvidenceItem, MemoryEventChange, MemoryEventCreate
 
 # 개발 DB에 다른 데이터가 있어도 섞이지 않도록 쓰지 않을 만한 큰 ID를 쓴다.
 USER_A = 990_001
@@ -261,3 +263,299 @@ def test_db_down_becomes_503_not_500() -> None:
 
     assert exc_info.value.code == "DB_UNAVAILABLE"
     assert exc_info.value.status_code == 503
+
+
+# --- 정정·취소·완료 (S15P31C109-78) ---------------------------------------------------
+# memory-schema.md §7의 -78 조건 다섯 줄을 그대로 옮겼다. 학습 예시: 101(19일 14:00) → 125(21일) → 126(15:00) → 130(취소).
+
+
+def _change(action: str, source_message_id: int, **fields) -> MemoryEventChange:
+    return MemoryEventChange(
+        user_id=USER_A, character_id=CHAR_1, action=action, source_message_id=source_message_id, **fields
+    )
+
+
+def _correct_125(content: str = "10월 21일 오후 2시 피치회사 면접") -> MemoryEventChange:
+    return _change("correct", 125, content=content, changed_fields=["event_date"], event_date=date(2026, 10, 21))
+
+
+def test_correct_keeps_time_when_only_date_changes(db_session: Session) -> None:
+    """125 '21일로 바뀌었어, 시간은 그대로야' → 21일 14:00. changed_fields 밖의 event_time은 기존 값을 가져온다(A안)."""
+    interview_id = _save_message_101(db_session)[0]
+
+    result = service.apply_change(db_session, interview_id, _correct_125())
+
+    assert result.outcome == "applied"
+    assert result.fact.version == 2
+    assert result.fact.event_date == date(2026, 10, 21)
+    assert result.fact.event_time == time(14, 0)
+    assert result.fact.event_state == "scheduled"
+    assert result.fact.source_message_id == 125
+
+    event = db_session.get(MemoryEvent, interview_id)
+    assert event.last_source_message_id == 125
+    assert [(v.version, v.version_status) for v in event.versions] == [(1, "superseded"), (2, "current")]
+    assert service.list_active_events(db_session, USER_A, CHAR_1).facts[0].version == 2
+
+
+def test_late_result_from_older_message_is_not_applied(db_session: Session) -> None:
+    """§7-1: 125 정정 뒤 101 쪽 결과가 늦게 와도 21일 14:00 유지."""
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(db_session, interview_id, _correct_125())
+
+    late = _change(
+        "correct", 101, content="10월 19일 오후 2시 피치회사 면접", changed_fields=["event_date"], event_date=date(2026, 10, 19)
+    )
+    result = service.apply_change(db_session, interview_id, late)
+
+    assert result.outcome == "stale"
+    assert result.fact.version == 2
+    assert result.fact.event_date == date(2026, 10, 21)
+    assert len(db_session.get(MemoryEvent, interview_id).versions) == 2
+
+
+def test_cancel_keeps_current_and_rejects_older_messages(db_session: Session) -> None:
+    """§7-2: 130 취소 → current는 cancelled. 101·125가 늦게 와도 그대로. 활성 조회에서 예정이 아니다."""
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(db_session, interview_id, _correct_125())
+
+    cancelled = service.apply_change(db_session, interview_id, _change("cancel", 130))
+    assert cancelled.outcome == "applied"
+    assert cancelled.fact.version == 3
+    assert cancelled.fact.event_state == "cancelled"
+    assert cancelled.fact.content == "10월 21일 오후 2시 피치회사 면접"  # 회상용으로 내용·시각을 보존한다
+    assert cancelled.fact.event_date == date(2026, 10, 21)
+    assert cancelled.fact.event_time == time(14, 0)
+
+    assert service.apply_change(db_session, interview_id, _correct_125()).outcome == "stale"
+    late_101 = _change(
+        "correct", 101, content="10월 19일 오후 2시 피치회사 면접", changed_fields=["event_date"], event_date=date(2026, 10, 19)
+    )
+    assert service.apply_change(db_session, interview_id, late_101).outcome == "stale"
+
+    facts = service.list_active_events(db_session, USER_A, CHAR_1).facts
+    interview = next(f for f in facts if f.event_id == interview_id)
+    assert interview.event_state == "cancelled"
+    assert [f.event_id for f in facts if f.event_state == "scheduled"] == []
+
+
+def test_done_marks_schedule_finished_but_keeps_it_for_recall(db_session: Session) -> None:
+    """§7-3: '면접 봤어' → current는 done. 예정은 아니고, 회상 조회(활성 목록)에는 상태와 함께 남는다."""
+    interview_id = _save_message_101(db_session)[0]
+
+    result = service.apply_change(db_session, interview_id, _change("done", 140))
+
+    assert result.outcome == "applied"
+    assert result.fact.event_state == "done"
+    assert result.fact.event_date == date(2026, 10, 19)
+    facts = service.list_active_events(db_session, USER_A, CHAR_1).facts
+    assert next(f for f in facts if f.event_id == interview_id).event_state == "done"
+
+
+def test_two_corrections_in_a_row_combine_date_and_time(db_session: Session) -> None:
+    """§7-4: 125(날짜 21일) → 126(시각 15:00) → 21일 15:00. 126의 목록에 날짜가 없으니 125가 만든 값을 가져온다."""
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(db_session, interview_id, _correct_125())
+
+    result = service.apply_change(
+        db_session,
+        interview_id,
+        _change("correct", 126, content="10월 21일 오후 3시 피치회사 면접", changed_fields=["event_time"], event_time=time(15, 0)),
+    )
+
+    assert result.outcome == "applied"
+    assert result.fact.version == 3
+    assert result.fact.event_date == date(2026, 10, 21)
+    assert result.fact.event_time == time(15, 0)
+
+
+def test_concurrent_correction_waits_for_the_row_lock_and_builds_on_the_new_current() -> None:
+    """§7-4의 "둘 다 옛 버전을 읽었어도": 125와 126이 동시에 와도 결과는 21일 15:00.
+
+    두 세션을 따로 연다. 첫 세션이 사건 행을 잠근 채로 있으면 두 번째 세션의 126은 잠금(FOR UPDATE)에 막혀 기다린다.
+    첫 세션이 125를 적용하고 commit한 뒤에야 126이 들어가고, 그때는 125가 만든 current를 읽는다.
+    savepoint 방식의 db_session으로는 두 연결을 못 만들므로 직접 연결하고, 끝에서 사건을 지운다.
+    """
+    url = get_settings().database_url
+    if not url:
+        pytest.skip("DATABASE_URL이 없어 DB 테스트를 건너뜁니다.")
+    engine = create_engine(url, connect_args={"connect_timeout": 3})
+    try:
+        engine.connect().close()
+    except OperationalError:
+        engine.dispose()
+        pytest.skip("DB에 연결할 수 없어 DB 테스트를 건너뜁니다.")
+
+    setup = Session(engine)
+    interview_id = service.create_event(
+        setup,
+        MemoryEventCreate(
+            user_id=USER_A,
+            character_id=CHAR_1,
+            kind="schedule",
+            event_key="interview:잠금테스트",
+            content="10월 19일 오후 2시 면접",
+            event_date=date(2026, 10, 19),
+            event_time=time(14, 0),
+            source_message_id=101,
+        ),
+    ).event_id
+    setup.close()
+
+    first = Session(engine)
+    second = Session(engine)
+    second_result: list = []
+
+    def run_second() -> None:
+        second_result.append(
+            service.apply_change(
+                second,
+                interview_id,
+                _change("correct", 126, content="10월 21일 오후 3시 면접", changed_fields=["event_time"], event_time=time(15, 0)),
+            )
+        )
+
+    try:
+        # 첫 세션이 잠금을 잡는다. (apply_change가 commit 직전에 멈춘 상태를 흉내 낸다.)
+        assert first.scalar(select(MemoryEvent).where(MemoryEvent.id == interview_id).with_for_update()) is not None
+
+        worker = threading.Thread(target=run_second)
+        worker.start()
+        worker.join(timeout=1.0)
+        assert worker.is_alive(), "두 번째 세션은 잠금이 풀릴 때까지 기다려야 한다"
+
+        first_result = service.apply_change(first, interview_id, _correct_125("10월 21일 오후 2시 면접"))
+        assert first_result.outcome == "applied"  # commit → 잠금 해제
+        worker.join(timeout=5.0)
+        assert not worker.is_alive()
+
+        assert second_result[0].outcome == "applied"
+        assert second_result[0].fact.version == 3
+        assert second_result[0].fact.event_date == date(2026, 10, 21)  # 125가 만든 날짜 위에
+        assert second_result[0].fact.event_time == time(15, 0)  # 126의 시각
+    finally:
+        first.close()
+        second.close()
+        with Session(engine) as cleanup:
+            # ORM의 session.delete는 자식 행의 event_id를 NULL로 만들려다 실패한다. SQL DELETE로 지우면 DB의 ondelete CASCADE가 versions도 지운다.
+            cleanup.execute(delete(MemoryEvent).where(MemoryEvent.id == interview_id))
+            cleanup.commit()
+        engine.dispose()
+
+
+def test_correct_with_date_only_keeps_time_none(db_session: Session) -> None:
+    """§7-5: 날짜만 말한 일정은 event_time NULL. 정정도 시각을 지어내지 않는다."""
+    trip = service.create_event(
+        db_session,
+        MemoryEventCreate(
+            user_id=USER_A,
+            character_id=CHAR_1,
+            source_message_id=102,
+            kind="schedule",
+            event_key="trip:부산",
+            content="10월 25일 부산 여행",
+            event_date=date(2026, 10, 25),
+        ),
+    )
+
+    result = service.apply_change(
+        db_session,
+        trip.event_id,
+        _change("correct", 103, content="10월 26일 부산 여행", changed_fields=["event_date"], event_date=date(2026, 10, 26)),
+    )
+
+    assert result.fact.event_date == date(2026, 10, 26)
+    assert result.fact.event_time is None
+
+
+def test_correct_can_clear_time_when_listed_in_changed_fields(db_session: Session) -> None:
+    """A안이 B안과 다른 지점: "면접 시간이 아직 안 정해졌대" → 목록에 event_time을 넣고 값을 비우면 시각 없음이 된다."""
+    interview_id = _save_message_101(db_session)[0]
+
+    result = service.apply_change(
+        db_session,
+        interview_id,
+        _change("correct", 127, content="10월 19일 피치회사 면접, 시각 미정", changed_fields=["event_time"], event_time=None),
+    )
+
+    assert result.outcome == "applied"
+    assert result.fact.event_date == date(2026, 10, 19)  # 목록 밖이라 그대로
+    assert result.fact.event_time is None  # 목록 안, 값 없음 → 지움
+
+
+def test_same_message_twice_changes_nothing(db_session: Session) -> None:
+    """같은 메시지 재처리는 '이미 반영됨'. 버전은 한 번만 는다(-148 멱등 조건 중 이 함수가 맡는 부분)."""
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(db_session, interview_id, _correct_125())
+
+    result = service.apply_change(db_session, interview_id, _correct_125())
+
+    assert result.outcome == "already_applied"
+    assert result.fact.version == 2
+    assert len(db_session.get(MemoryEvent, interview_id).versions) == 2
+
+
+def test_change_clears_pending_review(db_session: Session) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    db_session.get(MemoryEvent, interview_id).pending_review = True
+    db_session.flush()
+
+    result = service.apply_change(db_session, interview_id, _correct_125())
+
+    assert result.fact.pending_review is False
+
+
+def test_cancel_or_done_on_non_schedule_is_rejected(db_session: Session) -> None:
+    spicy_id = _save_message_101(db_session)[1]
+
+    with pytest.raises(AppError) as exc:
+        service.apply_change(db_session, spicy_id, _change("cancel", 125))
+
+    assert exc.value.code == "MEMORY_CHANGE_NOT_SCHEDULE"
+    assert exc.value.status_code == 400
+    assert len(db_session.get(MemoryEvent, spicy_id).versions) == 1
+
+
+def test_correct_with_date_on_non_schedule_is_rejected(db_session: Session) -> None:
+    spicy_id = _save_message_101(db_session)[1]
+
+    with pytest.raises(AppError) as exc:
+        service.apply_change(
+            db_session,
+            spicy_id,
+            _change("correct", 125, content="매운 음식도 먹음", changed_fields=["event_date"], event_date=date(2026, 10, 21)),
+        )
+
+    assert exc.value.code == "MEMORY_CHANGE_DATE_ON_NON_SCHEDULE"
+
+
+def test_correct_preference_content_only(db_session: Session) -> None:
+    spicy_id = _save_message_101(db_session)[1]
+
+    result = service.apply_change(db_session, spicy_id, _change("correct", 125, content="매운 음식도 조금은 먹음"))
+
+    assert result.outcome == "applied"
+    assert result.fact.content == "매운 음식도 조금은 먹음"
+    assert result.fact.event_state is None
+
+
+@pytest.mark.parametrize("case", ["other_user", "other_character", "deleted", "missing"])
+def test_change_on_event_that_is_not_yours_is_404(db_session: Session, case: str) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    owner = dict(user_id=USER_A, character_id=CHAR_1)
+    if case == "other_user":
+        owner["user_id"] = USER_B
+    elif case == "other_character":
+        owner["character_id"] = CHAR_2
+    elif case == "deleted":
+        db_session.get(MemoryEvent, interview_id).deleted_at = datetime.now(timezone.utc)
+        db_session.flush()
+    else:
+        interview_id = 999_999_999
+    request = MemoryEventChange(**owner, action="cancel", source_message_id=130)
+
+    with pytest.raises(AppError) as exc:
+        service.apply_change(db_session, interview_id, request)
+
+    assert exc.value.code == "MEMORY_EVENT_NOT_FOUND"
+    assert exc.value.status_code == 404

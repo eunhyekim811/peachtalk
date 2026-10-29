@@ -5,6 +5,7 @@ DB 테이블(models.py)이 "저장하는 모양"이라면 여기는 "주고받�
 - 기억 후보(MemoryCandidate, ExtractionResult): LLM 추출 결과 → 저장 로직 입력
 - 기억 Context(ContextRequest, MemoryContext): 기억 모듈 → 페르소나 모듈 (답변 생성 입력)
 - 기억 저장·조회(MemoryEventCreate, MemoryEventList, MemoryEventHistory): /memory/events API 입출력
+- 기억 변경(MemoryEventChange, MemoryChangeResult): 정정·취소·완료를 기존 사건에 적용하는 API 입출력 (S15P31C109-78)
 
 형식·근거·정책 검증 중 "형식"을 여기서 맡는다. 근거·정책 검증은 service에서 한다.
 설계 배경은 docs/memory-schema.md, 페르소나 쪽 계약은 docs/memory-context-contract.md 참고.
@@ -28,6 +29,7 @@ ContextStatus = Literal["ok", "empty", "unavailable"]
 VersionStatus = Literal["current", "superseded"]
 EventState = Literal["scheduled", "cancelled", "done"]
 EvidenceRole = Literal["user", "assistant"]
+ChangedField = Literal["event_date", "event_time"]
 
 
 def _require_timezone(value: datetime) -> datetime:
@@ -42,6 +44,23 @@ def _check_event_date_time(kind: str, event_date: date | None, event_time: time 
         raise ValueError("event_time만 있고 event_date가 없습니다. 시각만 아는 일정은 저장하지 않습니다.")
     if kind != "schedule" and (event_date is not None or event_time is not None):
         raise ValueError(f"{kind} 기억에는 event_date·event_time을 넣지 않습니다.")
+
+
+def _check_changed_fields(changed: list[str], event_date: date | None, event_time: time | None) -> None:
+    """정정의 '바뀐 항목 목록' 규칙 (A안, 전략 §4.3).
+
+    - 목록에 있는 항목만 요청 값을 쓴다. 목록 밖의 값은 기존 current에서 가져오므로 요청에는 비워 둔다.
+      값을 보냈는데 목록에 없으면 뜻이 둘이 되므로 거부한다.
+    - event_date를 바꾼다면 값이 있어야 한다(일정은 날짜가 필수). event_time은 비울 수 있다("시간이 아직 안 정해졌대").
+    """
+    if len(set(changed)) != len(changed):
+        raise ValueError("changed_fields에 같은 항목이 두 번 있습니다.")
+    if "event_date" in changed and event_date is None:
+        raise ValueError("changed_fields에 event_date가 있으면 event_date 값이 필요합니다. 일정의 날짜는 비울 수 없습니다.")
+    if "event_date" not in changed and event_date is not None:
+        raise ValueError("event_date 값을 보냈는데 changed_fields에 없습니다. 바뀐 항목이면 목록에 넣고, 아니면 값을 비우세요.")
+    if "event_time" not in changed and event_time is not None:
+        raise ValueError("event_time 값을 보냈는데 changed_fields에 없습니다. 바뀐 항목이면 목록에 넣고, 아니면 값을 비우세요.")
 
 
 def _hhmm(value: time | None) -> str | None:
@@ -82,6 +101,10 @@ class MemoryCandidate(BaseModel):
         default=None,
         description="correct·cancel·done·delete일 때 대상 사건 ID. 서버가 소유 범위를 검증한다",
     )
+    changed_fields: list[ChangedField] = Field(
+        default_factory=list,
+        description="correct일 때 바뀐 날짜·시각 항목만. 목록 밖의 값은 기존 current에서 가져온다(전략 §4.3)",
+    )
     evidence: list[EvidenceItem] = Field(default_factory=list, description="근거 발화 (역할: 인용)")
     confidence: float = Field(ge=0.0, le=1.0, description="추출 확신도 0~1")
     needs_review: bool = Field(
@@ -91,8 +114,14 @@ class MemoryCandidate(BaseModel):
 
     @model_validator(mode="after")
     def _check_rules(self) -> "MemoryCandidate":
-        _check_event_date_time(self.kind, self.event_date, self.event_time)
-        if self.kind == "schedule" and self.action in ("create", "correct") and self.event_date is None:
+        if self.action == "correct":
+            # 정정은 바뀐 항목만 보내므로 시각만 있고 날짜가 없어도 된다(날짜는 기존 current에서 가져온다).
+            if self.kind != "schedule" and (self.changed_fields or self.event_date is not None or self.event_time is not None):
+                raise ValueError(f"{self.kind} 기억에는 changed_fields·event_date·event_time을 넣지 않습니다.")
+            _check_changed_fields(self.changed_fields, self.event_date, self.event_time)
+        else:
+            _check_event_date_time(self.kind, self.event_date, self.event_time)
+        if self.kind == "schedule" and self.action == "create" and self.event_date is None:
             raise ValueError("schedule 후보에는 event_date가 필요합니다.")
         if self.action in ("cancel", "done") and self.kind != "schedule":
             raise ValueError("cancel·done은 schedule 후보에만 쓸 수 있습니다.")
@@ -100,6 +129,8 @@ class MemoryCandidate(BaseModel):
             raise ValueError(f"{self.action} 후보에는 target_event_id가 필요합니다.")
         if self.action == "create" and self.target_event_id is not None:
             raise ValueError("create 후보에는 target_event_id를 넣지 않습니다.")
+        if self.changed_fields and self.action != "correct":
+            raise ValueError("changed_fields는 correct 후보에만 넣습니다.")
         if self.needs_review and not self.review_reason:
             raise ValueError("needs_review가 true면 review_reason을 적어야 합니다.")
         return self
@@ -255,6 +286,70 @@ class MemoryEventCreate(BaseModel):
         if self.kind == "schedule" and self.event_date is None:
             raise ValueError("schedule 기억에는 event_date가 필요합니다.")
         return self
+
+
+ChangeAction = Literal["correct", "cancel", "done"]
+ChangeOutcome = Literal["applied", "stale", "already_applied"]
+
+
+class MemoryEventChange(BaseModel):
+    """기존 사건 하나에 정정·취소·완료를 적용하는 요청 (S15P31C109-78). 삭제는 -147.
+
+    대상 사건은 주소의 event_id다. 어느 사건인지 고르는 일(후보 5건 안에서 ID 선택)은
+    추출 단계(-79)가 하고, 여기서는 그 ID가 이 사용자·캐릭터 소유인지만 확인한다.
+
+    정정(correct)의 규칙 (A안, 전략 §4.3 "changed_fields 밖의 값은 기존 current에서 가져옴"):
+    - content는 항상 새 "지금 상태" 문장이라 필수다.
+    - changed_fields에 바뀐 날짜·시각 항목만 적는다. 125 "21일로 바뀌었어, 시간은 그대로"는
+      changed_fields=["event_date"], event_date=10-21이고 event_time은 비워 둔다 → 서버가 14:00을 가져온다.
+    - 목록에 event_time을 넣고 값을 비우면 "시각 없음"으로 바꾼다("시간이 아직 안 정해졌대").
+      그래서 "안 바뀜"(목록 밖)과 "지움"(목록 안, 값 없음)을 구분할 수 있다.
+    - 취향·사실처럼 날짜가 없는 기억은 changed_fields를 비운다.
+    취소·완료(cancel·done)는 event_state만 바뀐다. content가 None이면 기존 문장을 둔다(회사·시각을 보존해 회상에 쓴다).
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    user_id: int = Field(gt=0)
+    character_id: int = Field(gt=0)
+    action: ChangeAction = Field(description="correct: 내용·날짜·시각 정정 / cancel: 일정 취소 / done: 일정 끝남")
+    content: str | None = Field(
+        default=None, min_length=1, max_length=500, description="새 '지금 상태' 문장. correct면 필수, cancel·done은 생략 가능"
+    )
+    changed_fields: list[ChangedField] = Field(
+        default_factory=list, description="correct에서 바뀐 날짜·시각 항목. 목록 밖의 값은 기존 current에서 가져온다"
+    )
+    event_date: date | None = Field(default=None, description="changed_fields에 event_date가 있을 때의 새 날짜")
+    event_time: time | None = Field(
+        default=None, description="changed_fields에 event_time이 있을 때의 새 시각. 목록에 있는데 None이면 '시각 없음'으로"
+    )
+    evidence: list[EvidenceItem] | None = Field(default=None, description="이 변경의 근거 발화")
+    source_message_id: int = Field(gt=0, description="이 변경을 말한 사용자 메시지 ID. 순서 검사 기준")
+
+    @model_validator(mode="after")
+    def _check_rules(self) -> "MemoryEventChange":
+        if self.action == "correct":
+            if self.content is None:
+                raise ValueError("correct에는 content가 필요합니다.")
+            _check_changed_fields(self.changed_fields, self.event_date, self.event_time)
+        elif self.changed_fields or self.event_date is not None or self.event_time is not None:
+            raise ValueError(f"{self.action}에는 changed_fields·event_date·event_time을 넣지 않습니다. 상태만 바뀝니다.")
+        return self
+
+
+class MemoryChangeResult(BaseModel):
+    """변경 요청의 결과. 적용하지 않은 경우도 오류가 아니라 outcome으로 알린다.
+
+    - applied: 새 버전을 만들었다.
+    - stale: 이 사건에 더 나중 메시지가 이미 반영돼 있어 적용하지 않았다(늦게 도착한 결과).
+    - already_applied: 같은 메시지로 만든 버전이 이미 있다(재처리). 아무것도 바꾸지 않았다.
+    fact는 처리 뒤의 current 버전이다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: ChangeOutcome
+    fact: MemoryFact
 
 
 class MemoryEventList(BaseModel):

@@ -76,13 +76,14 @@ def test_message_125_is_a_correction_targeting_existing_event() -> None:
         kind="schedule",
         content="10월 21일 오후 2시 피치회사 면접",
         event_key="interview:피치회사",
+        changed_fields=["event_date"],  # "시간은 그대로야" → event_time은 목록 밖, 값도 비운다
         event_date=date(2026, 10, 21),
-        event_time=time(14, 0),
         target_event_id=1,
         confidence=0.9,
     )
 
     assert candidate.target_event_id == 1
+    assert candidate.event_time is None
 
 
 def test_message_130_cancel_and_done_need_only_target() -> None:
@@ -105,6 +106,7 @@ def test_ambiguous_target_is_marked_for_review() -> None:
         kind="schedule",
         content="그 면접 21일로 변경",
         event_key="interview:?",
+        changed_fields=["event_date"],
         event_date=date(2026, 10, 21),
         target_event_id=1,
         confidence=0.4,
@@ -414,3 +416,98 @@ def test_history_lists_versions_with_two_axis_status() -> None:
         MemoryVersionItem(**{**history.versions[0].model_dump(), "version_status": "active"})
     with pytest.raises(ValidationError):
         MemoryVersionItem(**{**history.versions[0].model_dump(), "version_status": "cancelled"})
+
+
+# --- 변경 요청 형식 (S15P31C109-78) ---------------------------------------------------
+
+
+def test_change_correct_requires_content() -> None:
+    from app.memory.schemas import MemoryEventChange
+
+    with pytest.raises(ValidationError):
+        MemoryEventChange(user_id=1, character_id=1, action="correct", source_message_id=125)
+
+
+def test_change_cancel_rejects_date_and_time() -> None:
+    from app.memory.schemas import MemoryEventChange
+
+    with pytest.raises(ValidationError):
+        MemoryEventChange(user_id=1, character_id=1, action="cancel", source_message_id=130, event_date=date(2026, 10, 21))
+
+
+def test_change_correct_time_only_inherits_date_via_changed_fields() -> None:
+    """A안: changed_fields에 event_time만 있으면 날짜는 기존 값을 가져오므로 시각만 보내도 형식상 유효하다."""
+    from app.memory.schemas import MemoryEventChange
+
+    change = MemoryEventChange(
+        user_id=1,
+        character_id=1,
+        action="correct",
+        source_message_id=126,
+        content="21일 오후 3시 면접",
+        changed_fields=["event_time"],
+        event_time=time(15, 0),
+    )
+
+    assert change.event_date is None
+    assert change.event_time == time(15, 0)
+
+
+def test_change_correct_can_clear_time_but_not_date() -> None:
+    from app.memory.schemas import MemoryEventChange
+
+    cleared = MemoryEventChange(
+        user_id=1, character_id=1, action="correct", source_message_id=127, content="면접, 시각 미정", changed_fields=["event_time"]
+    )
+    assert cleared.event_time is None
+
+    with pytest.raises(ValidationError):  # 일정의 날짜는 비울 수 없다
+        MemoryEventChange(
+            user_id=1, character_id=1, action="correct", source_message_id=127, content="x", changed_fields=["event_date"]
+        )
+
+
+def test_change_value_outside_changed_fields_is_rejected() -> None:
+    """값을 보냈는데 목록에 없으면 "안 바뀜"인지 "바뀜"인지 모호하므로 거부한다."""
+    from app.memory.schemas import MemoryEventChange
+
+    with pytest.raises(ValidationError):
+        MemoryEventChange(
+            user_id=1, character_id=1, action="correct", source_message_id=125, content="x", event_date=date(2026, 10, 21)
+        )
+
+
+def test_candidate_changed_fields_only_for_correct() -> None:
+    with pytest.raises(ValidationError):
+        MemoryCandidate(
+            action="cancel",
+            kind="schedule",
+            content="면접 취소",
+            event_key="interview:피치회사",
+            target_event_id=501,
+            changed_fields=["event_date"],
+            confidence=0.9,
+        )
+
+
+def test_candidate_correct_without_date_is_allowed_when_date_unchanged() -> None:
+    """정정 후보는 바뀐 항목만 보내므로, 날짜를 안 바꾼 일정 정정에는 event_date가 없어도 된다."""
+    candidate = MemoryCandidate(
+        action="correct",
+        kind="schedule",
+        content="10월 19일 오후 3시 피치회사 면접",
+        event_key="interview:피치회사",
+        target_event_id=501,
+        changed_fields=["event_time"],
+        event_time=time(15, 0),
+        confidence=0.9,
+    )
+
+    assert candidate.event_date is None
+
+
+def test_change_does_not_accept_delete() -> None:
+    from app.memory.schemas import MemoryEventChange
+
+    with pytest.raises(ValidationError):
+        MemoryEventChange(user_id=1, character_id=1, action="delete", source_message_id=140)

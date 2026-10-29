@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_session
 from app.memory import service
-from app.memory.schemas import MemoryEventCreate, MemoryEventHistory, MemoryEventList, MemoryFact
+from app.memory.schemas import (
+    MemoryChangeResult,
+    MemoryEventChange,
+    MemoryEventCreate,
+    MemoryEventHistory,
+    MemoryEventList,
+    MemoryFact,
+)
 
 router = APIRouter()
 
@@ -50,3 +57,22 @@ def get_event_history(
 ) -> MemoryEventHistory:
     """사건 하나의 전체 버전 이력 (version 오름차순)."""
     return service.get_event_history(session, event_id, user_id, character_id)
+
+
+@router.post(
+    "/events/{event_id}/changes",
+    responses={
+        400: {"description": "일정이 아닌 기억에 cancel·done·날짜를 적용하려 함"},
+        404: {"description": "남의 사건, 삭제된 사건, 없는 사건 (구분하지 않음)"},
+    },
+)
+def apply_change(
+    event_id: Annotated[int, Path(gt=0, description="대상 사건 ID")],
+    body: MemoryEventChange,
+    session: SessionDep,
+) -> MemoryChangeResult:
+    """기존 사건에 정정·취소·완료를 새 버전으로 적용한다 (S15P31C109-78).
+
+    적용하지 않은 경우(늦게 도착한 옛 결과, 같은 메시지 재처리)도 200이며 outcome으로 구분한다.
+    """
+    return service.apply_change(session, event_id, body)
