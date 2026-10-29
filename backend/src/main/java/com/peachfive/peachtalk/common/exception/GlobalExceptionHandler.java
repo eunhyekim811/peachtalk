@@ -11,8 +11,10 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -61,6 +63,18 @@ public class GlobalExceptionHandler {
     // multipart 요청에 필수 파트(예: 회원가입의 request)가 없을 때 (Spring이 던짐)
     @ExceptionHandler(MissingServletRequestPartException.class)
     public ResponseEntity<ErrorResponse> handleMissingPart(MissingServletRequestPartException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 필수 쿼리 파라미터가 없을 때 (예: 검색 API에 q 없음) (Spring이 던짐)
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleMissingParameter(MissingServletRequestParameterException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 쿼리 파라미터·경로 변수의 타입이 안 맞을 때 (예: cursor=abc, /chats/abc) (Spring이 던짐)
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
     }
 
