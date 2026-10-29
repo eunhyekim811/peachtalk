@@ -1,14 +1,17 @@
 package com.peachfive.peachtalk.chat.service;
 
 import com.peachfive.peachtalk.character.repository.CharacterRepository;
+import com.peachfive.peachtalk.chat.dto.ChatContextResponse;
 import com.peachfive.peachtalk.chat.dto.ChatMessageResponse;
 import com.peachfive.peachtalk.chat.dto.MessagePageResponse;
+import com.peachfive.peachtalk.chat.entity.Conversation;
 import com.peachfive.peachtalk.chat.entity.Message;
 import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.ConversationRepository;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -22,6 +25,7 @@ public class ChatHistoryService {
 
     private static final int DEFAULT_LIMIT = 20;
     private static final int MAX_LIMIT = 50;
+    private static final int DEFAULT_CONTEXT_LIMIT = 10;   // context: 고른 메시지 앞뒤로 각각 몇 개
 
     private final CharacterRepository characterRepository;
     private final ConversationRepository conversationRepository;
@@ -36,7 +40,11 @@ public class ChatHistoryService {
     }
 
     // cursor가 없으면 최신 메시지부터, 있으면 그 ID보다 오래된 메시지부터 limit개
-    public MessagePageResponse getMessages(Long memberId, Long characterId, Long cursor, Integer limit) {
+    // after가 있으면 그 ID보다 최신 메시지를 오래된 순으로 limit개 (context의 nextCursor로 이어 불러오기)
+    public MessagePageResponse getMessages(Long memberId, Long characterId, Long cursor, Long after, Integer limit) {
+        if (cursor != null && after != null) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);   // 방향이 반대라 둘 중 하나만 받는다
+        }
         if (!characterRepository.existsById(characterId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -46,8 +54,42 @@ public class ChatHistoryService {
 
         // 아직 대화방을 연 적이 없으면 빈 이력 (조회만 하고 대화방을 만들지 않는다)
         return conversationRepository.findByMemberIdAndCharacterId(memberId, characterId)
-                .map(conversation -> toPage(conversation.getId(), characterId, cursor, size))
+                .map(conversation -> after == null
+                        ? toPage(conversation.getId(), characterId, cursor, size)
+                        : toNewerPage(conversation.getId(), characterId, after, size))
                 .orElse(new MessagePageResponse(List.of(), null));
+    }
+
+    // 검색 결과 하나를 골랐을 때: 그 메시지와 앞뒤로 limit개씩을 오래된 순으로
+    public ChatContextResponse getContext(Long memberId, Long characterId, Long messageId, Integer limit) {
+        int size = limit == null ? DEFAULT_CONTEXT_LIMIT : Math.clamp(limit, 1, MAX_LIMIT);
+        Conversation conversation = conversationRepository.findByMemberIdAndCharacterId(memberId, characterId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        // 내 대화방의 정상 메시지만 고를 수 있다 (남의 메시지·차단된 메시지는 없는 것처럼 404)
+        Message target = messageRepository.findById(messageId)
+                .filter(message -> message.getConversationId().equals(conversation.getId()))
+                .filter(message -> message.getStatus() == MessageStatus.NORMAL)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+
+        // 앞뒤 모두 한 개 더 가져와서, 남는 게 있으면 그쪽에 메시지가 더 있다는 뜻 (이력 조회와 같은 방식)
+        List<Message> olderNewestFirst = messageRepository.findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
+                conversation.getId(), MessageStatus.NORMAL, target.getId(), Limit.of(size + 1));
+        List<Message> newerOldestFirst = messageRepository.findByConversationIdAndStatusAndIdGreaterThanOrderByIdAsc(
+                conversation.getId(), MessageStatus.NORMAL, target.getId(), Limit.of(size + 1));
+        boolean hasOlder = olderNewestFirst.size() > size;
+        boolean hasNewer = newerOldestFirst.size() > size;
+
+        List<Message> messages = new ArrayList<>();
+        messages.addAll((hasOlder ? olderNewestFirst.subList(0, size) : olderNewestFirst).reversed());
+        messages.add(target);
+        messages.addAll(hasNewer ? newerOldestFirst.subList(0, size) : newerOldestFirst);
+
+        List<ChatMessageResponse> items = messages.stream()
+                .map(message -> ChatMessageResponse.from(message, characterId))
+                .toList();
+        String previousCursor = hasOlder ? items.getFirst().id() : null;   // 이력 조회의 cursor로
+        String nextCursor = hasNewer ? items.getLast().id() : null;        // 이력 조회의 after로
+        return new ChatContextResponse(items, previousCursor, nextCursor);
     }
 
     private MessagePageResponse toPage(Long conversationId, Long characterId, Long cursor, int size) {
@@ -62,6 +104,21 @@ public class ChatHistoryService {
                 .map(message -> ChatMessageResponse.from(message, characterId))
                 .toList();
         String nextCursor = hasMore ? items.getFirst().id() : null;   // nextCursor가 null이 되면 더 읽을 메시지가 없음
+        return new MessagePageResponse(items, nextCursor);
+    }
+
+    // after보다 최신 메시지 limit개. 이미 오래된 순으로 가져오므로 뒤집지 않는다
+    // nextCursor는 다음 요청의 after로 넘길 값 (마지막 = 가장 최신 메시지)
+    private MessagePageResponse toNewerPage(Long conversationId, Long characterId, Long after, int size) {
+        List<Message> oldestFirst = messageRepository.findByConversationIdAndStatusAndIdGreaterThanOrderByIdAsc(
+                conversationId, MessageStatus.NORMAL, after, Limit.of(size + 1));
+        boolean hasMore = oldestFirst.size() > size;
+        List<Message> page = hasMore ? oldestFirst.subList(0, size) : oldestFirst;
+
+        List<ChatMessageResponse> items = page.stream()
+                .map(message -> ChatMessageResponse.from(message, characterId))
+                .toList();
+        String nextCursor = hasMore ? items.getLast().id() : null;
         return new MessagePageResponse(items, nextCursor);
     }
 }

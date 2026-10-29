@@ -15,6 +15,11 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
     List<Message> findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
             Long conversationId, MessageStatus status, Long beforeMessageId, Limit limit);
 
+    // 기준 메시지보다 뒤(id가 큰) 메시지 중 상태가 맞는 것을 오래된 순으로 limit개.
+    // 검색 결과 주변 대화(context)와 이력 조회의 after(더 최신 메시지 이어 불러오기)에서 쓴다
+    List<Message> findByConversationIdAndStatusAndIdGreaterThanOrderByIdAsc(
+            Long conversationId, MessageStatus status, Long afterMessageId, Limit limit);
+
     // 대화 검색: 본문에 keyword가 들어간 정상 메시지를 cursor보다 오래된 것부터 최신순으로 limit개.
     // ILIKE는 대소문자를 무시하는 PostgreSQL 부분 일치. keyword의 %·_는 호출하는 쪽에서 \로 이스케이프해 넘긴다
     // (PostgreSQL LIKE의 기본 이스케이프 문자가 \)

@@ -1,5 +1,6 @@
 package com.peachfive.peachtalk.chat.controller;
 
+import com.peachfive.peachtalk.chat.dto.ChatContextResponse;
 import com.peachfive.peachtalk.chat.dto.ChatSessionResponse;
 import com.peachfive.peachtalk.chat.dto.MessagePageResponse;
 import com.peachfive.peachtalk.chat.dto.ReadRequest;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 채팅. GET /api/chats (대화 목록),
  * POST /api/chats/{characterId}/messages (전송), GET /api/chats/{characterId}/messages (이력),
  * GET /api/chats/{characterId}/messages/search (검색),
+ * GET /api/chats/{characterId}/messages/{messageId}/context (검색 결과 주변 대화),
  * PATCH /api/chats/{characterId}/read (읽음 처리)
  */
 @RestController
@@ -73,8 +75,17 @@ public class ChatController {
     public MessagePageResponse getMessages(@AuthenticationPrincipal LoginMember loginMember,
                                            @PathVariable Long characterId,
                                            @RequestParam(required = false) Long cursor,
+                                           @RequestParam(required = false) Long after,
                                            @RequestParam(required = false) Integer limit) {
-        return chatHistoryService.getMessages(resolveMemberId(loginMember), characterId, cursor, limit);
+        return chatHistoryService.getMessages(resolveMemberId(loginMember), characterId, cursor, after, limit);
+    }
+
+    @GetMapping("/{characterId}/messages/{messageId}/context")
+    public ChatContextResponse getContext(@AuthenticationPrincipal LoginMember loginMember,
+                                          @PathVariable Long characterId,
+                                          @PathVariable Long messageId,
+                                          @RequestParam(required = false) Integer limit) {
+        return chatHistoryService.getContext(resolveMemberId(loginMember), characterId, messageId, limit);
     }
 
     @GetMapping("/{characterId}/messages/search")
