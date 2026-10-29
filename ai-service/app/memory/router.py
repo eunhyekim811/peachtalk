@@ -65,6 +65,7 @@ def get_event_history(
     responses={
         400: {"description": "일정이 아닌 기억에 cancel·done·날짜를 적용하려 함"},
         404: {"description": "남의 사건, 삭제된 사건, 없는 사건 (구분하지 않음)"},
+        409: {"description": "같은 메시지인데 반영 근거가 없거나, 버전 저장이 DB 제약에 걸려 되돌림"},
     },
 )
 def apply_change(
@@ -74,14 +75,17 @@ def apply_change(
 ) -> MemoryChangeResult:
     """기존 사건에 정정·취소·완료를 새 버전으로 적용한다 (S15P31C109-78).
 
-    적용하지 않은 경우(늦게 도착한 옛 결과, 같은 메시지 재처리)도 200이며 outcome으로 구분한다.
+    적용하지 않은 경우(늦게 도착한 옛 결과, 같은 메시지 재처리, 보류)도 200이며 outcome으로 구분한다.
     """
     return service.apply_change(session, event_id, body)
 
 
 @router.delete(
     "/events/{event_id}",
-    responses={404: {"description": "남의 사건, 이미 지운 사건, 없는 사건 (구분하지 않음)"}},
+    responses={
+        404: {"description": "남의 사건, 이미 지운 사건, 없는 사건 (구분하지 않음)"},
+        409: {"description": "같은 메시지가 이미 이 사건에 반영돼 있음"},
+    },
 )
 def delete_event(
     event_id: Annotated[int, Path(gt=0, description="대상 사건 ID")],

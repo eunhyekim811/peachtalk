@@ -511,3 +511,26 @@ def test_change_does_not_accept_delete() -> None:
 
     with pytest.raises(ValidationError):
         MemoryEventChange(user_id=1, character_id=1, action="delete", source_message_id=140)
+
+
+# --- 보류 형식 (S15P31C109-148) --------------------------------------------------------------
+
+
+def test_change_needs_review_requires_reason() -> None:
+    from app.memory.schemas import MemoryEventChange
+
+    with pytest.raises(ValidationError):
+        MemoryEventChange(user_id=1, character_id=1, action="cancel", source_message_id=130, needs_review=True)
+
+
+def test_change_result_held_and_reason_go_together() -> None:
+    from app.memory.schemas import MemoryChangeResult, MemoryFact
+
+    fact = MemoryFact(
+        event_id=1, version_id=1, version=1, kind="preference", content="매운 음식을 잘 못 먹음", source_message_id=101
+    )
+    assert MemoryChangeResult(outcome="held", fact=fact, review_reason="모호").review_reason == "모호"
+    with pytest.raises(ValidationError):
+        MemoryChangeResult(outcome="held", fact=fact)
+    with pytest.raises(ValidationError):
+        MemoryChangeResult(outcome="applied", fact=fact, review_reason="이유가 있으면 안 된다")

@@ -1,4 +1,4 @@
-"""기억 저장·조회·변경 API 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 변경, -147 삭제 추가). HTTP 요청·응답 모양과 상태 코드를 확인한다.
+"""기억 저장·조회·변경 API 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 변경, -147 삭제, -148 보류·충돌 추가). HTTP 요청·응답 모양과 상태 코드를 확인한다.
 
 규칙 자체는 test_memory_service.py에서 확인한다. 여기서는 주소·검증·직렬화·오류 형식을 본다.
 실제 개발 DB를 쓰고, 끝나면 되돌린다.
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.memory.models import MemoryEvent
 from main import app
 
 USER_A = 990_001
@@ -316,6 +317,57 @@ def test_delete_someone_elses_event_is_404(client: TestClient) -> None:
 )
 def test_bad_delete_requests_are_422(client: TestClient, params: dict) -> None:
     response = client.delete("/memory/events/1", params=params)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+# --- 보류·충돌 응답 (S15P31C109-148) --------------------------------------------------------
+
+
+def test_needs_review_returns_held_with_reason(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+
+    response = client.post(
+        f"/memory/events/{interview_id}/changes",
+        json=_change_body("cancel", 130, needs_review=True, review_reason="어느 면접인지 불분명"),
+    )
+
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["outcome"] == "held"
+    assert body["review_reason"] == "어느 면접인지 불분명"
+    assert body["fact"]["version"] == 1
+    assert body["fact"]["event_state"] == "scheduled"
+    assert body["fact"]["pending_review"] is True
+
+    listed = client.get("/memory/events", params={"user_id": USER_A, "character_id": CHAR_1}).json()["facts"]
+    assert next(f for f in listed if f["event_id"] == interview_id)["pending_review"] is True
+
+
+def test_applied_response_has_no_review_reason(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+
+    body = client.post(f"/memory/events/{interview_id}/changes", json=_change_body("cancel", 130)).json()
+
+    assert body["outcome"] == "applied"
+    assert body["review_reason"] is None
+
+
+def test_conflict_is_409_in_common_format(client: TestClient, db_session: Session) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+    db_session.get(MemoryEvent, interview_id).last_source_message_id = 130  # 130으로 만든 버전은 없다
+    db_session.flush()
+
+    response = client.post(f"/memory/events/{interview_id}/changes", json=_change_body("cancel", 130))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "MEMORY_CHANGE_CONFLICT"
+    assert set(response.json()) == {"code", "message"}
+
+
+def test_needs_review_without_reason_is_422(client: TestClient) -> None:
+    response = client.post("/memory/events/1/changes", json=_change_body("cancel", 130, needs_review=True))
 
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"

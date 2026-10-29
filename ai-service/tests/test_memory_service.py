@@ -1,4 +1,4 @@
-"""기억 저장·조회·변경 로직 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 정정·취소·완료, -147 삭제 추가). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
+"""기억 저장·조회·변경 로직 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 정정·취소·완료, -147 삭제, -148 재적용·롤백·보류 추가). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
 
 면접 예시: 사용자 A가 캐릭터와 대화하며 메시지 101에서 일정 1개·취향 2개를 말한다.
 """
@@ -661,3 +661,156 @@ def test_delete_on_event_that_is_not_yours_is_404_and_touches_nothing(db_session
     event = db_session.get(MemoryEvent, interview_id)
     assert event.deleted_at is None
     assert event.versions[0].content == "10월 19일 오후 2시 피치회사 면접"
+
+
+# --- 재적용 무변경·롤백 복구·보류 (S15P31C109-148) ------------------------------------------
+# memory-schema.md §7의 -148 조건: 125를 두 번 처리해도 버전은 한 번만 증가 / 중간 저장 실패 시 기존 current 복구 /
+# 보류(needs_review) 반환 형식과 pending_review 표시·해제.
+
+
+def test_same_message_without_a_matching_version_is_409_not_a_silent_success(db_session: Session) -> None:
+    """마지막 반영 메시지가 125로 적혀 있는데 125로 만든 버전이 없으면 근거를 확인할 수 없다. 임의로 성공하지 않는다."""
+    interview_id = _save_message_101(db_session)[0]
+    db_session.get(MemoryEvent, interview_id).last_source_message_id = 125
+    db_session.flush()
+
+    with pytest.raises(AppError) as exc:
+        service.apply_change(db_session, interview_id, _correct_125())
+
+    assert exc.value.code == "MEMORY_CHANGE_CONFLICT"
+    assert exc.value.status_code == 409
+    event = db_session.get(MemoryEvent, interview_id)
+    assert [(v.version, v.version_status) for v in event.versions] == [(1, "current")]
+
+
+def test_insert_failure_rolls_back_and_keeps_the_old_current(db_session: Session) -> None:
+    """§7: 중간 저장 실패 시 기존 current 복구.
+
+    (사건, 메시지) 유일 제약에 걸리도록 125번 버전을 미리 심어 두고 125 정정을 보낸다.
+    superseded UPDATE가 먼저 나간 뒤 INSERT가 실패하므로, 되돌리지 않으면 current가 하나도 없는 사건이 된다.
+    """
+    interview_id = _save_message_101(db_session)[0]
+    event = db_session.get(MemoryEvent, interview_id)
+    event.versions.append(
+        MemoryVersion(
+            version=99, content="미리 심은 충돌 행", version_status="superseded", event_state="scheduled",
+            event_date=date(2026, 10, 19), source_message_id=125,
+        )
+    )
+    db_session.commit()  # 롤백이 이 행까지 지우지 않도록 먼저 확정한다
+
+    with pytest.raises(AppError) as exc:
+        service.apply_change(db_session, interview_id, _correct_125())
+
+    assert exc.value.code == "MEMORY_CHANGE_CONFLICT"
+    assert exc.value.status_code == 409
+    db_session.expire_all()
+    event = db_session.get(MemoryEvent, interview_id)
+    assert [(v.version, v.version_status) for v in event.versions] == [(1, "current"), (99, "superseded")]
+    assert event.last_source_message_id == 101
+    assert service.list_active_events(db_session, USER_A, CHAR_1).facts[0].event_date == date(2026, 10, 19)
+
+
+def test_needs_review_holds_without_applying_and_can_be_applied_later(db_session: Session) -> None:
+    """§7: 보류 반환 형식과 pending_review 표시·해제. 보류는 마지막 반영 메시지를 바꾸지 않아 같은 메시지로 다시 적용할 수 있다."""
+    interview_id = _save_message_101(db_session)[0]
+    held_request = _change(
+        "correct", 125, content="10월 21일 오후 2시 피치회사 면접", changed_fields=["event_date"], event_date=date(2026, 10, 21),
+        needs_review=True, review_reason="활성 면접 사건이 2개(피치회사 1차·2차)라 대상을 특정할 수 없음",
+    )
+
+    held = service.apply_change(db_session, interview_id, held_request)
+
+    assert held.outcome == "held"
+    assert held.review_reason.startswith("활성 면접 사건이 2개")
+    assert held.fact.version == 1
+    assert held.fact.pending_review is True
+    event = db_session.get(MemoryEvent, interview_id)
+    assert event.pending_review is True
+    assert event.last_source_message_id == 101  # 보류는 반영이 아니다
+    assert len(event.versions) == 1
+
+    applied = service.apply_change(db_session, interview_id, _correct_125())  # 확인 뒤 같은 메시지로 다시
+
+    assert applied.outcome == "applied"
+    assert applied.fact.version == 2
+    assert applied.fact.pending_review is False
+
+
+def test_held_event_still_accepts_a_later_message(db_session: Session) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(
+        db_session, interview_id, _change("cancel", 125, needs_review=True, review_reason="어느 면접인지 불분명"),
+    )
+
+    result = service.apply_change(db_session, interview_id, _change("cancel", 130))
+
+    assert result.outcome == "applied"
+    assert result.fact.event_state == "cancelled"
+    assert result.fact.pending_review is False
+
+
+def test_content_date_contradicting_event_date_is_held(db_session: Session) -> None:
+    """전략 §4.3: 문장에 적힌 날짜와 계산한 event_date가 다르면 보류."""
+    interview_id = _save_message_101(db_session)[0]
+
+    result = service.apply_change(
+        db_session, interview_id, _correct_125(content="10월 19일 오후 2시 피치회사 면접")  # 문장은 19일, 날짜는 21일
+    )
+
+    assert result.outcome == "held"
+    assert "10월 19일" in result.review_reason and "10월 21일" in result.review_reason
+    assert result.fact.version == 1
+    assert db_session.get(MemoryEvent, interview_id).pending_review is True
+
+
+def test_content_time_contradicting_inherited_time_is_held(db_session: Session) -> None:
+    """문장은 오후 3시인데 changed_fields에 시각이 없어 14:00을 가져오게 되면 모순이다. 추출이 바뀐 항목을 빠뜨린 경우를 잡는다."""
+    interview_id = _save_message_101(db_session)[0]
+
+    result = service.apply_change(db_session, interview_id, _correct_125(content="10월 21일 오후 3시 피치회사 면접"))
+
+    assert result.outcome == "held"
+    assert "오후 3시" in result.review_reason and "14:00" in result.review_reason
+
+
+def test_content_without_date_words_is_not_held(db_session: Session) -> None:
+    spicy_id = _save_message_101(db_session)[1]
+
+    result = service.apply_change(db_session, spicy_id, _change("correct", 125, content="매운 음식도 조금은 먹음"))
+
+    assert result.outcome == "applied"
+
+
+def test_delete_with_the_message_that_last_changed_the_event_is_409(db_session: Session) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(db_session, interview_id, _correct_125())
+
+    with pytest.raises(AppError) as exc:
+        service.delete_event(db_session, interview_id, USER_A, CHAR_1, source_message_id=125)
+
+    assert exc.value.code == "MEMORY_CHANGE_CONFLICT"
+    assert db_session.get(MemoryEvent, interview_id).deleted_at is None
+
+
+@pytest.mark.parametrize(
+    ("content", "event_date", "event_time", "expect_conflict"),
+    [
+        ("10월 21일 오후 2시 피치회사 면접", date(2026, 10, 21), time(14, 0), False),
+        ("10월 21일 오후 2시 피치회사 면접", date(2026, 10, 19), time(14, 0), True),
+        ("10월 21일 오후 3시 피치회사 면접", date(2026, 10, 21), time(14, 0), True),
+        ("10월 21일 2시 면접", date(2026, 10, 21), time(14, 0), False),  # 오전·오후 없으면 14시와 같게 본다
+        ("10월 21일 14시 30분 면접", date(2026, 10, 21), time(14, 30), False),
+        ("3시 반 면접", date(2026, 10, 21), time(15, 30), False),
+        ("3시 반 면접", date(2026, 10, 21), time(15, 0), True),
+        ("오전 12시 면접", date(2026, 10, 21), time(0, 0), False),
+        ("10월 21일 피치회사 면접, 시각 미정", date(2026, 10, 21), None, False),
+        ("10월 21일 오후 2시 면접", date(2026, 10, 21), None, True),  # 문장에 시각이 있는데 값이 없다
+        ("매운 음식도 조금은 먹음", None, None, False),
+        ("3일 동안 부산 여행", date(2026, 10, 25), None, False),  # 월 없는 "3일"은 읽지 않는다
+    ],
+)
+def test_content_schedule_conflict_rules(content: str, event_date, event_time, expect_conflict: bool) -> None:
+    reason = service.content_schedule_conflict(content, event_date, event_time)
+
+    assert (reason is not None) is expect_conflict, reason

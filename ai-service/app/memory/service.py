@@ -3,7 +3,7 @@
 라우터는 요청을 받아 여기로 넘기기만 한다. DB 작업과 규칙 검사는 여기서 한다.
 
 현재 범위: 사건 생성, 활성 기억 조회, 사건 이력 조회(S15P31C109-77, -146에서 v3 열로 맞춤),
-정정·취소·완료 적용(-78), 사건 단위 삭제(-147). 재적용·롤백 복구·보류는 -148, 추출은 -79, 조회 깔때기는 -80에서 추가한다.
+정정·취소·완료 적용(-78), 사건 단위 삭제(-147), 재적용 무변경·롤백 복구·보류(-148). 추출은 -79, 조회 깔때기는 -80에서 추가한다.
 
 규칙 (자세한 내용은 docs/memory-schema.md)
 - 조회는 항상 user_id·character_id를 함께 조건으로 건다. 다른 사용자·캐릭터의 기억은 보이지 않는다.
@@ -15,7 +15,12 @@
 - 변경 전에 사건 행을 잠근다(SELECT ... FOR UPDATE). 같은 사건에 두 변경이 동시에 오면 한쪽이 기다렸다가
   상대가 만든 current를 읽고 그 위에 적용한다. 그래서 125(날짜)와 126(시각)이 겹쳐도 21일 15:00이 된다.
 - 순서 검사: 변경의 source_message_id가 events.last_source_message_id보다 커야 적용한다.
-  작으면 늦게 도착한 옛 결과(stale), 같으면 이미 반영한 메시지(already_applied)라 아무것도 바꾸지 않는다.
+  작으면 늦게 도착한 옛 결과(stale)라 아무것도 바꾸지 않는다. 같으면 그 메시지로 만든 버전이 실제로 있을 때만
+  already_applied이고, 없으면 근거를 확인할 수 없으므로 임의로 성공하지 않고 409로 거절한다(-148).
+- 보류(held): 추출이 대상을 특정하지 못했거나(needs_review), 문장에 적힌 날짜·시각이 계산한 값과 다르면
+  적용하지 않고 사건에 pending_review만 켠다. 마지막 반영 메시지는 갱신하지 않아 확인 뒤 같은 메시지로 다시 적용할 수 있다.
+- 유일성 충돌 등 INSERT 실패는 전체를 되돌리고(기존 current 복구) 409로 답한다. 잠금 안에서는 DB만 만지고
+  LLM·임베딩 호출은 하지 않는다. 작업 큐 순차 처리·lease·재시도·보류 영속 저장은 후속 워커 작업이다.
 - 삭제("잊어줘")는 행을 지우지 않고 비운다. events.deleted_at을 적고 모든 버전의 content·evidence를 빈 값으로.
   뼈대(id·event_key·deleted_at·last_source)를 남겨 같은 메시지를 다시 처리해도 사건이 되살아나지 않게 한다.
   삭제에도 같은 순서 검사를 건다. 지운 뒤의 모든 조회·변경은 deleted_at IS NULL 조건에 걸려 404가 된다.
@@ -25,10 +30,11 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, time, timezone
 
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -130,6 +136,40 @@ def create_event(session: Session, request: MemoryEventCreate) -> MemoryFact:
     return fact
 
 
+_DATE_IN_CONTENT = re.compile(r"(\d{1,2})월\s*(\d{1,2})일")
+_TIME_IN_CONTENT = re.compile(r"(오전|오후|낮|밤|새벽)?\s*(\d{1,2})시\s*(?:(\d{1,2})분|(반))?")
+
+
+def content_schedule_conflict(content: str, event_date: date | None, event_time: time | None) -> str | None:
+    """문장에 적힌 날짜·시각이 계산한 event_date·event_time과 다르면 그 이유를, 같거나 언급이 없으면 None을 돌려준다.
+
+    전략 §4.3 "content에 적힌 날짜·시각과 계산한 값이 다르면 보류"의 서버 쪽 검사. 규칙 기반이라 한계가 있다:
+    "10월 21일"·"오후 2시"·"14시 30분"·"3시 반" 꼴만 읽고, 연도·요일·"다음 주"·"21일"(월 없음)은 읽지 않는다.
+    오전·오후가 없는 "2시"는 14시와 같은 것으로 본다. 추출(-79)이 같은 함수를 후보 검증에 쓴다.
+    """
+    date_match = _DATE_IN_CONTENT.search(content)
+    if date_match and event_date is not None:
+        month, day = int(date_match.group(1)), int(date_match.group(2))
+        if (month, day) != (event_date.month, event_date.day):
+            return f"문장의 날짜({month}월 {day}일)와 event_date({event_date.month}월 {event_date.day}일)가 다릅니다."
+
+    time_match = _TIME_IN_CONTENT.search(content)
+    if time_match:
+        meridiem, hour = time_match.group(1), int(time_match.group(2))
+        minute = int(time_match.group(3)) if time_match.group(3) else (30 if time_match.group(4) else 0)
+        if event_time is None:
+            return f"문장에 시각({time_match.group(0).strip()})이 있는데 event_time이 비어 있습니다."
+        if meridiem in ("오후", "낮", "밤") and hour < 12:
+            hour += 12
+        elif meridiem in ("오전", "새벽") and hour == 12:
+            hour = 0
+        same_hour = hour == event_time.hour or (meridiem is None and hour % 12 == event_time.hour % 12)
+        if not same_hour or minute != event_time.minute:
+            spoken = time_match.group(0).strip()
+            return f"문장의 시각({spoken})과 event_time({event_time.strftime('%H:%M')})이 다릅니다."
+    return None
+
+
 def _current_version(event: MemoryEvent) -> MemoryVersion:
     """사건의 current 버전. "반드시 하나"는 코드가 지키는 규칙이라 없으면 데이터 손상으로 본다."""
     for version in event.versions:
@@ -171,13 +211,38 @@ def apply_change(
         session.refresh(event, attribute_names=["versions"])  # 잠근 뒤의 최신 버전 목록을 읽는다
         current = _current_version(event)
 
-        # 순서 검사. 같은 메시지면 재처리, 더 오래된 메시지면 늦게 도착한 옛 결과다.
+        # 순서 검사. 더 오래된 메시지면 늦게 도착한 옛 결과다. 같은 메시지는 그 메시지로 만든 버전이 있어야 "이미 반영"이다.
         last = event.last_source_message_id or 0
-        if request.source_message_id <= last:
-            outcome = "already_applied" if request.source_message_id == last else "stale"
-            unchanged = MemoryChangeResult(outcome=outcome, fact=_to_fact(event, current))
+        if request.source_message_id < last:
+            unchanged = MemoryChangeResult(outcome="stale", fact=_to_fact(event, current))
             session.rollback()  # 아무것도 안 바꿨다. 잠금만 푼다.
             return unchanged
+        if request.source_message_id == last:
+            if any(v.source_message_id == request.source_message_id for v in event.versions):
+                unchanged = MemoryChangeResult(outcome="already_applied", fact=_to_fact(event, current))
+                session.rollback()
+                return unchanged
+            session.rollback()
+            raise AppError(
+                "MEMORY_CHANGE_CONFLICT",
+                "같은 메시지가 마지막 반영으로 기록돼 있지만 그 메시지로 만든 버전이 없습니다. 임의로 성공 처리하지 않습니다.",
+                status_code=409,
+            )
+
+        # 보류. 적용하지 않고 표시만 켠다. 마지막 반영 메시지는 그대로 두어 확인 뒤 같은 메시지로 다시 적용할 수 있게 한다.
+        reason = request.review_reason if request.needs_review else None
+        if reason is None and request.action == "correct":
+            reason = content_schedule_conflict(
+                request.content or "",
+                request.event_date if "event_date" in request.changed_fields else current.event_date,
+                request.event_time if "event_time" in request.changed_fields else current.event_time,
+            )
+        if reason is not None:
+            event.pending_review = True
+            session.flush()
+            held = MemoryChangeResult(outcome="held", fact=_to_fact(event, current), review_reason=reason)
+            session.commit()
+            return held
 
         # 새 버전 값. changed_fields에 있는 항목만 요청 값을 쓰고, 나머지는 기존 current에서 가져온다.
         if request.action == "correct":
@@ -206,7 +271,16 @@ def apply_change(
         event.versions.append(new_version)
         event.last_source_message_id = request.source_message_id
         event.pending_review = False
-        session.flush()
+        try:
+            session.flush()
+        except IntegrityError as exc:
+            # 유일성 충돌(같은 사건·같은 메시지 버전, current 둘 등). 전부 되돌려 기존 current를 복구한다.
+            session.rollback()
+            raise AppError(
+                "MEMORY_CHANGE_CONFLICT",
+                "버전 저장이 DB 제약에 걸려 변경을 되돌렸습니다. 기존 최신 버전은 그대로입니다.",
+                status_code=409,
+            ) from exc
         result = MemoryChangeResult(outcome="applied", fact=_to_fact(event, new_version))
         session.commit()
     return result
@@ -247,10 +321,19 @@ def delete_event(
         session.refresh(event, attribute_names=["versions"])
 
         # 순서 검사. 더 나중 메시지가 이미 반영됐다면 사용자가 그 뒤에 다시 말한 것이므로 지우지 않는다(새 동의).
-        if source_message_id <= (event.last_source_message_id or 0):
+        last = event.last_source_message_id or 0
+        if source_message_id < last:
             unchanged = MemoryDeleteResult(outcome="stale", event_id=event.id, versions_cleared=0)
             session.rollback()
             return unchanged
+        if source_message_id == last:
+            # 이 메시지가 이미 이 사건을 바꿨다(살아 있으니 지운 건 아니다). 같은 메시지로 변경과 삭제를 둘 다 할 수는 없다.
+            session.rollback()
+            raise AppError(
+                "MEMORY_CHANGE_CONFLICT",
+                "같은 메시지가 이미 이 사건에 반영돼 있어 삭제로 처리할 수 없습니다. 임의로 성공 처리하지 않습니다.",
+                status_code=409,
+            )
 
         now = datetime.now(timezone.utc)
         event.deleted_at = now
