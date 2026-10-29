@@ -3,7 +3,7 @@
 라우터는 요청을 받아 여기로 넘기기만 한다. DB 작업과 규칙 검사는 여기서 한다.
 
 현재 범위: 사건 생성, 활성 기억 조회, 사건 이력 조회(S15P31C109-77, -146에서 v3 열로 맞춤),
-정정·취소·완료 적용(-78). 삭제는 -147, 재적용·롤백 복구·보류는 -148, 추출은 -79, 조회 깔때기는 -80에서 추가한다.
+정정·취소·완료 적용(-78), 사건 단위 삭제(-147). 재적용·롤백 복구·보류는 -148, 추출은 -79, 조회 깔때기는 -80에서 추가한다.
 
 규칙 (자세한 내용은 docs/memory-schema.md)
 - 조회는 항상 user_id·character_id를 함께 조건으로 건다. 다른 사용자·캐릭터의 기억은 보이지 않는다.
@@ -16,13 +16,16 @@
   상대가 만든 current를 읽고 그 위에 적용한다. 그래서 125(날짜)와 126(시각)이 겹쳐도 21일 15:00이 된다.
 - 순서 검사: 변경의 source_message_id가 events.last_source_message_id보다 커야 적용한다.
   작으면 늦게 도착한 옛 결과(stale), 같으면 이미 반영한 메시지(already_applied)라 아무것도 바꾸지 않는다.
+- 삭제("잊어줘")는 행을 지우지 않고 비운다. events.deleted_at을 적고 모든 버전의 content·evidence를 빈 값으로.
+  뼈대(id·event_key·deleted_at·last_source)를 남겨 같은 메시지를 다시 처리해도 사건이 되살아나지 않게 한다.
+  삭제에도 같은 순서 검사를 건다. 지운 뒤의 모든 조회·변경은 deleted_at IS NULL 조건에 걸려 404가 된다.
 - 일정의 event_date·event_time은 시간대 없는 벽시계 값이라 변환 없이 그대로 내보낸다.
   created_at 같은 "순간" 값만 설정 시간대(APP_TIMEZONE)로 바꿔 내보낸다. DB는 UTC로 돌려줄 수 있다.
 """
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -34,6 +37,7 @@ from app.memory.models import MemoryEvent, MemoryVersion
 from app.memory.schemas import (
     EvidenceItem,
     MemoryChangeResult,
+    MemoryDeleteResult,
     MemoryEventChange,
     MemoryEventCreate,
     MemoryEventHistory,
@@ -149,19 +153,7 @@ def apply_change(
     정정은 event_state를 건드리지 않는다. 취소된 일정을 다시 잡는 동작은 이 티켓 범위 밖이다.
     """
     with _db_errors():
-        # 잠금은 조회 조건에 넣는다. 꺼낸 뒤 비교하면 그 사이 다른 트랜잭션이 바꿀 수 있다.
-        event = session.scalar(
-            select(MemoryEvent)
-            .where(
-                MemoryEvent.id == event_id,
-                MemoryEvent.user_id == request.user_id,
-                MemoryEvent.character_id == request.character_id,
-                MemoryEvent.deleted_at.is_(None),
-            )
-            .with_for_update()
-        )
-        if event is None:
-            raise AppError("MEMORY_EVENT_NOT_FOUND", "기억 사건을 찾을 수 없습니다.", status_code=404)
+        event = _lock_owned_event(session, event_id, request.user_id, request.character_id)
 
         if request.action in ("cancel", "done") and event.kind != "schedule":
             raise AppError(
@@ -216,6 +208,64 @@ def apply_change(
         event.pending_review = False
         session.flush()
         result = MemoryChangeResult(outcome="applied", fact=_to_fact(event, new_version))
+        session.commit()
+    return result
+
+
+def _lock_owned_event(session: Session, event_id: int, user_id: int, character_id: int) -> MemoryEvent:
+    """get_owned_event와 같은 조건으로 찾되 행을 잠근다(SELECT ... FOR UPDATE). 변경·삭제의 첫 단계.
+
+    잠금을 조회 조건에 넣는 이유: 꺼낸 뒤 비교하면 그 사이 다른 트랜잭션이 바꿀 수 있다.
+    """
+    event = session.scalar(
+        select(MemoryEvent)
+        .where(
+            MemoryEvent.id == event_id,
+            MemoryEvent.user_id == user_id,
+            MemoryEvent.character_id == character_id,
+            MemoryEvent.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if event is None:
+        raise AppError("MEMORY_EVENT_NOT_FOUND", "기억 사건을 찾을 수 없습니다.", status_code=404)
+    return event
+
+
+def delete_event(
+    session: Session, event_id: int, user_id: int, character_id: int, source_message_id: int
+) -> MemoryDeleteResult:
+    """"잊어줘"를 사건 단위로 적용한다 (S15P31C109-147, 전략 §5.5·스키마 §5.3).
+
+    한 트랜잭션에서: 사건 행 잠금 → 순서 검사 → deleted_at 기록 → 모든 버전의 content·evidence 비움
+    → last_source_message_id 갱신·pending_review 해제. 행은 지우지 않는다.
+    임베딩 열은 -82에서 생기므로 그때 비우는 항목에 더한다.
+    부분 삭제는 없다. 대상이 애매하면 호출 쪽(추출·보류, -79·-148)이 이 함수를 부르지 않는다.
+    """
+    with _db_errors():
+        event = _lock_owned_event(session, event_id, user_id, character_id)
+        session.refresh(event, attribute_names=["versions"])
+
+        # 순서 검사. 더 나중 메시지가 이미 반영됐다면 사용자가 그 뒤에 다시 말한 것이므로 지우지 않는다(새 동의).
+        if source_message_id <= (event.last_source_message_id or 0):
+            unchanged = MemoryDeleteResult(outcome="stale", event_id=event.id, versions_cleared=0)
+            session.rollback()
+            return unchanged
+
+        now = datetime.now(timezone.utc)
+        event.deleted_at = now
+        event.last_source_message_id = source_message_id
+        event.pending_review = False
+        for version in event.versions:
+            version.content = ""  # NOT NULL 열이라 빈 문자열. 비었다는 뜻이다.
+            version.evidence = None
+        session.flush()
+        result = MemoryDeleteResult(
+            outcome="deleted",
+            event_id=event.id,
+            deleted_at=_to_app_tz(now),
+            versions_cleared=len(event.versions),
+        )
         session.commit()
     return result
 

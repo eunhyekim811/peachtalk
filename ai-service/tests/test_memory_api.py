@@ -1,4 +1,4 @@
-"""기억 저장·조회·변경 API 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 변경 추가). HTTP 요청·응답 모양과 상태 코드를 확인한다.
+"""기억 저장·조회·변경 API 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 변경, -147 삭제 추가). HTTP 요청·응답 모양과 상태 코드를 확인한다.
 
 규칙 자체는 test_memory_service.py에서 확인한다. 여기서는 주소·검증·직렬화·오류 형식을 본다.
 실제 개발 DB를 쓰고, 끝나면 되돌린다.
@@ -249,6 +249,73 @@ def test_change_on_someone_elses_event_is_404(client: TestClient) -> None:
 )
 def test_bad_change_requests_are_422(client: TestClient, body: dict) -> None:
     response = client.post("/memory/events/1/changes", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+# --- 삭제 API (S15P31C109-147) ----------------------------------------------------------
+
+
+def _owner(**extra) -> dict:
+    return {"user_id": USER_A, "character_id": CHAR_1, **extra}
+
+
+def test_delete_then_everything_about_the_event_is_404(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+
+    response = client.delete(f"/memory/events/{interview_id}", params=_owner(source_message_id=140))
+
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["outcome"] == "deleted"
+    assert body["event_id"] == interview_id
+    assert body["versions_cleared"] == 1
+    assert body["deleted_at"].endswith("+09:00")  # 설정 시간대로 내보낸다
+
+    listed = client.get("/memory/events", params=_owner()).json()["facts"]
+    assert interview_id not in [f["event_id"] for f in listed]
+    assert len(listed) == 2
+    assert client.get(f"/memory/events/{interview_id}/versions", params=_owner()).status_code == 404
+    assert client.delete(f"/memory/events/{interview_id}", params=_owner(source_message_id=140)).status_code == 404
+    changed = client.post(
+        f"/memory/events/{interview_id}/changes",
+        json=_change_body("cancel", 141),
+    )
+    assert changed.status_code == 404
+
+
+def test_stale_delete_is_200_with_outcome(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+    client.post(f"/memory/events/{interview_id}/changes", json=_change_body("cancel", 145))
+
+    response = client.delete(f"/memory/events/{interview_id}", params=_owner(source_message_id=140))
+
+    assert response.status_code == 200
+    assert response.json() == {"outcome": "stale", "event_id": interview_id, "deleted_at": None, "versions_cleared": 0}
+
+
+def test_delete_someone_elses_event_is_404(client: TestClient) -> None:
+    interview_id = _post_message_101(client)[0]["event_id"]
+
+    response = client.delete(
+        f"/memory/events/{interview_id}", params={"user_id": USER_B, "character_id": CHAR_1, "source_message_id": 140}
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "MEMORY_EVENT_NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        _owner(),  # source_message_id 빠짐
+        _owner(source_message_id=0),
+        {"user_id": USER_A, "source_message_id": 140},  # character_id 빠짐
+    ],
+)
+def test_bad_delete_requests_are_422(client: TestClient, params: dict) -> None:
+    response = client.delete("/memory/events/1", params=params)
 
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"

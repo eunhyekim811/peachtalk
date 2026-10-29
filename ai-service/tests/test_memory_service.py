@@ -1,4 +1,4 @@
-"""기억 저장·조회·변경 로직 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 정정·취소·완료 추가). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
+"""기억 저장·조회·변경 로직 테스트 (S15P31C109-77, -146에서 v3 열로 맞춤, -78 정정·취소·완료, -147 삭제 추가). 실제 개발 DB를 쓰고, 끝나면 되돌린다.
 
 면접 예시: 사용자 A가 캐릭터와 대화하며 메시지 101에서 일정 1개·취향 2개를 말한다.
 """
@@ -559,3 +559,105 @@ def test_change_on_event_that_is_not_yours_is_404(db_session: Session, case: str
 
     assert exc.value.code == "MEMORY_EVENT_NOT_FOUND"
     assert exc.value.status_code == 404
+
+
+# --- 사건 단위 삭제 "잊어줘" (S15P31C109-147) --------------------------------------------
+# memory-schema.md §7의 -147 조건: 140 삭제 → deleted_at 기록, 모든 버전 내용·근거 비움, 활성 조회에 없음,
+# 같은 메시지 재추출로 부활하지 않음 / 삭제된 사건을 가리키는 target_event_id는 거부.
+
+
+def test_delete_marks_event_and_clears_every_version(db_session: Session) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(db_session, interview_id, _correct_125())  # v1 superseded, v2 current
+
+    result = service.delete_event(db_session, interview_id, USER_A, CHAR_1, source_message_id=140)
+
+    assert result.outcome == "deleted"
+    assert result.event_id == interview_id
+    assert result.versions_cleared == 2
+    assert result.deleted_at is not None
+
+    event = db_session.get(MemoryEvent, interview_id)
+    assert event.deleted_at is not None
+    assert event.last_source_message_id == 140
+    # 행은 남고(뼈대), 내용·근거만 비운다. 상태·날짜 열은 그대로라 "무엇이었는지"는 안 보이고 "있었다"만 남는다.
+    assert [(v.version, v.content, v.evidence) for v in event.versions] == [(1, "", None), (2, "", None)]
+    assert [v.version_status for v in event.versions] == ["superseded", "current"]
+
+
+def test_deleted_event_disappears_from_active_list_and_history(db_session: Session) -> None:
+    interview_id, spicy_id, rose_id = _save_message_101(db_session)
+
+    service.delete_event(db_session, interview_id, USER_A, CHAR_1, source_message_id=140)
+
+    facts = service.list_active_events(db_session, USER_A, CHAR_1).facts
+    assert [f.event_id for f in facts] == [spicy_id, rose_id]  # 다른 사건은 멀쩡하다
+    with pytest.raises(AppError) as exc:
+        service.get_event_history(db_session, interview_id, USER_A, CHAR_1)
+    assert exc.value.code == "MEMORY_EVENT_NOT_FOUND"
+
+
+def test_deleted_event_does_not_come_back_through_change_or_second_delete(db_session: Session) -> None:
+    """§7: 삭제된 사건을 가리키는 대상은 거부(404). 125 정정이 늦게 와도, 140을 다시 처리해도 내용은 비어 있는 그대로."""
+    interview_id = _save_message_101(db_session)[0]
+    service.delete_event(db_session, interview_id, USER_A, CHAR_1, source_message_id=140)
+
+    for request in (_correct_125(), _change("cancel", 141), _change("correct", 145, content="x")):
+        with pytest.raises(AppError) as exc:
+            service.apply_change(db_session, interview_id, request)
+        assert exc.value.code == "MEMORY_EVENT_NOT_FOUND"
+    with pytest.raises(AppError) as exc:
+        service.delete_event(db_session, interview_id, USER_A, CHAR_1, source_message_id=140)
+    assert exc.value.code == "MEMORY_EVENT_NOT_FOUND"
+
+    event = db_session.get(MemoryEvent, interview_id)
+    assert [v.content for v in event.versions] == [""]
+    assert len(event.versions) == 1
+
+
+def test_delete_older_than_last_applied_message_is_stale(db_session: Session) -> None:
+    """140 '잊어줘'보다 나중인 145 정정이 먼저 반영됐으면 지우지 않는다. 나중에 다시 말한 것은 새 동의다(전략 §5.5)."""
+    interview_id = _save_message_101(db_session)[0]
+    service.apply_change(
+        db_session, interview_id, _change("correct", 145, content="10월 21일 면접", changed_fields=["event_date"], event_date=date(2026, 10, 21))
+    )
+
+    result = service.delete_event(db_session, interview_id, USER_A, CHAR_1, source_message_id=140)
+
+    assert result.outcome == "stale"
+    assert result.versions_cleared == 0
+    assert result.deleted_at is None
+    event = db_session.get(MemoryEvent, interview_id)
+    assert event.deleted_at is None
+    assert event.last_source_message_id == 145
+    assert event.versions[-1].content == "10월 21일 면접"
+
+
+def test_delete_clears_pending_review(db_session: Session) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    db_session.get(MemoryEvent, interview_id).pending_review = True
+    db_session.flush()
+
+    service.delete_event(db_session, interview_id, USER_A, CHAR_1, source_message_id=140)
+
+    assert db_session.get(MemoryEvent, interview_id).pending_review is False
+
+
+@pytest.mark.parametrize("case", ["other_user", "other_character", "missing"])
+def test_delete_on_event_that_is_not_yours_is_404_and_touches_nothing(db_session: Session, case: str) -> None:
+    interview_id = _save_message_101(db_session)[0]
+    owner = dict(user_id=USER_A, character_id=CHAR_1)
+    if case == "other_user":
+        owner["user_id"] = USER_B
+    elif case == "other_character":
+        owner["character_id"] = CHAR_2
+    target = 999_999_999 if case == "missing" else interview_id
+
+    with pytest.raises(AppError) as exc:
+        service.delete_event(db_session, target, source_message_id=140, **owner)
+
+    assert exc.value.code == "MEMORY_EVENT_NOT_FOUND"
+    assert exc.value.status_code == 404
+    event = db_session.get(MemoryEvent, interview_id)
+    assert event.deleted_at is None
+    assert event.versions[0].content == "10월 19일 오후 2시 피치회사 면접"
