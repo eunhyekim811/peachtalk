@@ -6,6 +6,7 @@ import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import java.util.List;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface MessageRepository extends JpaRepository<Message, Long> {
 
@@ -13,6 +14,20 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
     // FastAPI에 보낼 대화 이력과 앱의 이력 조회(커서 페이지네이션)에서 함께 쓴다
     List<Message> findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
             Long conversationId, MessageStatus status, Long beforeMessageId, Limit limit);
+
+    // 대화 검색: 본문에 keyword가 들어간 정상 메시지를 cursor보다 오래된 것부터 최신순으로 limit개.
+    // ILIKE는 대소문자를 무시하는 PostgreSQL 부분 일치. keyword의 %·_는 호출하는 쪽에서 \로 이스케이프해 넘긴다
+    // (PostgreSQL LIKE의 기본 이스케이프 문자가 \)
+    @Query(value = """
+            SELECT * FROM messages
+            WHERE conversation_id = :conversationId
+              AND status = 'NORMAL'
+              AND text ILIKE '%' || :keyword || '%'
+              AND id < :cursor
+            ORDER BY id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Message> searchByText(Long conversationId, String keyword, Long cursor, int limit);
 
     boolean existsByIdAndConversationId(Long id, Long conversationId);
 
