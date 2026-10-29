@@ -6,12 +6,12 @@
 
 import json
 from http.client import HTTPException
-from typing import Callable, Literal, Protocol, TypeVar
+from typing import Callable, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.config import Settings, get_settings
@@ -19,7 +19,6 @@ from app.core.errors import AppError
 from app.guardrail.schemas import ModelVerdict
 
 _MAX_RESPONSE_BYTES = 65536
-ResponseT = TypeVar("ResponseT", bound=BaseModel)
 
 
 def _usage_metrics(raw: object) -> dict[str, int]:
@@ -50,11 +49,10 @@ class GuardrailSettings(BaseSettings):
     model: str = Field(default="", repr=False)
     chat_completions_url: str = Field(default="", repr=False)
     timeout_sec: float = Field(default=15, gt=0, le=120, allow_inf_nan=False)
-    response_format: Literal["json_schema", "json_object"] = "json_schema"
 
 
 class ModelClient(Protocol):
-    def inspect(self, system_prompt: str, payload: dict[str, object]) -> ModelVerdict: ...
+    def inspect(self, system_prompt: str, text: str) -> ModelVerdict: ...
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -72,16 +70,11 @@ class GmsModelClient:
         self._common = common
         self._settings = settings
 
-    def inspect(self, system_prompt: str, payload: dict[str, object]) -> ModelVerdict:
-        return self.inspect_as(system_prompt, payload, ModelVerdict)
-
-    def inspect_as(
-        self, system_prompt: str, payload: dict[str, object], response_type: type[ResponseT],
-        *, plain_text: bool = False, reasoning_effort: Literal["none"] | None = None,
-        max_completion_tokens: int | None = None,
+    def inspect(
+        self, system_prompt: str, text: str, *,
         on_usage: Callable[[dict[str, int]], None] | None = None,
-    ) -> ResponseT:
-        """지정된 스키마로 검사한다. API 판정과 터미널 탐지 실험이 연결부를 공유한다."""
+    ) -> ModelVerdict:
+        """API와 CLI 모두 같은 최소 요청을 보내고 Yes/No만 검증한다."""
         settings = self._settings
         key = self._common.gms_api_key
         url = settings.chat_completions_url.strip()
@@ -102,28 +95,17 @@ class GmsModelClient:
                 "GUARDRAIL_NOT_CONFIGURED", "검사 모델의 키·HTTPS 주소·모델명을 설정해야 합니다.", 503
             )
 
-        response_format: dict[str, object] = {
-            "type": "text" if plain_text else settings.response_format
-        }
-        if not plain_text and settings.response_format == "json_schema":
-            response_format["json_schema"] = {
-                "name": "guardrail_verdict",
-                "strict": True,
-                "schema": response_type.model_json_schema(),
-            }
         body = {
             "model": settings.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
+                {"role": "user", "content": text},
             ],
-            "response_format": response_format,
+            "response_format": {"type": "text"},
+            "reasoning_effort": "none",
+            "max_completion_tokens": 8,
             "stream": False,
         }
-        if reasoning_effort is not None:
-            body["reasoning_effort"] = reasoning_effort
-        if max_completion_tokens is not None:
-            body["max_completion_tokens"] = max_completion_tokens
         request = Request(
             url,
             data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -171,8 +153,8 @@ class GmsModelClient:
                 raise ValueError("incomplete or refused")
             content = message["content"]
             if not isinstance(content, str):
-                raise ValueError("missing JSON text")
-            return response_type.model_validate_json(content)
+                raise ValueError("missing verdict text")
+            return ModelVerdict.model_validate(content.strip())
         except (ValueError, TypeError, KeyError, IndexError):
             raise invalid_result() from None
 
