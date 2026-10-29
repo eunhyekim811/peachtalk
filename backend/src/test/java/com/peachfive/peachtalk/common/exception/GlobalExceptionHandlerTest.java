@@ -17,8 +17,10 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 // 테스트용 컨트롤러 하나만 띄운다. GlobalExceptionHandler(@RestControllerAdvice)는 자동으로 함께 뜬다
@@ -74,6 +76,16 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/redis-timeout")
         String redisTimeout() {
             throw new QueryTimeoutException("Redis command timed out");
+        }
+
+        @GetMapping("/test/param")
+        String param(@RequestParam String q, @RequestParam(required = false) Long cursor) {
+            return "ok";
+        }
+
+        @GetMapping("/test/path/{id}")
+        String path(@PathVariable Long id) {
+            return "ok";
         }
     }
 
@@ -133,6 +145,27 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(post("/test/body")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\": "))   // 닫히지 않은 JSON
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void missingRequiredParam_returns_400_invalidRequest() throws Exception {
+        mockMvc.perform(get("/test/param"))   // 필수 q 없음
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void nonNumericParam_returns_400_invalidRequest() throws Exception {
+        mockMvc.perform(get("/test/param").param("q", "빵").param("cursor", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void nonNumericPathVariable_returns_400_invalidRequest() throws Exception {
+        mockMvc.perform(get("/test/path/abc"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }

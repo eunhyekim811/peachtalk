@@ -167,4 +167,13 @@ class ChatSearchTest {
         search("   ")
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void search_withoutQueryParam_returns400() throws Exception {
+        mockMvc.perform(get("/chats/{characterId}/messages/search", characterId)
+                        .header(HttpHeaders.AUTHORIZATION,
+                                "Bearer " + jwtProvider.createAccessToken(member.getId(), member.getRole().name())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
 }
