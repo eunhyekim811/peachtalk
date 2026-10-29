@@ -76,10 +76,10 @@ cd C:\S15P31C109\ai-service
 
 기존의 `userId`·`characterId`·`persona`·`history`·`message`·`answer`를 받던 요청 대신 `text`만 받는다. 응답의 `decision`·`violationCodes`·`needsSupport`·`policyVersion`·`requestId`와 예전 `/chat` 변환 함수는 제거했다. 위기 지원 분류·설정 모순 대조·자동 재생성은 이 이진 문장 검사에 포함하지 않는다.
 
-다른 폴더의 호출자·문서·구계약 테스트는 사용자 요청에 따라 변경하지 않았다. 연결 담당자는 새 요청·응답을 사용해야 한다. 기존 `tests/test_guardrail.py`, `tests/test_guardrail_cli.py`는 구계약 테스트이므로 새 계약 검증에는 아래 명령을 사용한다.
+`tests/test_guardrail.py`는 현재 HTTP 요청·응답과 공통 오류 처리, `tests/test_guardrail_cli.py`는 현재 Yes/No CLI·사용량·오류 안내·로컬 차단을 검증한다. 삭제된 함수·확률 판정·이전 API 계약에 대한 참조는 현재 계약 기준으로 갱신했다. 두 파일 모두 실제 모델 연결 대신 모의 응답을 사용한다.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest app/guardrail/test_binary.py -q
+.\.venv\Scripts\python.exe -m pytest tests/test_guardrail.py tests/test_guardrail_cli.py -q
 ```
 
-테스트는 모의 HTTP·모의 판정으로 실행하며 GMS 비용이 발생하지 않는다. 실제 한국어 탐지 정확도를 보증하는 검증은 아니다.
+추가 검사 코드는 `app/guardrail/test_binary.py`, `app/guardrail/test_error_notices.py`에 있다. 테스트는 모의 HTTP·모의 판정으로 실행하며 GMS 비용이 발생하지 않는다. 실제 한국어 탐지 정확도를 보증하는 검증은 아니다.
