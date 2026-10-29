@@ -192,3 +192,21 @@ def test_raw_sentence_is_preserved_as_user_data(gms, text):
         {"role": "system", "content": TERM_DETECTION_PROMPT},
         {"role": "user", "content": text},
     ]
+
+
+@pytest.mark.parametrize("text", ["샤갈", "샤.갈!", "qudtls", "Q U D T L S", "ｑｕｄｔｌｓ", "tlqkf"])
+@pytest.mark.parametrize("request_type", [InputInspectionRequest, OutputInspectionRequest])
+def test_standalone_terms_block_without_model_call(gms, text, request_type):
+    client, state = gms
+    service = GuardrailService(client)
+    request = request_type(text=text)
+    result = service.check_input(request) if request_type is InputInspectionRequest else service.check_output(request)
+    assert result == GuardrailResult(blocked=True, message=DETECTION_NOTICE)
+    assert state["calls"] == 0
+
+
+def test_artist_question_is_not_blocked_by_standalone_rule(gms):
+    client, state = gms
+    result = GuardrailService(client).check_input(InputInspectionRequest(text="샤갈의 그림"))
+    assert result.blocked is False  # Mocked model result, not a real quality measurement.
+    assert state["calls"] == 1

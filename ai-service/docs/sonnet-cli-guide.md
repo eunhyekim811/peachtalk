@@ -1,6 +1,6 @@
 # GMS Sonnet 4.6 CLI 비교 실행
 
-이 문서는 CLI 비교 실행용이다. 앱·백엔드 API, 장기기억·가드레일을 연결하지 않는다.
+이 문서는 CLI 비교 실행용이다. 앱·백엔드 API와 장기기억은 연결하지 않는다. 211번 코드부터 입력·출력 가드레일을 연결하며, 검사 모델 설정은 Persona 생성 모델과 별개다.
 
 ## 설정
 
@@ -16,6 +16,8 @@ GMS_TIMEOUT_SECONDS=25
 ```
 
 환경변수가 .env보다 우선한다. 설정을 변경하면 실행 중인 CLI를 /quit으로 종료한 뒤 다시 실행한다.
+
+211번 연동 코드에서는 [가드레일 설정](persona-gms-cli-guide.md#가드레일-설정--211번-연동-코드부터-필수)을 함께 적용한다. 검사 모델은 기존 GMS_API_KEY와 별도 GUARDRAIL_MODEL/GUARDRAIL_CHAT_COMPLETIONS_URL을 사용한다. Persona가 Sonnet이어도 가드레일은 Chat Completions 연결을 유지한다. 표시되는 토큰 수는 Persona 생성 사용량이며 검사 사용량은 포함하지 않는다.
 
 ## 실행
 

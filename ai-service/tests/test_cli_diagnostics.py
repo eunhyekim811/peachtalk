@@ -8,6 +8,8 @@ from app.persona.cli_errors import GmsResponseError
 from app.persona.gms import GmsReplyGenerator
 from app.persona.runtime import PersonaRuntime
 
+pytestmark = pytest.mark.usefixtures("allow_cli_guardrail")
+
 def config():
     return PersonaRuntime(_env_file=None, gms_api_key=SecretStr("private-test-key"),
         gms_chat_url="https://example.invalid/responses", gms_model="test",

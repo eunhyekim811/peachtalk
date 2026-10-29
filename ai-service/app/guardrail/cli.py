@@ -6,7 +6,7 @@ from app.core.errors import AppError
 from app.guardrail.error_notices import print_error_notice
 from app.guardrail.model_client import GmsModelClient, get_model_client
 from app.guardrail.prompts import TERM_DETECTION_PROMPT
-from app.guardrail.service import result_from_verdict
+from app.guardrail.service import result_from_verdict, standalone_block_result
 
 
 def print_usage(usage: dict[str, int]) -> None:
@@ -34,7 +34,11 @@ def run(client: GmsModelClient, *, show_usage: bool = False) -> int:
                 continue
             usage: dict[str, int] = {}
             try:
-                verdict = client.inspect(TERM_DETECTION_PROMPT, text, on_usage=usage.update)
+                result = standalone_block_result(text)
+                locally_blocked = result is not None
+                if result is None:
+                    verdict = client.inspect(TERM_DETECTION_PROMPT, text, on_usage=usage.update)
+                    result = result_from_verdict(verdict)
             except AppError as exc:
                 print_error_notice(exc)
                 if exc.code == "GUARDRAIL_NOT_CONFIGURED":
@@ -42,12 +46,14 @@ def run(client: GmsModelClient, *, show_usage: bool = False) -> int:
                 if show_usage and usage:
                     print_usage(usage)
                 continue
-            print(verdict.root)
-            result = result_from_verdict(verdict)
+            print("Yes" if result.blocked else "No")
             if result.blocked:
                 print(result.message)
             if show_usage:
-                print_usage(usage)
+                if locally_blocked:
+                    print("usage: 로컬 차단으로 모델을 호출하지 않았습니다.")
+                else:
+                    print_usage(usage)
     except (EOFError, KeyboardInterrupt):
         print("\n종료합니다.")
         return 0

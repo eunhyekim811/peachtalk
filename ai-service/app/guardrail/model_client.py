@@ -70,11 +70,7 @@ class GmsModelClient:
         self._common = common
         self._settings = settings
 
-    def inspect(
-        self, system_prompt: str, text: str, *,
-        on_usage: Callable[[dict[str, int]], None] | None = None,
-    ) -> ModelVerdict:
-        """API와 CLI 모두 같은 최소 요청을 보내고 Yes/No만 검증한다."""
+    def _request_url(self) -> str:
         settings = self._settings
         key = self._common.gms_api_key
         url = settings.chat_completions_url.strip()
@@ -94,6 +90,20 @@ class GmsModelClient:
             raise AppError(
                 "GUARDRAIL_NOT_CONFIGURED", "검사 모델의 키·HTTPS 주소·모델명을 설정해야 합니다.", 503
             )
+        return url
+
+    def validate_configuration(self) -> None:
+        """모델 호출 없이 설정을 검사한다. CLI의 답변 생성 전에 사용한다."""
+        self._request_url()
+
+    def inspect(
+        self, system_prompt: str, text: str, *,
+        on_usage: Callable[[dict[str, int]], None] | None = None,
+    ) -> ModelVerdict:
+        """API와 CLI 모두 같은 최소 요청을 보내고 Yes/No만 검증한다."""
+        url = self._request_url()
+        settings = self._settings
+        key = self._common.gms_api_key
 
         body = {
             "model": settings.model,
