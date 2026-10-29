@@ -290,7 +290,7 @@ class MemoryEventCreate(BaseModel):
 
 
 ChangeAction = Literal["correct", "cancel", "done"]
-ChangeOutcome = Literal["applied", "stale", "already_applied"]
+ChangeOutcome = Literal["applied", "stale", "already_applied", "held"]
 
 
 class MemoryEventChange(BaseModel):
@@ -307,6 +307,9 @@ class MemoryEventChange(BaseModel):
       그래서 "안 바뀜"(목록 밖)과 "지움"(목록 안, 값 없음)을 구분할 수 있다.
     - 취향·사실처럼 날짜가 없는 기억은 changed_fields를 비운다.
     취소·완료(cancel·done)는 event_state만 바뀐다. content가 None이면 기존 문장을 둔다(회사·시각을 보존해 회상에 쓴다).
+
+    보류(S15P31C109-148): 추출이 대상을 특정하지 못했거나 확신이 낮으면 needs_review=true로 보낸다.
+    서버는 적용하지 않고 사건에 pending_review 표시만 켠 뒤 outcome=held로 답한다.
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -326,6 +329,10 @@ class MemoryEventChange(BaseModel):
     )
     evidence: list[EvidenceItem] | None = Field(default=None, description="이 변경의 근거 발화")
     source_message_id: int = Field(gt=0, description="이 변경을 말한 사용자 메시지 ID. 순서 검사 기준")
+    needs_review: bool = Field(
+        default=False, description="대상 사건이 모호하거나 확신이 낮아 적용하지 않고 보류. 사건에 pending_review 표시만 켠다"
+    )
+    review_reason: str | None = Field(default=None, max_length=300, description="보류 이유. needs_review면 필수")
 
     @model_validator(mode="after")
     def _check_rules(self) -> "MemoryEventChange":
@@ -335,6 +342,8 @@ class MemoryEventChange(BaseModel):
             _check_changed_fields(self.changed_fields, self.event_date, self.event_time)
         elif self.changed_fields or self.event_date is not None or self.event_time is not None:
             raise ValueError(f"{self.action}에는 changed_fields·event_date·event_time을 넣지 않습니다. 상태만 바뀝니다.")
+        if self.needs_review and not self.review_reason:
+            raise ValueError("needs_review가 true면 review_reason을 적어야 합니다.")
         return self
 
 
@@ -344,13 +353,22 @@ class MemoryChangeResult(BaseModel):
     - applied: 새 버전을 만들었다.
     - stale: 이 사건에 더 나중 메시지가 이미 반영돼 있어 적용하지 않았다(늦게 도착한 결과).
     - already_applied: 같은 메시지로 만든 버전이 이미 있다(재처리). 아무것도 바꾸지 않았다.
-    fact는 처리 뒤의 current 버전이다.
+    - held: 적용하지 않고 보류했다. 사건에 pending_review 표시가 켜졌고 review_reason에 이유가 있다.
+      마지막 반영 메시지는 갱신하지 않으므로, 확인 뒤 같은 메시지로 다시 보내면 적용된다. (S15P31C109-148)
+    fact는 처리 뒤의 current 버전이다. held면 pending_review=true로 온다.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     outcome: ChangeOutcome
     fact: MemoryFact
+    review_reason: str | None = Field(default=None, description="held일 때 보류 이유. 그 외 None")
+
+    @model_validator(mode="after")
+    def _check_rules(self) -> "MemoryChangeResult":
+        if (self.outcome == "held") != (self.review_reason is not None):
+            raise ValueError("held면 review_reason이 있어야 하고, 아니면 없어야 합니다.")
+        return self
 
 
 DeleteOutcome = Literal["deleted", "stale"]
