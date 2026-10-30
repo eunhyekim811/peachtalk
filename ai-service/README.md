@@ -27,11 +27,16 @@ ai-service/
 │   │   └── models.py       SQLAlchemy Base (모든 테이블은 ai 스키마)
 │   ├── memory/             장기기억 (담당: 윤성용)      /memory/...
 │   │   ├── models.py       memory_events·memory_versions 테이블 (설계: docs/memory-schema.md)
-│   │   └── schemas.py      기억 후보·Context 입출력 형식 (계약: docs/memory-context-contract.md)
+│   │   ├── schemas.py      기억 후보·Context·추출 입출력 형식 (계약: docs/memory-context-contract.md)
+│   │   ├── service.py      저장·변경·삭제·의미 검색
+│   │   ├── embedding.py    기억 문장 임베딩 (GMS)
+│   │   ├── extraction.py   메시지 → 기억 후보 추출·검증 (전략: docs/memory-strategy.md §4)
+│   │   ├── llm.py          추출용 LLM 연결 (페르소나 GMS 클라이언트 재사용)
+│   │   └── prompts.py      게이트·추출 프롬프트
 │   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
 │   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...
 ├── docs/                   설계 문서·SQL 연습 파일
-├── eval/scenarios/         기억 평가 시나리오 (형식·채점: docs/memory-eval-guide.md)
+├── eval/                   기억 평가. scenarios/(시나리오, 채점: docs/memory-eval-guide.md), *.py(측정 스크립트), results/(측정 기록 .md)
 └── tests/                  자동 테스트
 ```
 

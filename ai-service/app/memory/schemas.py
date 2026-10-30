@@ -8,6 +8,7 @@ DB 테이블(models.py)이 "저장하는 모양"이라면 여기는 "주고받�
 - 기억 변경(MemoryEventChange, MemoryChangeResult): 정정·취소·완료를 기존 사건에 적용하는 API 입출력 (S15P31C109-78)
 - 기억 삭제(MemoryDeleteResult): "잊어줘"로 사건을 비운 결과 (S15P31C109-147)
 - 의미 검색(MemorySearchHit): 질문과 뜻이 가까운 기억 + 거리 (S15P31C109-82). 조회 깔때기(-80)의 후보 재료
+- 기억 추출(ExtractionInput, ExtractionReport): 메시지 원문·직전 턴 → 검증된 후보·거부 목록·호출 기록 (S15P31C109-79)
 
 형식·근거·정책 검증 중 "형식"을 여기서 맡는다. 근거·정책 검증은 service에서 한다.
 설계 배경은 docs/memory-schema.md, 페르소나 쪽 계약은 docs/memory-context-contract.md 참고.
@@ -451,3 +452,137 @@ class MemoryEventHistory(BaseModel):
     event_key: str
     pending_review: bool = False
     versions: list[MemoryVersionItem]
+
+
+# ---------------------------------------------------------------------------
+# 기억 추출: 입력과 보고 (S15P31C109-79)
+# ---------------------------------------------------------------------------
+#
+# 추출은 "메시지 하나 → 기억 후보 목록"이다. 적용(저장·정정·삭제)은 하지 않고 결과만 돌려준다(전략 §4, §11).
+# 입력 원문은 요청에 실려 온다. FastAPI는 public 스키마를 읽지 않으므로 메시지 번호만 받아서는 원문을 볼 수 없다.
+# 보고(ExtractionReport)는 워커가 jobs.result에 그대로 적을 수 있는 모양이다. 어느 단계에서 멈췄는지,
+# LLM에 무엇을 보여 줬는지, 무엇을 거부했는지, 호출 수·토큰·지연이 얼마였는지를 남긴다(완료 기준).
+
+ExtractionStage = Literal["rule", "gate", "extract"]
+LlmStage = Literal["gate", "extract", "embedding"]
+
+
+class SourceMessage(BaseModel):
+    """추출 대상인 현재 사용자 메시지. 상대 날짜("다음 주 금요일")는 at을 기준으로 푼다."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    message_id: int = Field(gt=0, description="public.messages.id. 후보의 source_message_id가 된다")
+    text: str = Field(min_length=1, max_length=4000, description="사용자 메시지 원문")
+    at: datetime = Field(description="발화 시각(시간대 포함). 지금 시각이자 상대 날짜 해석 기준")
+
+    @field_validator("at")
+    @classmethod
+    def _tz(cls, value: datetime) -> datetime:
+        return _require_timezone(value)
+
+
+class RecentMessage(BaseModel):
+    """직전 1~2턴의 발화 하나. 오래된 것부터 순서대로 넣는다.
+
+    캐릭터(assistant) 발화는 evidence에만 들어가고, 그것만으로 사건을 만들지 않는다(전략 §4.3).
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    role: EvidenceRole
+    text: str = Field(min_length=1, max_length=4000)
+    message_id: int | None = Field(default=None, gt=0, description="있으면 현재 메시지보다 작아야 한다")
+
+
+class ExtractionInput(BaseModel):
+    """추출 한 번의 입력. 직전 턴 수는 미확정이라 상한(발화 4개 = 2턴)만 둔다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int = Field(gt=0)
+    character_id: int = Field(gt=0)
+    message: SourceMessage
+    recent: list[RecentMessage] = Field(
+        default_factory=list, max_length=4, description="직전 1~2턴. 요청의 20턴에서 꺼낸다. 오래된 것부터"
+    )
+
+    @model_validator(mode="after")
+    def _check_order(self) -> "ExtractionInput":
+        for item in self.recent:
+            if item.message_id is not None and item.message_id >= self.message.message_id:
+                raise ValueError("recent의 message_id는 현재 메시지보다 작아야 합니다. 직전 발화만 넣으세요.")
+        return self
+
+
+class GateVerdict(BaseModel):
+    """1단계 게이트 판정. 재현율 우선이라 '확실히 없음'일 때만 has_memory=False다. raw는 평가용 원문."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    has_memory: bool
+    raw: str = Field(max_length=200, description="모델이 돌려준 원문. 놓침 비율을 잴 때 쓴다")
+
+
+class RejectedCandidate(BaseModel):
+    """서버 검증(전략 §4.3)에서 거부한 후보. 적용하지 않고 이유만 남긴다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(max_length=300)
+    raw: dict = Field(description="LLM이 돌려준 후보 원문(JSON). 프롬프트를 고칠 때 본다")
+
+
+class LlmCallUsage(BaseModel):
+    """외부 호출 한 번의 기록. 완료 기준의 '호출 수·토큰·지연·실패 사례'."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stage: LlmStage
+    model: str | None = None
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    completion_tokens: int | None = Field(default=None, ge=0)
+    elapsed_ms: int = Field(ge=0)
+    ok: bool = True
+    error: str | None = Field(default=None, max_length=300, description="실패했을 때 분류. 키·원문은 넣지 않는다")
+
+
+class ExtractionReport(BaseModel):
+    """추출 한 번의 결과 전체. result.candidates가 검증을 통과한 후보(보류 포함)다.
+
+    stage는 어디까지 갔는지다.
+    - rule: 0단계 규칙에서 멈춤(감탄·웃음·이모지뿐이고 보류 없음). LLM 호출 0회
+    - gate: 1단계 게이트가 "기억할 것 없음". 본 추출 안 함
+    - extract: 본 추출까지 감. 후보가 0개일 수도 있다("저장할 것 없음"도 정상)
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    result: ExtractionResult
+    stage: ExtractionStage
+    gate: GateVerdict | None = None
+    presented_event_ids: list[int] = Field(
+        default_factory=list, description="본 추출 때 LLM에 보여 준 후보 사건 ID. target_event_id는 이 안에서만 허용"
+    )
+    rejected: list[RejectedCandidate] = Field(default_factory=list)
+    usage: list[LlmCallUsage] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_rules(self) -> "ExtractionReport":
+        if self.stage == "rule":
+            if self.gate is not None or self.result.candidates or self.rejected or self.presented_event_ids:
+                raise ValueError("stage가 rule이면 게이트·후보·거부·제시 목록이 모두 비어 있어야 합니다.")
+        elif self.stage == "gate":
+            if self.gate is None or self.gate.has_memory:
+                raise ValueError("stage가 gate면 게이트 판정이 '없음'이어야 합니다.")
+            if self.result.candidates or self.rejected:
+                raise ValueError("게이트에서 멈췄는데 후보가 있을 수 없습니다.")
+        else:
+            if self.gate is None or not self.gate.has_memory:
+                raise ValueError("본 추출까지 갔다면 게이트 판정이 '있음'이어야 합니다.")
+        if len(set(self.presented_event_ids)) != len(self.presented_event_ids):
+            raise ValueError("presented_event_ids에 같은 사건이 두 번 있습니다.")
+        for candidate in self.result.candidates:
+            if candidate.target_event_id is not None and candidate.target_event_id not in self.presented_event_ids:
+                raise ValueError("후보의 target_event_id가 LLM에 보여 준 사건 목록 밖입니다.")
+        return self

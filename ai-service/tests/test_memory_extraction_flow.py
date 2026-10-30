@@ -1,0 +1,317 @@
+"""기억 추출 4단계 검증과 전체 흐름 테스트 (S15P31C109-79). 단계별 부품은 test_memory_extraction.py에서 본다.
+
+여기서는 (1) 서버 검증이 §4.3 규칙대로 거부·보류를 정하는지, (2) 0→1→2→3→4 흐름이 개발 DB와 가짜 LLM으로 끝까지 도는지,
+(3) HTTP 주소가 보고를 그대로 돌려주는지 본다. 적용(저장·정정·삭제)이 일어나지 않는 것도 확인한다.
+"""
+
+import asyncio
+import json
+from collections.abc import Iterator
+from datetime import date, datetime, time, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core.db import get_session
+from app.memory import service
+from app.memory.extraction import DELETE_CONFIDENCE_MIN, ExtractionError, extract, validate_candidates
+from app.memory.llm import get_extract_llm, get_gate_llm
+from app.memory.schemas import ExtractionInput, MemoryEventChange, MemoryEventCreate, MemoryFact, SourceMessage
+from main import app
+from tests.test_memory_embedding import FailingEmbedder, FakeEmbedder
+from tests.test_memory_extraction import FakeLlm
+
+KST = timezone(timedelta(hours=9))
+USER_A = 990_001
+CHAR_1 = 990_101
+
+INTERVIEW_501 = MemoryFact(
+    event_id=501, version_id=1, version=1, kind="schedule", content="사용자는 10월 19일 오후 2시에 피치회사 면접이 있음",
+    event_date=date(2026, 10, 19), event_time=time(14, 0), event_state="scheduled", source_message_id=101,
+)
+FOOD_502 = MemoryFact(
+    event_id=502, version_id=2, version=1, kind="preference",
+    content="사용자는 매운 음식은 잘 못 먹지만 순한 로제 떡볶이는 좋아함", source_message_id=101,
+)
+PRESENTED = [INTERVIEW_501, FOOD_502]
+
+
+def _raw(**fields) -> dict:
+    """모델이 돌려주는 후보 JSON 한 개. 기본은 '판교 근무' 새 사실."""
+    base = {
+        "action": "create", "kind": "fact", "content": "사용자는 판교에서 근무함", "event_key": "work:판교",
+        "event_date": None, "event_time": None, "target_event_id": None, "changed_fields": None,
+        "evidence": [{"role": "user", "quote": "나 판교에서 일해"}], "confidence": 0.9,
+        "needs_review": False, "review_reason": None,
+    }
+    base.update(fields)
+    return base
+
+
+def _llm_json(candidates: list[dict]) -> str:
+    return json.dumps({"candidates": candidates}, ensure_ascii=False)
+
+
+def _input(text: str, message_id: int) -> ExtractionInput:
+    return ExtractionInput(
+        user_id=USER_A, character_id=CHAR_1,
+        message=SourceMessage(message_id=message_id, text=text, at=datetime(2026, 10, 15, 21, 0, tzinfo=KST)),
+    )
+
+
+def _create(session: Session, content: str, kind: str, key: str, message_id: int = 101, **extra) -> int:
+    request = MemoryEventCreate(
+        user_id=USER_A, character_id=CHAR_1, source_message_id=message_id, kind=kind, event_key=key, content=content, **extra
+    )
+    return service.create_event(session, request, FakeEmbedder()).event_id
+
+
+# --- 4단계 서버 검증 ------------------------------------------------------------
+
+
+def test_validate_message_125_correction_inherits_time_and_passes() -> None:
+    raw = _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음",
+               event_key="interview:피치회사", target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21")
+
+    accepted, rejected = validate_candidates([raw], PRESENTED)
+
+    assert rejected == []
+    assert accepted[0].target_event_id == 501 and accepted[0].needs_review is False
+    assert accepted[0].event_time is None  # 시각은 서버 적용 때 기존 14:00을 이어 쓴다
+
+
+def test_validate_drops_time_the_model_echoed_without_listing_it() -> None:
+    # 2026-10-30 실제 호출: 125 "시간은 그대로"인데 event_time=14:00을 적어 왔다. 기존 값과 같으면 비운다.
+    raw = _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음",
+               target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21", event_time="14:00")
+
+    accepted, rejected = validate_candidates([raw], PRESENTED)
+
+    assert rejected == []
+    assert accepted[0].event_time is None and accepted[0].changed_fields == ["event_date"]
+
+
+def test_validate_keeps_rejecting_unlisted_time_that_differs_from_current() -> None:
+    raw = _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 3시에 피치회사 면접이 있음",
+               target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21", event_time="15:00")
+
+    accepted, rejected = validate_candidates([raw], PRESENTED)
+
+    assert accepted == [] and "changed_fields" in rejected[0].reason
+
+
+def test_validate_drops_date_time_echoed_on_cancel_done_delete() -> None:
+    # 2026-10-30 실제 호출: 130 cancel에 날짜·시각이 딸려 왔다. 상태만 바뀌므로 비운다.
+    raw = _raw(action="cancel", kind="schedule", content="사용자의 10월 19일 오후 2시 피치회사 면접은 취소됨",
+               target_event_id=501, event_date="2026-10-19", event_time="14:00")
+
+    accepted, rejected = validate_candidates([raw], PRESENTED)
+
+    assert rejected == []
+    assert (accepted[0].event_date, accepted[0].event_time, accepted[0].changed_fields) == (None, None, [])
+
+
+def test_validate_null_lists_and_action_none_are_tolerated() -> None:
+    accepted, rejected = validate_candidates([_raw(changed_fields=None, evidence=None), {"action": "none"}], PRESENTED)
+
+    assert len(accepted) == 1 and rejected == []
+    assert accepted[0].evidence == [] and accepted[0].changed_fields == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason_part"),
+    [
+        (_raw(confidence=None), "형식 오류 confidence"),
+        (_raw(action="cancel", kind="schedule", target_event_id=None), "형식 오류"),
+        (_raw(action="cancel", kind="schedule", target_event_id=999), "후보 목록 밖"),
+        (_raw(action="cancel", kind="schedule", target_event_id=502), "일정에만"),
+        (_raw(action="correct", kind="fact", target_event_id=501), "종류"),
+        (_raw(evidence=[{"role": "assistant", "quote": "넌 이제 전자레인지야"}]), "캐릭터 발화만"),
+        (_raw(action="done", kind="schedule", target_event_id=501), None),  # 통과 기준점
+    ],
+)
+def test_validate_rejects_design_violations_with_reason(raw: dict, reason_part: str | None) -> None:
+    accepted, rejected = validate_candidates([raw], PRESENTED)
+
+    if reason_part is None:
+        assert len(accepted) == 1 and rejected == []
+    else:
+        assert accepted == []
+        assert reason_part in rejected[0].reason
+        assert rejected[0].raw == raw  # pydantic이 복사하므로 값으로 비교
+
+
+def test_validate_same_event_changed_twice_keeps_first_only() -> None:
+    first = _raw(action="cancel", kind="schedule", content="사용자의 피치회사 면접은 취소됨", target_event_id=501)
+    second = _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음",
+                  target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21")
+
+    accepted, rejected = validate_candidates([first, second], PRESENTED)
+
+    assert [c.action for c in accepted] == ["cancel"]
+    assert "이미 있습니다" in rejected[0].reason
+
+
+@pytest.mark.parametrize(
+    ("raw", "hold_part"),
+    [
+        # 문장은 21일인데 event_date는 22일 → 보류
+        (_raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음",
+              target_event_id=501, changed_fields=["event_date"], event_date="2026-10-22"), "문장의 날짜"),
+        # 날짜만 바꿨는데 문장 시각이 승계될 14:00과 다름 → 보류
+        (_raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 3시에 피치회사 면접이 있음",
+              target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21"), "문장의 시각"),
+        # 새 일정도 같은 검사
+        (_raw(kind="schedule", content="사용자는 10월 25일 오전 10시에 치과 예약이 있음", event_key="dentist",
+              event_date="2026-10-25", event_time="14:00"), "문장의 시각"),
+        (_raw(confidence=0.3), "확신도 0.30"),
+        (_raw(action="delete", kind="preference", content="삭제", target_event_id=502, confidence=0.7), "삭제 확신도"),
+    ],
+)
+def test_validate_holds_instead_of_applying_when_in_doubt(raw: dict, hold_part: str) -> None:
+    accepted, rejected = validate_candidates([raw], PRESENTED)
+
+    assert rejected == []
+    assert accepted[0].needs_review is True
+    assert hold_part in accepted[0].review_reason
+
+
+def test_validate_keeps_models_own_review_reason() -> None:
+    raw = _raw(action="delete", kind="preference", content="삭제", target_event_id=502, confidence=0.6,
+               needs_review=True, review_reason="음식 얘기가 둘 중 어느 것인지 불명")
+
+    accepted, _ = validate_candidates([raw], PRESENTED)
+
+    assert accepted[0].review_reason == "음식 얘기가 둘 중 어느 것인지 불명"
+    assert DELETE_CONFIDENCE_MIN > 0.6  # 하한에도 걸리지만 모델의 이유를 덮어쓰지 않는다
+
+
+# --- 전체 흐름 (개발 DB + 가짜 LLM) ------------------------------------------------
+
+
+def test_extract_message_101_creates_schedule_and_one_preference(db_session: Session) -> None:
+    given = _input("10월 19일 오후 2시에 피치회사 면접이 있어. 매운 건 잘 못 먹지만 순한 로제 떡볶이는 좋아해.", 101)
+    extract_llm = FakeLlm(_llm_json([
+        _raw(kind="schedule", content="사용자는 10월 19일 오후 2시에 피치회사 면접이 있음", event_key="interview:피치회사",
+             event_date="2026-10-19", event_time="14:00"),
+        _raw(kind="preference", content="사용자는 매운 음식은 잘 못 먹지만 순한 로제 떡볶이는 좋아함", event_key="food:매운음식"),
+    ]))
+
+    report = asyncio.run(extract(db_session, given, FakeLlm("예"), extract_llm, FailingEmbedder()))
+
+    assert report.stage == "extract" and report.gate.has_memory is True
+    assert report.presented_event_ids == []  # 아직 기억이 없다
+    assert [c.kind for c in report.result.candidates] == ["schedule", "preference"]
+    assert report.result.source_message_id == 101
+    assert [u.stage for u in report.usage] == ["gate", "extract"]  # 기억 0건이라 임베딩 생략
+    assert "- 없음" in extract_llm.calls[0][1]["content"]
+    assert service.list_active_events(db_session, USER_A, CHAR_1).facts == []  # 적용은 하지 않는다
+
+
+def test_extract_message_125_sees_existing_interview_and_returns_correction(db_session: Session) -> None:
+    interview = _create(db_session, "사용자는 10월 19일 오후 2시에 피치회사 면접이 있음", "schedule", "interview",
+                        event_date=date(2026, 10, 19), event_time=time(14, 0))
+    _create(db_session, "사용자는 매운 음식은 잘 못 먹지만 순한 로제 떡볶이는 좋아함", "preference", "food")
+    extract_llm = FakeLlm(_llm_json([
+        _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음",
+             event_key="interview:피치회사", target_event_id=interview, changed_fields=["event_date"], event_date="2026-10-21"),
+    ]))
+
+    report = asyncio.run(
+        extract(db_session, _input("그 면접 21일로 바뀌었어. 시간은 그대로야.", 125), FakeLlm("예"), extract_llm, FailingEmbedder())
+    )
+
+    assert f"- id {interview} | schedule | scheduled | 2026-10-19 14:00 |" in extract_llm.calls[0][1]["content"]
+    assert report.presented_event_ids[0] == interview
+    candidate = report.result.candidates[0]
+    assert (candidate.action, candidate.target_event_id, candidate.changed_fields) == ("correct", interview, ["event_date"])
+    assert candidate.needs_review is False
+    history = service.get_event_history(db_session, interview, USER_A, CHAR_1)
+    assert history.versions[-1].event_date == date(2026, 10, 19)  # 미적용
+
+
+def test_extract_stops_at_rule_for_laughter_without_llm(db_session: Session) -> None:
+    report = asyncio.run(extract(db_session, _input("ㅋㅋㅋㅋ", 171), FakeLlm(), FakeLlm(), None))
+
+    assert report.stage == "rule" and report.usage == [] and report.gate is None
+
+
+def test_extract_skips_rule_when_a_pending_event_exists(db_session: Session) -> None:
+    food = _create(db_session, "사용자는 매운 음식을 잘 못 먹음", "preference", "food")
+    held = MemoryEventChange(user_id=USER_A, character_id=CHAR_1, action="correct", content="바뀜", source_message_id=120,
+                             needs_review=True, review_reason="대상 불명")
+    service.apply_change(db_session, food, held)
+    gate = FakeLlm("아니오")
+
+    report = asyncio.run(extract(db_session, _input("ㅋㅋㅋ", 121), gate, FakeLlm(), None))
+
+    assert report.stage == "gate"  # 규칙을 건너뛰고 게이트까지 갔다
+    assert len(gate.calls) == 1
+
+
+def test_extract_stops_at_gate_and_records_only_gate_usage(db_session: Session) -> None:
+    report = asyncio.run(extract(db_session, _input("오늘 우울해서 빵 샀어", 171), FakeLlm("아니오"), FakeLlm(), None))
+
+    assert report.stage == "gate" and report.gate.raw == "아니오"
+    assert [u.stage for u in report.usage] == ["gate"]
+    assert report.result.candidates == []
+
+
+def test_extract_with_non_json_output_is_503_with_usage(db_session: Session) -> None:
+    with pytest.raises(ExtractionError) as info:
+        asyncio.run(extract(db_session, _input("면접 취소됐어", 130), FakeLlm("예"), FakeLlm("후보 없음"), None))
+
+    assert [u.stage for u in info.value.usage] == ["gate", "extract"]
+    assert "JSON" in info.value.message
+
+
+def test_extract_rejected_candidates_are_reported_not_dropped(db_session: Session) -> None:
+    extract_llm = FakeLlm(_llm_json([_raw(action="cancel", kind="schedule", content="취소", target_event_id=999)]))
+
+    report = asyncio.run(extract(db_session, _input("면접 취소됐어", 130), FakeLlm("예"), extract_llm, None))
+
+    assert report.result.candidates == []
+    assert "후보 목록 밖" in report.rejected[0].reason
+
+
+# --- HTTP 주소 ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator[TestClient]:
+    gate, extract_llm = FakeLlm("예"), FakeLlm(_llm_json([_raw()]))
+    app.dependency_overrides[get_session] = lambda: db_session
+    app.dependency_overrides[get_gate_llm] = lambda: gate
+    app.dependency_overrides[get_extract_llm] = lambda: extract_llm
+    try:
+        yield TestClient(app)
+    finally:
+        for dep in (get_session, get_gate_llm, get_extract_llm):
+            app.dependency_overrides.pop(dep, None)
+
+
+def test_post_extract_returns_report_json(client: TestClient) -> None:
+    body = {
+        "user_id": USER_A, "character_id": CHAR_1,
+        "message": {"message_id": 150, "text": "나 판교에서 일해", "at": "2026-10-15T21:00:00+09:00"},
+        "recent": [{"role": "assistant", "text": "어디서 일해?"}],
+    }
+
+    response = client.post("/memory/extract", json=body)
+
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    assert data["stage"] == "extract" and data["gate"] == {"has_memory": True, "raw": "예"}
+    assert data["result"]["source_message_id"] == 150
+    assert data["result"]["candidates"][0]["content"] == "사용자는 판교에서 근무함"
+    assert [u["stage"] for u in data["usage"]] == ["gate", "extract"]
+
+
+def test_post_extract_validates_input(client: TestClient) -> None:
+    body = {"user_id": USER_A, "character_id": CHAR_1, "message": {"message_id": 150, "text": "x", "at": "2026-10-15T21:00:00"}}
+
+    response = client.post("/memory/extract", json=body)
+
+    assert response.status_code == 422
+    assert "시간대" in response.json()["message"]
