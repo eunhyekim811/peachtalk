@@ -128,7 +128,7 @@ def test_input_block_skips_generation_and_does_not_enter_history(conversation, c
 
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("protocol", ["responses", "openai", "anthropic"])
-def test_output_block_regenerates_once_and_stores_only_approved_reply(conversation, capsys, stream, protocol):
+def test_output_block_generates_fresh_initiative_and_stores_only_approved_initiative(conversation, capsys, stream, protocol):
     state = conversation
     state["replies"] = ["BLOCKED_REPLY", "safe-reply 😊", "next-reply"]
     state["judge"] = lambda text: "Yes" if text == "BLOCKED_REPLY" else "No"
@@ -140,16 +140,21 @@ def test_output_block_regenerates_once_and_stores_only_approved_reply(conversati
     ]
     retry = state["payloads"][1]
     retry_dialogue = retry.get("input", retry.get("messages"))
-    assert {"role": "user", "content": "first-input"} in retry_dialogue
-    assert json.loads(retry_dialogue[-1]["content"]) == {
-        "guardrail_feedback": {"reason": "모욕 표현으로 판정했습니다."},
-    }
+    assert "first-input" not in json.dumps(retry)
+    assert "guardrail_feedback" not in json.dumps(retry)
     system = retry.get("system", retry_dialogue[0]["content"])
-    assert "[출력 재생성]" in system and "모욕 표현으로 판정했습니다." not in system
+    assert "모욕 표현으로 판정했습니다." not in json.dumps(retry, ensure_ascii=False)
+    if protocol == "anthropic":
+        assert len(retry_dialogue) == 1
+        assert retry_dialogue[0]["role"] == "user"  # Transport-only event trigger.
+        assert cli.EVENT_RULES["fallback"] in system
+    else:
+        assert [message["role"] for message in retry_dialogue] == ["system", "developer"]
+        assert retry_dialogue[-1]["content"] == cli.EVENT_RULES["fallback"]
     assert "BLOCKED_REPLY" not in json.dumps(retry)
     next_request = state["payloads"][2]
     dialogue = next_request.get("input", next_request.get("messages"))
-    assert {"role": "user", "content": "first-input"} in dialogue
+    assert {"role": "user", "content": "first-input"} not in dialogue
     assert {"role": "assistant", "content": "safe-reply"} in dialogue
     assert "guardrail_feedback" not in json.dumps(next_request)
     assert "[출력 재생성]" not in json.dumps(next_request, ensure_ascii=False)
@@ -158,9 +163,10 @@ def test_output_block_regenerates_once_and_stores_only_approved_reply(conversati
     assert "😊" not in output
     assert "[출력 차단] 부적절한 표현 또는 요청을 감지했습니다." in output
     assert "[차단 사유] 모욕 표현으로 판정했습니다." in output
-    assert output.index("[출력 차단]") < output.index("[재생성]") < output.index("komi: safe-reply")
+    assert output.index("[출력 차단]") < output.index("[대체 선제발화]") < output.index("komi: safe-reply")
     assert "komi: safe-reply" in output
     assert "regenerations=1" in output
+    assert "event=fallback" in output
     assert len(state["payloads"]) == 3
 
 
@@ -175,14 +181,14 @@ def test_second_output_block_stops_without_third_attempt_or_history(conversation
     assert state["payloads"][2]["input"][-1]["content"] == "next"
     output = capsys.readouterr().out
     assert output.count("[출력 차단]") == 2
-    assert output.count("[재생성]") == 1
-    assert "[재생성 종료]" in output
+    assert output.count("[대체 선제발화]") == 1
+    assert "[대체 선제발화 종료]" in output
     assert "BLOCKED_FIRST" not in output and "BLOCKED_SECOND" not in output
     assert "komi: safe-reply" in output
 
 
 @pytest.mark.parametrize("failure", ["generation", "inspection"])
-def test_regeneration_error_ends_turn_without_more_retries_or_history(conversation, capsys, failure):
+def test_replacement_initiative_error_ends_turn_without_more_attempts_or_history(conversation, capsys, failure):
     state = conversation
     state["replies"] = [
         "BLOCKED_REPLY", httpx.ConnectError("retry network failure") if failure == "generation" else "UNAPPROVED_REPLY",
@@ -201,9 +207,25 @@ def test_regeneration_error_ends_turn_without_more_retries_or_history(conversati
     assert len(state["payloads"]) == 3
     assert [message["role"] for message in state["payloads"][2]["input"]] == ["system", "user"]
     output = capsys.readouterr().out
-    assert output.count("[재생성]") == 1
+    assert output.count("[대체 선제발화]") == 1
     assert "UNAPPROVED_REPLY" not in output and "BLOCKED_REPLY" not in output
     assert "komi: safe-reply" in output
+
+
+def test_replacement_initiative_keeps_prior_history_but_excludes_failed_turn(conversation):
+    state = conversation
+    state["replies"] = ["previous-reply", "BLOCKED_REPLY", "new-topic", "next-reply"]
+    state["judge"] = lambda text: "Yes" if text == "BLOCKED_REPLY" else "No"
+    state["run"](["earlier", "first-input", "next", "/quit"])
+    fallback = state["payloads"][2]["input"]
+    assert [message["role"] for message in fallback] == ["system", "developer"]
+    assert "earlier" not in json.dumps(fallback) and "previous-reply" not in json.dumps(fallback)
+    next_dialogue = state["payloads"][3]["input"]
+    assert next_dialogue[1:] == [
+        {"role": "user", "content": "earlier"},
+        {"role": "assistant", "content": "previous-reply\nnew-topic"},
+        {"role": "user", "content": "next"},
+    ]
 
 
 @pytest.mark.parametrize("event", ["opening", "idle"])
