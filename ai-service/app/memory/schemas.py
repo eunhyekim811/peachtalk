@@ -7,6 +7,7 @@ DB 테이블(models.py)이 "저장하는 모양"이라면 여기는 "주고받�
 - 기억 저장·조회(MemoryEventCreate, MemoryEventList, MemoryEventHistory): /memory/events API 입출력
 - 기억 변경(MemoryEventChange, MemoryChangeResult): 정정·취소·완료를 기존 사건에 적용하는 API 입출력 (S15P31C109-78)
 - 기억 삭제(MemoryDeleteResult): "잊어줘"로 사건을 비운 결과 (S15P31C109-147)
+- 의미 검색(MemorySearchHit): 질문과 뜻이 가까운 기억 + 거리 (S15P31C109-82). 조회 깔때기(-80)의 후보 재료
 
 형식·근거·정책 검증 중 "형식"을 여기서 맡는다. 근거·정책 검증은 service에서 한다.
 설계 배경은 docs/memory-schema.md, 페르소나 쪽 계약은 docs/memory-context-contract.md 참고.
@@ -252,6 +253,19 @@ class MemoryContext(BaseModel):
         if self.status == "unavailable" and not self.message:
             raise ValueError("status가 unavailable이면 message에 원인을 적어야 합니다.")
         return self
+
+
+class MemorySearchHit(BaseModel):
+    """의미 검색 결과 하나 (S15P31C109-82). 가까운 순으로 정렬돼 온다.
+
+    distance는 코사인 거리(0: 같은 뜻 ~ 2: 반대). 어느 값부터 "무관"으로 볼지(하한)는 -82 분포 측정 뒤 정한다.
+    취소·완료된 일정도 current이면 후보에 들어오며 fact.event_state로 구분한다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    fact: MemoryFact
+    distance: float = Field(ge=0.0, le=2.0, description="질문 임베딩과의 코사인 거리. 작을수록 가깝다")
 
 
 # ---------------------------------------------------------------------------

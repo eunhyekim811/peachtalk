@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_session
 from app.memory import service
+from app.memory.embedding import Embedder, get_embedder
 from app.memory.schemas import (
     MemoryChangeResult,
     MemoryDeleteResult,
@@ -24,6 +25,8 @@ from app.memory.schemas import (
 router = APIRouter()
 
 SessionDep = Annotated[Session, Depends(get_session)]
+# 설정에 GMS 키가 없으면 None. 그러면 기억은 벡터 없이 저장된다(-82).
+EmbedderDep = Annotated[Embedder | None, Depends(get_embedder)]
 UserId = Annotated[int, Query(gt=0, description="사용자 ID")]
 CharacterId = Annotated[int, Query(gt=0, description="캐릭터 ID")]
 
@@ -35,9 +38,9 @@ def ping() -> dict[str, str]:
 
 
 @router.post("/events", status_code=status.HTTP_201_CREATED)
-def create_event(body: MemoryEventCreate, session: SessionDep) -> MemoryFact:
+def create_event(body: MemoryEventCreate, session: SessionDep, embedder: EmbedderDep) -> MemoryFact:
     """사건 1개와 첫 버전(v1, current)을 저장한다. 같은 사건인지는 판단하지 않는다."""
-    return service.create_event(session, body)
+    return service.create_event(session, body, embedder)
 
 
 @router.get("/events")
@@ -72,12 +75,13 @@ def apply_change(
     event_id: Annotated[int, Path(gt=0, description="대상 사건 ID")],
     body: MemoryEventChange,
     session: SessionDep,
+    embedder: EmbedderDep,
 ) -> MemoryChangeResult:
     """기존 사건에 정정·취소·완료를 새 버전으로 적용한다 (S15P31C109-78).
 
     적용하지 않은 경우(늦게 도착한 옛 결과, 같은 메시지 재처리, 보류)도 200이며 outcome으로 구분한다.
     """
-    return service.apply_change(session, event_id, body)
+    return service.apply_change(session, event_id, body, embedder)
 
 
 @router.delete(
