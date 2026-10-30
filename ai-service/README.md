@@ -30,6 +30,7 @@ ai-service/
 │   │   ├── schemas.py      기억 후보·Context·추출 입출력 형식 (계약: docs/memory-context-contract.md)
 │   │   ├── service.py      저장·변경·삭제·의미 검색
 │   │   ├── embedding.py    기억 문장 임베딩 (GMS)
+│   │   ├── context.py      답변 전 기억 조회 깔때기 get_context (계약: docs/memory-context-contract.md)
 │   │   ├── extraction.py   메시지 → 기억 후보 추출·검증 (전략: docs/memory-strategy.md §4)
 │   │   ├── llm.py          추출용 LLM 연결 (페르소나 GMS 클라이언트 재사용)
 │   │   └── prompts.py      게이트·추출 프롬프트

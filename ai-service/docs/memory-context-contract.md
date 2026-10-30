@@ -2,21 +2,25 @@
 
 - 관련 Jira: [S15P31C109-32](https://ssafy.atlassian.net/browse/S15P31C109-32) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신)
 - 제공: 윤성용(기억) / 사용: 김신정(페르소나·답변 생성)
-- 상태: v2 (2026-10-28). **설계 기준은 `memory-strategy.md`(v1.1)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다.
-- 코드: `app/memory/schemas.py` (`ContextRequest`, `MemoryContext`, `MemoryFact`). -146에서 이 문서의 필드(`event_date`·`event_time`·`event_state`)에 맞췄다. JSON에서 `event_time`은 `"14:00"`(시:분)으로 나간다.
+- 상태: v2.1 (2026-10-30). **설계 기준은 `memory-strategy.md`(v1.3)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다.
+- 코드: `app/memory/schemas.py` (`ContextRequest`, `MemoryContext`, `MemoryFact`), 조회 함수는 `app/memory/context.py`의 `get_context` (-149, 임베딩 없는 기본 경로. 의미 검색·거리 하한은 -80에서 연결). -146에서 이 문서의 필드(`event_date`·`event_time`·`event_state`)에 맞췄다. JSON에서 `event_time`은 `"14:00"`(시:분)으로 나간다.
 
 ## 1. 호출 방식
 
-같은 FastAPI 프로세스 안이므로 **Python 함수 호출**이 기본이다. HTTP 주소(`GET /memory/context`)는 디버깅·외부 확인용으로 함께 둔다. (S15P31C109-80에서 구현)
+같은 FastAPI 프로세스 안이므로 **Python 함수 호출**이 기본이다. HTTP 주소(`GET /memory/context?user_id=&character_id=&query=&max_items=&max_chars=`)는 디버깅·외부 확인용으로 함께 둔다. (-149에서 기본 경로 구현, -80에서 의미 검색 연결)
 
 ```python
+from app.memory.context import get_context
 from app.memory.schemas import ContextRequest, MemoryContext
-from app.memory.service import get_context   # -80에서 제공
 
-context: MemoryContext = get_context(ContextRequest(
+context: MemoryContext = get_context(session, ContextRequest(
     user_id=1, character_id=1, query="면접 끝나고 뭘 먹을까?",
 ))
 ```
+
+`session`은 FastAPI 의존성 `get_session`으로 받은 DB 세션이다. 기준 시각은 세 번째 인자 `now`(시간대 포함)로 줄 수 있고, 없으면 서비스 시간대의 지금이다(시간 창 판정에만 쓴다).
+
+**-149의 임시 정책**: 아직 의미 검색이 없어, 활성 기억이 10건을 넘으면 시간 창·보류 밖의 기억은 **최근 언급순**으로 채운다. 이것은 관련도 검색이 아니므로, 지금 `facts`에 없다고 해서 관련 기억이 없다는 뜻은 더더욱 아니다(`empty`의 뜻, 3.1절). -80이 `search_similar`와 거리 하한을 연결하면 이 자리가 관련도순으로 바뀐다.
 
 한 턴에서의 위치: 입력 안전성 검사 → 작업 등록 → **기억 조회(이 함수)** → 프롬프트 조립 → 답변 LLM → 출력 검사 → 응답. 기억 추출·저장은 응답 뒤 워커가 비동기로 하므로, 이 호출은 **직전 메시지까지 반영이 끝난 상태**를 돌려준다(5절).
 
@@ -240,3 +244,4 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 | --- | --- | --- |
 | v1 | 2026-10-19 | 최초 작성. 페르소나 담당 확인 반영 |
 | v2 | 2026-10-28 | `memory-strategy.md` v1.1에 맞춤(-144). `event_at` → `event_date`+`event_time`, `event_state`·`episode` 추가, `empty`·`truncated` 뜻, 프롬프트 지침(지금 시각, 최근 대화 우선), 선제발화용 `query=None` 조회, 비동기 반영에 따른 보장 범위 |
+| v2.1 | 2026-10-30 | -149 구현에 맞춤. 호출 예시를 `app.memory.context.get_context(session, request, now=None)`로, HTTP 쿼리 인자 명시, 임베딩 없는 임시 정책(최근 언급순) 설명 추가. 필드는 그대로 |
