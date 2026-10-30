@@ -10,6 +10,7 @@ from app.core.errors import register_error_handlers
 from app.guardrail.router import router as guardrail_router
 from app.memory.router import router as memory_router
 from app.persona.router import router as persona_router
+from app.persona.chat_router import router as chat_router
 
 settings = get_settings()
 
@@ -38,6 +39,7 @@ register_error_handlers(app)
 app.include_router(memory_router, prefix="/memory", tags=["memory"])
 app.include_router(persona_router, prefix="/persona", tags=["persona"])
 app.include_router(guardrail_router, prefix="/guardrail", tags=["guardrail"])
+app.include_router(chat_router, tags=["chat"])
 
 
 @app.get("/health")
