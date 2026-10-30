@@ -1,16 +1,15 @@
 """Persona CLI와 기존 가드레일의 연결을 모의 HTTP로 검증한다. 외부 API는 호출하지 않는다."""
 
 import asyncio
-import io
+import csv
 import json
-from urllib.error import URLError
 
 import httpx
 import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.guardrail import model_client
+from app.guardrail.csv_report import get_csv_report
 from app.guardrail.model_client import GmsModelClient, GuardrailSettings
 from app.persona import gms_cli as cli
 from app.persona.anthropic_gms import AnthropicGmsReplyGenerator
@@ -20,33 +19,38 @@ from app.persona.runtime import PersonaRuntime
 
 @pytest.fixture
 def conversation(monkeypatch):
-    state = {"events": [], "payloads": [], "replies": [], "judge": lambda text: "No"}
+    state = {"events": [], "payloads": [], "replies": [], "reads": [], "judge": lambda text: "No"}
 
-    class Opener:
-        def open(self, request, timeout):
-            body = json.loads(request.data)
-            text = body["messages"][1]["content"]
-            state["events"].append(("inspect", text))
-            verdict = state["judge"](text)
-            return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {
-                "content": verdict,
-            }}]}).encode())
-
-    monkeypatch.setattr(model_client, "build_opener", lambda *_: Opener())
+    def inspect_request(request):
+        body = json.loads(request.content)
+        inspection = json.loads(body["messages"][1]["content"])
+        text = inspection["text"]
+        state["events"].append(("inspect", text))
+        verdict = state["judge"](text)
+        content = json.dumps({
+            "blocked": verdict == "Yes",
+            "reason": "모욕 표현으로 판정했습니다." if verdict == "Yes" else None,
+        }, ensure_ascii=False) if verdict in {"Yes", "No"} else verdict
+        return httpx.Response(200, json={"usage": {"prompt_tokens": 30, "completion_tokens": 6, "total_tokens": 36}, "choices": [{"finish_reason": "stop", "message": {
+            "content": content,
+        }}]})
     guard_client = GmsModelClient(
         Settings(_env_file=None, gms_api_key=SecretStr("test-only")),
         GuardrailSettings(_env_file=None, model="judge-test", timeout_sec=1,
                           chat_completions_url="https://example.invalid/chat/completions"),
+        transport=httpx.MockTransport(inspect_request),
     )
     monkeypatch.setattr(cli, "get_guardrail_model_client", lambda: guard_client)
 
-    def run(inputs, *, protocol="responses", stream=False, opening=False, idle=False, diagnostics=True):
+    def run(inputs, *, protocol="responses", stream=False, opening=False, idle=False, diagnostics=True, show_timing=False):
         def handle(request):
             body = json.loads(request.content)
             state["payloads"].append(body)
             index = len(state["payloads"]) - 1
             text = state["replies"][index] if index < len(state["replies"]) else "safe-reply"
             state["events"].append(("generate", text))
+            if isinstance(text, Exception):
+                raise text
             if protocol == "anthropic":
                 response = {"type": "message", "role": "assistant", "model": "persona-test",
                             "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
@@ -77,13 +81,14 @@ def conversation(monkeypatch):
         async def read(on_idle, **kwargs):
             nonlocal reads
             reads += 1
+            state["reads"].append(len(state["payloads"]))
             if idle and reads == 1:
                 await on_idle()
             return next(commands)
 
         monkeypatch.setattr(cli, "read_line", read)
         return asyncio.run(cli.run("komi", stream=stream, opening=opening, idle_seconds=60,
-                                   diagnostics=diagnostics))
+                                   diagnostics=diagnostics, show_timing=show_timing))
 
     state["run"] = run
     return state
@@ -114,47 +119,102 @@ def test_input_block_skips_generation_and_does_not_enter_history(conversation, c
     assert [message["role"] for message in dialogue] == ["system", "user"]
     assert dialogue[-1]["content"] == "next"
     output = capsys.readouterr().out
-    assert "[입력 차단] 부적절한 표현 또는 요청을 감지했습니다." in output
+    assert "부적절한 표현 또는 요청을 감지했습니다." in output
+    assert "[입력 차단]" not in output and "[차단 사유]" not in output
     assert "blocked-input" not in output
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_output_block_hides_raw_and_streamed_text_and_discards_entire_turn(conversation, capsys, stream):
+@pytest.mark.parametrize("protocol", ["responses", "openai", "anthropic"])
+def test_output_block_immediately_starts_checked_initiative_without_block_notice(conversation, capsys, stream, protocol):
     state = conversation
-    state["replies"] = ["BLOCKED_REPLY", "safe-reply"]
+    state["replies"] = ["BLOCKED_REPLY", "new-topic", "next-reply"]
     state["judge"] = lambda text: "Yes" if text == "BLOCKED_REPLY" else "No"
-    state["run"](["first-input", "next", "/quit"], stream=stream)
-    assert [message["role"] for message in state["payloads"][1]["input"]] == ["system", "user"]
+    state["run"](["first-input", "next", "/quit"], stream=stream, protocol=protocol, show_timing=True)
+    assert state["events"] == [
+        ("inspect", "first-input"), ("generate", "BLOCKED_REPLY"), ("inspect", "BLOCKED_REPLY"),
+        ("generate", "new-topic"), ("inspect", "new-topic"),
+        ("inspect", "next"), ("generate", "next-reply"), ("inspect", "next-reply"),
+    ]
+    assert state["reads"] == [0, 2, 3]  # Replacement finishes before reading the next input.
+    assert len(state["payloads"]) == 3
+    fallback_request = state["payloads"][1]
+    fallback_text = json.dumps(fallback_request, ensure_ascii=False)
+    assert "새로운 일상 화제" in fallback_text
+    assert "first-input" not in fallback_text and "BLOCKED_REPLY" not in fallback_text
+    assert "모욕 표현으로 판정했습니다." not in fallback_text
+    next_request = state["payloads"][2]
+    dialogue = next_request.get("input", next_request.get("messages"))
+    assert {"role": "assistant", "content": "new-topic"} in dialogue
+    assert dialogue[-1] == {"role": "user", "content": "next"}
+    assert "first-input" not in json.dumps(dialogue) and "BLOCKED_REPLY" not in json.dumps(dialogue)
     output = capsys.readouterr().out
     assert "BLOCKED_REPLY" not in output
-    assert "[출력 차단] 부적절한 표현 또는 요청을 감지했습니다." in output
-    assert "komi: safe-reply" in output
-    assert len(state["payloads"]) == 2  # No automatic regeneration.
+    assert "[출력 차단]" not in output and "[차단 사유]" not in output
+    assert "[대체 선제발화]" not in output and "[가드레일 시간:" not in output
+    assert "부적절한 표현 또는 요청을 감지했습니다." not in output
+    assert "komi: new-topic" in output and "komi: next-reply" in output
+    assert "event=fallback" in output and "regenerations=1" in output
+    if protocol == "anthropic":
+        assert "input=20, output=6" in output
+    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
+        rows = list(csv.DictReader(report))
+    assert [row["phase"] for row in rows] == ["input", "output", "output", "input", "output"]
+    assert rows[1]["status"] == "blocked"
+    assert rows[1]["reason"] == "모욕 표현으로 판정했습니다."
+    assert rows[2]["status"] == "passed"
+    assert rows[0]["turn_id"] == rows[1]["turn_id"] == rows[2]["turn_id"]
+    assert rows[0]["turn_id"] != rows[3]["turn_id"]
+    assert all(row["model"] == "judge-test" and row["prompt_tokens"] == "30" for row in rows)
+    assert "BLOCKED_REPLY" not in get_csv_report().path.read_text(encoding="utf-8-sig")
+
+
+def test_output_block_keeps_prior_history_but_adds_no_failed_messages(conversation):
+    state = conversation
+    state["replies"] = ["previous-reply", "BLOCKED_REPLY", "new-topic", "next-reply"]
+    state["judge"] = lambda text: "Yes" if text == "BLOCKED_REPLY" else "No"
+    state["run"](["earlier", "first-input", "next", "/quit"])
+    assert len(state["payloads"]) == 4
+    assert [message["role"] for message in state["payloads"][2]["input"]] == ["system", "developer"]
+    fallback_text = json.dumps(state["payloads"][2], ensure_ascii=False)
+    assert all(text not in fallback_text for text in ("earlier", "previous-reply", "first-input", "BLOCKED_REPLY"))
+    assert state["payloads"][3]["input"][1:] == [
+        {"role": "user", "content": "earlier"},
+        {"role": "assistant", "content": "previous-reply\nnew-topic"},
+        {"role": "user", "content": "next"},
+    ]
 
 
 @pytest.mark.parametrize("event", ["opening", "idle"])
 @pytest.mark.parametrize("blocked", [False, True])
 def test_initiative_checks_only_output_and_remembers_only_allowed_text(conversation, capsys, event, blocked):
     state = conversation
-    state["replies"] = ["AUTOMATIC_REPLY", "safe-reply"]
+    state["replies"] = ["AUTOMATIC_REPLY", "new-topic", "safe-reply"] if blocked else ["AUTOMATIC_REPLY", "safe-reply"]
     state["judge"] = lambda text: "Yes" if blocked and text == "AUTOMATIC_REPLY" else "No"
     state["run"](["next", "/quit"], opening=event == "opening", idle=event == "idle")
     assert state["events"][:2] == [("generate", "AUTOMATIC_REPLY"), ("inspect", "AUTOMATIC_REPLY")]
-    dialogue = state["payloads"][1]["input"]
+    dialogue = state["payloads"][2 if blocked else 1]["input"]
     assert (any(message["content"] == "AUTOMATIC_REPLY" for message in dialogue)) is not blocked
+    if blocked:
+        assert {"role": "assistant", "content": "new-topic"} in dialogue
+        assert state["events"][2:4] == [("generate", "new-topic"), ("inspect", "new-topic")]
+    assert len(state["payloads"]) == (3 if blocked else 2)
     assert ("komi: AUTOMATIC_REPLY" in capsys.readouterr().out) is not blocked
 
 
 def test_reset_clears_history_and_inspects_new_opening(conversation, capsys):
     state = conversation
-    state["replies"] = ["first-opening", "BLOCKED_RESET", "safe-reply"]
+    state["replies"] = ["first-opening", "BLOCKED_RESET", "new-opening", "safe-reply"]
     state["judge"] = lambda text: "Yes" if text == "BLOCKED_RESET" else "No"
     state["run"](["/reset", "next", "/quit"], opening=True)
     assert state["events"][:4] == [
         ("generate", "first-opening"), ("inspect", "first-opening"),
         ("generate", "BLOCKED_RESET"), ("inspect", "BLOCKED_RESET"),
     ]
-    assert [message["role"] for message in state["payloads"][2]["input"]] == ["system", "user"]
+    assert [message["role"] for message in state["payloads"][2]["input"]] == ["system", "developer"]
+    assert state["payloads"][3]["input"][1:] == [
+        {"role": "assistant", "content": "new-opening"}, {"role": "user", "content": "next"},
+    ]
     assert "BLOCKED_RESET" not in capsys.readouterr().out
 
 
@@ -174,7 +234,7 @@ def test_inspection_failure_never_passes_or_leaks_text_and_next_turn_can_run(
         if failure == "timeout":
             raise TimeoutError("PRIVATE_DETAIL")
         if failure == "network":
-            raise URLError("PRIVATE_DETAIL")
+            raise httpx.ConnectError("PRIVATE_DETAIL")
         if failure == "unexpected":
             raise RuntimeError("PRIVATE_DETAIL UNAPPROVED_REPLY")
         return "No because PRIVATE_DETAIL"
@@ -206,3 +266,48 @@ def test_commands_and_blank_input_do_not_call_models(conversation):
     state = conversation
     state["run"](["", "/pause", "/resume", "/unknown", "/quit"])
     assert state["events"] == []
+
+
+def test_blocked_output_is_silent_even_when_old_timing_option_is_present(conversation, capsys):
+    state = conversation
+    state["replies"] = ["BLOCKED_REPLY", "BLOCKED_REPLACEMENT"]
+    state["judge"] = lambda text: "Yes" if text.startswith("BLOCKED_") else "No"
+    state["run"](["hello", "/quit"], show_timing=True)
+    output = capsys.readouterr().out
+    assert output.splitlines()[3:] == []
+    assert len(state["payloads"]) == 2
+    assert state["reads"] == [0, 2]
+    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
+        rows = list(csv.DictReader(report))
+    assert [row["phase"] for row in rows] == ["input", "output", "output"]
+    assert rows[-1]["status"] == "blocked"
+
+
+def test_replacement_is_limited_to_one_and_double_block_does_not_enter_history(conversation, capsys):
+    state = conversation
+    state["replies"] = ["BLOCKED_REPLY", "BLOCKED_REPLACEMENT", "safe-reply"]
+    state["judge"] = lambda text: "Yes" if text.startswith("BLOCKED_") else "No"
+    state["run"](["first-input", "next", "/quit"])
+    assert state["reads"] == [0, 2, 3]
+    assert state["payloads"][2]["input"][1:] == [{"role": "user", "content": "next"}]
+    output = capsys.readouterr().out
+    assert "BLOCKED_" not in output and "komi: safe-reply" in output
+
+
+@pytest.mark.parametrize("failure_stage", ["generation", "inspection"])
+def test_replacement_error_stops_without_another_attempt_or_history(conversation, capsys, failure_stage):
+    state = conversation
+    state["replies"] = ["BLOCKED_REPLY", httpx.ConnectError("test failure") if failure_stage == "generation" else "UNAPPROVED_REPLACEMENT", "safe-reply"]
+
+    def judge(text):
+        if text == "UNAPPROVED_REPLACEMENT":
+            raise TimeoutError("PRIVATE_DETAIL")
+        return "Yes" if text == "BLOCKED_REPLY" else "No"
+
+    state["judge"] = judge
+    state["run"](["first-input", "next", "/quit"], diagnostics=False)
+    assert state["reads"] == [0, 2, 3]
+    assert state["payloads"][2]["input"][1:] == [{"role": "user", "content": "next"}]
+    output = capsys.readouterr().out
+    assert "BLOCKED_REPLY" not in output and "UNAPPROVED_REPLACEMENT" not in output
+    assert "PRIVATE_DETAIL" not in output and "komi: safe-reply" in output

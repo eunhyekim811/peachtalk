@@ -11,5 +11,8 @@ __pycache__/
 # 환경변수(API 키·DB 비밀번호)
 .env
 
+# 가드레일 실행 기록(로컬 보관)
+app/guardrail/report/
+
 # 임베딩 거리 측정 원본 벡터(크고 재생성 가능). 보고서 .md만 올린다 (S15P31C109-82)
 eval/results/*.json

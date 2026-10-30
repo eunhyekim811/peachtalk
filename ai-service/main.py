@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.core.db import check_connection
 from app.core.errors import register_error_handlers
 from app.guardrail.router import router as guardrail_router
+from app.guardrail.model_client import close_model_client
 from app.memory.router import router as memory_router
 from app.persona.router import router as persona_router
 
@@ -26,9 +27,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        stop.set()
-        if worker_task is not None:
-            await worker_task
+        try:
+            stop.set()
+            if worker_task is not None:
+                await worker_task
+        finally:
+            close_model_client()
 
 
 app = FastAPI(title="PeachTalk AI Service", lifespan=lifespan)

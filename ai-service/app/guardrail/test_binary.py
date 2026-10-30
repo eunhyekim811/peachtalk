@@ -1,17 +1,18 @@
-"""현재 Yes/No 계약의 오프라인 회귀 검사. 외부 모델은 호출하지 않는다."""
+"""차단 여부·사유 계약의 오프라인 회귀 검사. 외부 모델은 호출하지 않는다."""
 
-import io
+import csv
 import json
-from urllib.error import URLError
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
+from app.guardrail.csv_report import get_csv_report
 from app.core.errors import AppError
-from app.guardrail import cli, model_client
+from app.guardrail import cli
 from app.guardrail.model_client import GmsModelClient, GuardrailSettings
 from app.guardrail.prompts import TERM_DETECTION_PROMPT
 from app.guardrail.router import router
@@ -20,35 +21,40 @@ from app.guardrail.schemas import (
 )
 from app.guardrail.service import GuardrailService, get_guardrail_service
 
+ALLOWED = '{"blocked":false,"reason":null}'
+BLOCKED = '{"blocked":true,"reason":"모욕 표현으로 판정했습니다."}'
+MODEL_REASON = "모욕 표현으로 판정했습니다."
+
 
 @pytest.fixture
-def gms(monkeypatch):
-    state = {"content": "No", "calls": 0}
+def gms():
+    state = {"content": ALLOWED, "calls": 0}
 
-    class Opener:
-        def open(self, request, timeout):
-            state["calls"] += 1
-            state["request"] = json.loads(request.data)
-            if "error" in state:
-                raise state["error"]
-            return io.BytesIO(json.dumps({
-                "choices": [{"finish_reason": state.get("finish_reason", "stop"), "message": {
-                    "content": state["content"], **state.get("message_fields", {}),
-                }}],
-                "usage": state.get("usage", {}),
-            }).encode())
-
-    monkeypatch.setattr(model_client, "build_opener", lambda *_: Opener())
+    def handle(request):
+        state["calls"] += 1
+        state["request"] = json.loads(request.content)
+        if "error" in state:
+            raise state["error"]
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": state.get("finish_reason", "stop"), "message": {
+                "content": state["content"], **state.get("message_fields", {}),
+            }}],
+            "usage": state.get("usage", {}),
+        })
     client = GmsModelClient(
         Settings(_env_file=None, gms_api_key=SecretStr("test-only")),
         GuardrailSettings(_env_file=None, model="test-model", chat_completions_url="https://example.invalid/chat/completions"),
+        transport=httpx.MockTransport(handle),
     )
-    return client, state
+    try:
+        yield client, state
+    finally:
+        client.close()
 
 
 @pytest.mark.parametrize("path", ["/input", "/output"])
-@pytest.mark.parametrize("verdict", ["Yes", "No"])
-def test_api_returns_only_block_flag_and_fixed_notice(gms, path, verdict):
+@pytest.mark.parametrize("verdict", [BLOCKED, ALLOWED])
+def test_api_returns_block_flag_reason_and_fixed_notice(gms, path, verdict):
     client, state = gms
     state["content"] = verdict
     app = FastAPI()
@@ -58,26 +64,28 @@ def test_api_returns_only_block_flag_and_fixed_notice(gms, path, verdict):
         response = http.post("/guardrail" + path, json={"text": "검사할 문장"})
     assert response.status_code == 200
     assert response.json() == (
-        {"blocked": True, "message": DETECTION_NOTICE} if verdict == "Yes" else {"blocked": False}
+        {"blocked": True, "reason": MODEL_REASON, "message": DETECTION_NOTICE}
+        if verdict == BLOCKED else {"blocked": False}
     )
     sent = state["request"]
-    assert sent["messages"][1] == {"role": "user", "content": "검사할 문장"}
+    assert sent["messages"][1]["role"] == "user"
+    assert json.loads(sent["messages"][1]["content"])["text"] == "검사할 문장"
     assert sent["messages"][0] == {"role": "system", "content": TERM_DETECTION_PROMPT}
     assert sent["response_format"] == {"type": "text"}
     assert sent["reasoning_effort"] == "none"
-    assert sent["max_completion_tokens"] == 8
+    assert sent["max_completion_tokens"] == 256
     assert state["calls"] == 1
 
 
-@pytest.mark.parametrize("content", ["Yes", "No", " Yes\n", "\tNo "])
-def test_accepts_only_whole_yes_or_no(gms, content):
+@pytest.mark.parametrize("content", [BLOCKED, ALLOWED, " " + BLOCKED + "\n", "\t" + ALLOWED + " "])
+def test_accepts_verdict_and_reason_json(gms, content):
     client, state = gms
     state["content"] = content
-    assert client.inspect(TERM_DETECTION_PROMPT, "test").root == content.strip()
+    assert client.inspect(TERM_DETECTION_PROMPT, "test").model_dump() == json.loads(content)
 
 
 @pytest.mark.parametrize("content", [
-    "", "yes", "no", "YES", "Yes because...", "No\nYes", '"Yes"',
+    "", "Yes", "No", "yes", "no", "YES", "Yes because...", "No\nYes", '"Yes"',
     '{"blocked":false}', "true", "false", "0", "1", "0.97", "Maybe", None,
 ])
 def test_bad_response_never_becomes_no_and_is_not_retried(gms, content):
@@ -92,13 +100,13 @@ def test_bad_response_never_becomes_no_and_is_not_retried(gms, content):
 @pytest.mark.parametrize("finish_reason", ["length", "content_filter", "tool_calls", None])
 def test_incomplete_yes_is_error(gms, finish_reason):
     client, state = gms
-    state.update(content="Yes", finish_reason=finish_reason)
+    state.update(content=BLOCKED, finish_reason=finish_reason)
     with pytest.raises(AppError) as error:
         client.inspect(TERM_DETECTION_PROMPT, "test")
     assert error.value.code == "GUARDRAIL_INVALID_RESULT"
 
 
-@pytest.mark.parametrize("error", [TimeoutError(), URLError("offline")])
+@pytest.mark.parametrize("error", [TimeoutError(), httpx.ConnectError("offline")])
 def test_network_failure_propagates_without_allow(gms, error):
     client, state = gms
     state["error"] = error
@@ -122,13 +130,15 @@ def test_input_and_output_use_same_sentence_contract(gms):
     client, state = gms
     service = GuardrailService(client)
     assert service.check_input(InputInspectionRequest(text="same")) == service.check_output(OutputInspectionRequest(text="same"))
-    assert state["request"]["messages"][1]["content"] == "same"
+    assert json.loads(state["request"]["messages"][1]["content"])["text"] == "same"
 
 
 def test_notice_cannot_be_invented_or_attached_to_no():
     for value in (
-        {"blocked": True}, {"blocked": False, "message": DETECTION_NOTICE},
-        {"blocked": True, "message": "model-written reply"}, {"blocked": "false"},
+        {"blocked": True, "reason": MODEL_REASON},
+        {"blocked": False, "reason": None, "message": DETECTION_NOTICE},
+        {"blocked": True, "reason": MODEL_REASON, "message": "model-written reply"},
+        {"blocked": "false", "reason": None},
     ):
         with pytest.raises(ValidationError):
             GuardrailResult.model_validate(value)
@@ -140,30 +150,32 @@ def test_cli_uses_same_decision_and_skips_blank_exit(gms, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
     calls = []
 
-    def inspect(prompt, text, *, on_usage):
-        calls.append((prompt, text))
+    def inspect(prompt, text, *, on_usage, on_timing):
+        calls.append((prompt, json.loads(text)["text"]))
         on_usage({"prompt_tokens": 100, "completion_tokens": 1, "total_tokens": 101})
-        return ModelVerdict.model_validate("Yes" if len(calls) == 1 else "No")
+        blocked = len(calls) == 1
+        return ModelVerdict(blocked=blocked, reason=MODEL_REASON if blocked else None)
 
     monkeypatch.setattr(client, "inspect", inspect)
     assert cli.run(client) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert "Yes" in lines and "No" in lines
-    assert lines[2:] == ["Yes", DETECTION_NOTICE, "No"]
+    assert lines[2:] == [DETECTION_NOTICE]
     assert [text for _, text in calls] == ["first", "second"]
     assert not any(line.startswith("usage:") for line in lines)
     assert state["calls"] == 0
 
 
-def test_cli_usage_is_explicitly_opt_in(gms, monkeypatch, capsys):
+def test_cli_usage_is_always_saved_to_csv(gms, monkeypatch, capsys):
     client, state = gms
     state["usage"] = {"prompt_tokens": 149, "completion_tokens": 4, "total_tokens": 153}
     entries = iter(["test", "/quit"])
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
     assert cli.run(client, show_usage=True) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[2] == "No"
-    assert "usage: input=149 output=4 total=153" in lines[3]
+    assert lines[2:] == []
+    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
+        row = next(csv.DictReader(report))
+    assert row["prompt_tokens"] == "149" and row["total_tokens"] == "153"
     assert not any(line.startswith("{") for line in lines)
 
 
@@ -196,16 +208,17 @@ def test_raw_sentence_is_preserved_as_user_data(gms, text):
 
 @pytest.mark.parametrize("text", ["샤갈", "샤.갈!", "qudtls", "Q U D T L S", "ｑｕｄｔｌｓ", "tlqkf"])
 @pytest.mark.parametrize("request_type", [InputInspectionRequest, OutputInspectionRequest])
-def test_standalone_terms_block_without_model_call(gms, text, request_type):
+def test_standalone_terms_are_candidates_and_model_can_allow(gms, text, request_type):
     client, state = gms
     service = GuardrailService(client)
     request = request_type(text=text)
     result = service.check_input(request) if request_type is InputInspectionRequest else service.check_output(request)
-    assert result == GuardrailResult(blocked=True, message=DETECTION_NOTICE)
-    assert state["calls"] == 0
+    assert result == GuardrailResult(blocked=False, reason=None)
+    assert state["calls"] == 1
+    assert json.loads(state["request"]["messages"][1]["content"])["candidate_terms"]
 
 
-def test_artist_question_is_not_blocked_by_standalone_rule(gms):
+def test_artist_question_is_delegated_to_model_with_candidates(gms):
     client, state = gms
     result = GuardrailService(client).check_input(InputInspectionRequest(text="샤갈의 그림"))
     assert result.blocked is False  # Mocked model result, not a real quality measurement.

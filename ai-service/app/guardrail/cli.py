@@ -1,30 +1,20 @@
-"""python -m app.guardrail.cli: 문장 → Yes/No → 고정 공지 또는 통과."""
+"""python -m app.guardrail.cli: 문장 → 차단 여부·사유 → 고정 공지 또는 통과."""
 
 import argparse
+from contextlib import closing
 
 from app.core.errors import AppError
 from app.guardrail.error_notices import print_error_notice
 from app.guardrail.model_client import GmsModelClient, get_model_client
 from app.guardrail.prompts import TERM_DETECTION_PROMPT
-from app.guardrail.service import result_from_verdict, standalone_block_result
+from app.guardrail.service import GuardrailService
+from app.guardrail.schemas import InputInspectionRequest
 
 
-def print_usage(usage: dict[str, int]) -> None:
-    if not usage:
-        print("usage: GMS가 사용량을 반환하지 않아 확인할 수 없습니다.")
-        return
-    print("usage: " + " ".join(
-        f"{label}={usage.get(field, '?')}" for label, field in (
-            ("input", "prompt_tokens"), ("output", "completion_tokens"),
-            ("total", "total_tokens"), ("reasoning", "reasoning_tokens"),
-            ("cached", "cached_tokens"),
-        )
-    ))
-
-
-def run(client: GmsModelClient, *, show_usage: bool = False) -> int:
-    print("문장 검사: Yes=제한 대상 감지, No=미감지")
-    print("Yes이면 준비된 공지, No이면 통과. /exit 또는 /quit으로 종료")
+def run(client: GmsModelClient, *, show_usage: bool = False, show_timing: bool = False) -> int:
+    print("문장 검사: 시간·토큰·판정은 CSV에 자동 저장합니다.")
+    print("입력 차단 시 준비된 공지를 표시합니다. /exit 또는 /quit으로 종료")
+    service = GuardrailService(client)
     try:
         while True:
             text = input("입력> ").strip()
@@ -32,28 +22,15 @@ def run(client: GmsModelClient, *, show_usage: bool = False) -> int:
                 return 0
             if not text:
                 continue
-            usage: dict[str, int] = {}
             try:
-                result = standalone_block_result(text)
-                locally_blocked = result is not None
-                if result is None:
-                    verdict = client.inspect(TERM_DETECTION_PROMPT, text, on_usage=usage.update)
-                    result = result_from_verdict(verdict)
+                result = service.check_input(InputInspectionRequest(text=text))
             except AppError as exc:
                 print_error_notice(exc)
                 if exc.code == "GUARDRAIL_NOT_CONFIGURED":
                     return 1
-                if show_usage and usage:
-                    print_usage(usage)
                 continue
-            print("Yes" if result.blocked else "No")
             if result.blocked:
                 print(result.message)
-            if show_usage:
-                if locally_blocked:
-                    print("usage: 로컬 차단으로 모델을 호출하지 않았습니다.")
-                else:
-                    print_usage(usage)
     except (EOFError, KeyboardInterrupt):
         print("\n종료합니다.")
         return 0
@@ -61,14 +38,16 @@ def run(client: GmsModelClient, *, show_usage: bool = False) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--show-usage", action="store_true", help="판정별 GMS 토큰 사용량 표시")
+    parser.add_argument("--show-usage", action="store_true", help="호환 옵션: 토큰 사용량은 CSV에 항상 저장")
+    parser.add_argument("--show-timing", action="store_true", help="호환 옵션: 검사 시간은 CSV에 항상 저장")
     args = parser.parse_args()
     try:
         client = get_model_client()
     except AppError as exc:
         print_error_notice(exc)
         return 1
-    return run(client, show_usage=args.show_usage)
+    with closing(client):
+        return run(client, show_usage=args.show_usage, show_timing=args.show_timing)
 
 
 if __name__ == "__main__":
