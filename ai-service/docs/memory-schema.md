@@ -93,7 +93,7 @@
 
 - 작업과 사건 사이에 외래키는 없다. 작업 하나가 사건 여럿을 만들거나 하나도 안 만들 수 있고, 무엇을 적용했는지는 `result`에 적는다.
 - 원문의 영구 보관처는 `public.messages` 하나다. `payload`는 워커가 읽을 때까지의 임시 사본이다. `failed` 행의 보관 기간은 미확정.
-- 열 이름·타입은 작업·워커 티켓에서 확정한다. 여기 적은 것은 전략 문서 §5.1의 핵심 열이다.
+- 0005(-229)에서 위 열 그대로 만들었고 `updated_at`(TIMESTAMPTZ)을 더했다. 인덱스: `ix_memory_jobs_claim`(status, created_at) 집기용, `ix_memory_jobs_scope`(user_id, character_id, source_message_id) 앞선 미완료 작업 확인용. 처리 규칙은 `app/memory/jobs.py`.
 
 ## 3. 상태
 
@@ -152,7 +152,7 @@ registered ─(응답 반환)─▶ queued ─(워커 집음)─▶ running ─�
 
 ## 4. DB가 보장하는 것 (제약조건)
 
-아래는 0003(-145)·0004(-82)에서 만든 제약이다. `memory_jobs`의 제약은 작업·워커 티켓에서 만든다.
+아래는 0003(-145)·0004(-82)·0005(-229)에서 만든 제약이다.
 
 | 이름 | 규칙 |
 | --- | --- |
@@ -166,6 +166,7 @@ registered ─(응답 반환)─▶ queued ─(워커 집음)─▶ running ─�
 | `ux_memory_versions_current` | 한 사건에 `current` 버전은 최대 하나 (부분 유니크) |
 | `ck_memory_versions_embedding_pair` | `(embedding IS NULL) = (embedding_model IS NULL)`. 벡터만 있고 모델 이름이 없는 행(또는 반대)은 없다 (0004) |
 | `uq_memory_jobs_scope_message` | (user_id, character_id, source_message_id)당 작업 하나 → Spring이 같은 메시지를 다시 보내도(-119 타임아웃 재시도) 작업은 하나 |
+| `ck_memory_jobs_status` | `registered` / `queued` / `running` / `retry` / `done` / `failed` 중 하나 (0005) |
 
 DB 제약은 "틀린 상태가 저장되는 것"만 막는다. 다음은 코드가 지킨다:
 

@@ -100,7 +100,7 @@ registered ─(응답 반환)─▶ queued ─(워커 집음)─▶ running ─�
 
 - 출력 차단은 사용자 메시지가 정상이므로 작업을 유지한다. 입력 차단은 작업을 만들지 않는다.
 - "저장할 것 없음"도 `done`이다. 실패가 아니다.
-- `queued` 전환을 FastAPI가 반환 직후 스스로 하는지, Spring 신호를 받는지는 -85 미확정. 필수로 가정하지 않는다.
+- `queued` 전환을 FastAPI가 반환 직후 스스로 하는지, Spring 신호를 받는지는 -85 미확정. 필수로 가정하지 않는다. -229 구현은 FastAPI가 응답 직후 스스로 바꾸는 쪽(`mark_queued_later`)을 기본으로 두고, 신호 방식은 `mark_queued`를 라우터에서 부르면 된다.
 
 ## 3. 예시 대화
 
@@ -377,7 +377,7 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | -79 | 추출(§4). 적용은 하지 않고 결과만 반환. 2026-10-30 구현: `app/memory/extraction.py`(규칙·게이트·후보 5건·추출·검증, `extract()`), `llm.py`(페르소나 공통 GMS 클라이언트 재사용, 단계별 모델·주소·프로토콜 설정), `prompts.py`. 디버깅용 `POST /memory/extract`. 실제 호출 1회 결과 `eval/results/extraction-sample-2026-10-30.md`(학습 예시 5개 전부 기대와 일치, 게이트 luna 평균 1.9s·추출 Sonnet 평균 4.4s). 워커 연결·보류 후보 제공 계약은 후속 |
 | -81 | 선제발화 확인(§6.4) |
 | -228 | 응답 뒤 추출·적용 최소판. 2026-10-30 구현: `app/memory/worker.py`. `/chat` 요청(-118)의 현재 메시지·이력 → `ExtractionInput`(`extraction_input_from_chat`), `run_after_reply`가 추출 → `apply_candidate`(create/correct/cancel/done/delete, 보류 delete는 건너뜀) → 로그. 실패는 삼킨다. 재처리 방지는 "그 메시지로 만든 버전·마지막 반영 표시"로. 연결은 페르소나 `/chat`(-151)에서 `background_tasks.add_task` 한 줄. 한계: 응답 뒤 서버 사망 시 유실, 순차 처리 없음(순서 검사가 안전망) |
-| -229 | 작업 테이블 `memory_jobs`·워커 루프·lease·재시도·`registered → queued` 회수·미해결 작업 조회(§2·§5.3·§5.4). -228을 대체 |
+| -229 | 작업 테이블 `memory_jobs`·워커 루프·lease·재시도·`registered → queued` 회수·미해결 작업 조회(§2·§5.3·§5.4). -228을 대체. 2026-10-30 구현: 마이그레이션 0005, `app/memory/jobs.py`. 등록 `register_job`(같은 메시지는 한 행), `mark_queued`/`mark_queued_later`, `claim_next`(queued 또는 때가 된 retry 중, 같은 범위에 앞선 미완료 작업이 없는 것만. SKIP LOCKED), `process_job`(추출은 잠금 밖, 작업 행 잠금 → 적용 → result·payload 비움·done을 한 트랜잭션: 연결에 묶은 저장점 세션), `record_failure`(retry는 `30초 × 시도`, 3회 초과 failed), `recover_stale`(registered 600초·lease 120초 초과 → queued), `has_unfinished_jobs`(-81용), `run_once`/`run_worker_loop`. 설정 `MEMORY_WORKER_ENABLED`로 FastAPI 안에서 돌리거나 `python -m app.memory.jobs`로 별도 실행. 가정: queued 전환은 FastAPI가 응답 직후 스스로(-85 미확정), 실행 형태는 인프라 합의 전 |
 | 신규(미생성) | 삭제 잔존물·회원 탈퇴(§5.5), 벡터 백필 |
 
 ## 12. 미확정 항목과 담당

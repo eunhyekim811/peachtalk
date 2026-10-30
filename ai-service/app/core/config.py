@@ -39,6 +39,18 @@ class Settings(BaseSettings):
     # 2026-10-30 개발용 측정(eval/results/embedding-distance-2026-10-30.md)에서 관련 63%·무관 2.3%가 남는 지점. 제안값이며 운영 데이터로 다시 잰다.
     memory_search_max_distance: float = 0.70
 
+    # 응답 뒤 기억 추출 워커(S15P31C109-229). 켜면 FastAPI 프로세스 안에서 주기적으로 memory_jobs를 집어 처리한다.
+    # 별도 프로세스로 띄우려면 끄고 `python -m app.memory.jobs`로 실행한다(실행 형태는 인프라와 합의 전, 전략 §12).
+    memory_worker_enabled: bool = False
+    memory_worker_interval_seconds: float = 2.0
+    # 워커가 작업을 잡고 있는 기한. 지나면 다른 워커가 회수한다. 추출 호출(게이트+임베딩+추출) 최대 시간보다 길게.
+    memory_job_lease_seconds: int = 120
+    # 실패 재시도 횟수와 대기(시도 횟수에 비례). 초과하면 failed이고 같은 사용자×캐릭터의 뒤 작업은 대기한다.
+    memory_job_max_attempts: int = 3
+    memory_job_retry_base_seconds: int = 30
+    # registered에 머문 작업을 queued로 회수하는 기준. 답변 생성 최대 대기보다 길게(전략 §5.4, 값은 미확정).
+    memory_job_registered_timeout_seconds: int = 600
+
     # API 응답의 시각을 표시할 시간대 (IANA 이름). DB에는 시간대와 함께 저장되고,
     # 응답 직전에 이 시간대로 바꿔 내보낸다. 같은 순간이라도 "05:00Z"를 LLM이
     # 새벽 5시로 읽는 실수를 막기 위해서다.

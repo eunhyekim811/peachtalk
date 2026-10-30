@@ -1,7 +1,9 @@
 """응답 뒤 기억 추출·적용 최소판 (S15P31C109-228). 담당: 윤성용
 
 대화 응답이 나간 뒤 그 메시지에서 기억을 추출(-79)하고 통과 후보를 사건에 적용(-78·-147·-148)한다.
-작업 테이블·재시도·순차 처리는 없고, FastAPI BackgroundTasks에 한 줄로 붙이는 모양이다. 제대로 된 워커는 -229.
+작업 테이블·재시도·순차 처리는 없고, FastAPI BackgroundTasks에 한 줄로 붙이는 모양이다.
+-229(app/memory/jobs.py)가 이것을 대체한다: 요청 쪽은 jobs.register_job + jobs.mark_queued_later, 처리는 워커 루프.
+run_after_reply는 워커를 띄우지 않는 개발 환경·시연용으로 남긴다. apply_candidate·already_processed는 두 경로가 같이 쓴다.
 
 페르소나 `/chat`(-151)에서의 연결 (제안. 페르소나 코드는 담당자가 넣는다):
 

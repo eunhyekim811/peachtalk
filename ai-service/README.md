@@ -26,7 +26,7 @@ ai-service/
 │   │   ├── db.py           DB 엔진·세션·연결 확인
 │   │   └── models.py       SQLAlchemy Base (모든 테이블은 ai 스키마)
 │   ├── memory/             장기기억 (담당: 윤성용)      /memory/...
-│   │   ├── models.py       memory_events·memory_versions 테이블 (설계: docs/memory-schema.md)
+│   │   ├── models.py       memory_events·memory_versions·memory_jobs 테이블 (설계: docs/memory-schema.md)
 │   │   ├── schemas.py      기억 후보·Context·추출 입출력 형식 (계약: docs/memory-context-contract.md)
 │   │   ├── service.py      저장·변경·삭제·의미 검색
 │   │   ├── embedding.py    기억 문장 임베딩 (GMS)
@@ -34,6 +34,7 @@ ai-service/
 │   │   ├── extraction.py   메시지 → 기억 후보 추출·검증 (전략: docs/memory-strategy.md §4)
 │   │   ├── llm.py          추출용 LLM 연결 (페르소나 GMS 클라이언트 재사용)
 │   │   ├── worker.py       응답 뒤 추출·적용 최소판 (BackgroundTasks용, /chat 요청 → 추출 입력 변환)
+│   │   ├── jobs.py         memory_jobs 작업 등록·워커 루프·재시도 (설정 MEMORY_WORKER_ENABLED, 또는 python -m app.memory.jobs)
 │   │   └── prompts.py      게이트·추출 프롬프트
 │   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
 │   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...
