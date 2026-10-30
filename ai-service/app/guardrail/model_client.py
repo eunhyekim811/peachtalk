@@ -1,16 +1,18 @@
-"""GMS의 OpenAI 호환 Chat Completions 연결부. 실제 GMS 호환 여부는 별도 확인한다.
+"""GMS의 OpenAI 호환 Chat Completions 연결부. HTTPX 연결 풀을 공유한다.
 
 공통 설정·의존성 변경 없이 기존 GMS 키/기본 주소를 재사용한다.
 모델명·Chat Completions URL·타임아웃은 가드레일 전용 설정으로 받는다.
 """
 
 import json
-from http.client import HTTPException
+import ssl
+from contextlib import closing
+from threading import Lock
 from time import perf_counter
 from typing import Callable, Protocol
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+import httpx
 
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -18,7 +20,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.guardrail.schemas import ModelVerdict
-from app.guardrail.timing import TimingCallback, TimingHTTPSHandler, TimingValues
+from app.guardrail.timing import RequestTiming, TimingCallback
 
 _MAX_RESPONSE_BYTES = 65536
 
@@ -54,13 +56,10 @@ class GuardrailSettings(BaseSettings):
 
 
 class ModelClient(Protocol):
-    def inspect(self, system_prompt: str, text: str, *, on_timing: TimingCallback | None = None) -> ModelVerdict: ...
-
-
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # 다른 주소로 인증 헤더가 전달되지 않도록 리다이렉트를 따르지 않는다.
-        return None
+    def inspect(
+        self, system_prompt: str, text: str, *, on_timing: TimingCallback | None = None,
+        on_usage: Callable[[dict[str, int]], None] | None = None,
+    ) -> ModelVerdict: ...
 
 
 def invalid_result() -> AppError:
@@ -68,9 +67,38 @@ def invalid_result() -> AppError:
 
 
 class GmsModelClient:
-    def __init__(self, common: Settings, settings: GuardrailSettings) -> None:
+    def __init__(self, common: Settings, settings: GuardrailSettings, *, transport: httpx.BaseTransport | None = None) -> None:
         self._common = common
         self._settings = settings
+        self._transport = transport
+        self._http_client: httpx.Client | None = None
+        self._client_lock = Lock()
+        self.is_closed = False
+
+    @property
+    def model_name(self) -> str:
+        return self._settings.model
+
+    def _connection_pool(self) -> httpx.Client:
+        with self._client_lock:
+            if self.is_closed:
+                raise AppError("GUARDRAIL_UPSTREAM_ERROR", "검사 모델 연결이 종료되었습니다.", 502)
+            if self._http_client is None:
+                self._http_client = httpx.Client(
+                    transport=self._transport,
+                    verify=ssl.create_default_context(),
+                    timeout=self._settings.timeout_sec,
+                    follow_redirects=False,
+                    limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=120),
+                )
+            return self._http_client
+
+    def close(self) -> None:
+        with self._client_lock:
+            if not self.is_closed:
+                self.is_closed = True
+                if self._http_client is not None:
+                    self._http_client.close()
 
     def _request_url(self) -> str:
         settings = self._settings
@@ -119,46 +147,48 @@ class GmsModelClient:
             "max_completion_tokens": 256,
             "stream": False,
         }
-        request = Request(
-            url,
-            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        # 요청별 인증·본문을 명시한다. 클라이언트의 쿠키나 대화 상태를 요청에 합치지 않는다.
+        request = httpx.Request(
+            "POST", url,
+            content=json.dumps(body, ensure_ascii=False).encode("utf-8"),
             headers={
                 "Authorization": f"Bearer {key.get_secret_value()}",
                 "Content-Type": "application/json",
             },
-            method="POST",
+            extensions={"timeout": httpx.Timeout(settings.timeout_sec).as_dict()},
         )
-        timings: TimingValues = {"connect_s": None, "response_wait_s": None, "body_read_s": None}
+        timing = RequestTiming() if on_timing is not None else None
+        if timing is not None:
+            request.extensions["trace"] = timing.trace
         started = perf_counter()
         try:
-            handlers = [_NoRedirect()]
-            if on_timing is not None:
-                handlers.append(TimingHTTPSHandler(timings))
-            with build_opener(*handlers).open(request, timeout=settings.timeout_sec) as response:
+            response = self._connection_pool().send(request, stream=True)
+            with closing(response):
+                response.raise_for_status()
                 read_started = perf_counter()
                 try:
-                    data = response.read(_MAX_RESPONSE_BYTES + 1)
+                    data = bytearray()
+                    for chunk in response.iter_bytes(chunk_size=8192):
+                        data.extend(chunk)
+                        if len(data) > _MAX_RESPONSE_BYTES:
+                            raise invalid_result()
                 finally:
-                    timings["body_read_s"] = perf_counter() - read_started
-        except HTTPError as exc:
-            exc.close()
+                    if timing is not None:
+                        timing.values["body_read_s"] = perf_counter() - read_started
+        except httpx.HTTPStatusError as exc:
             raise AppError(
                 "GUARDRAIL_UPSTREAM_ERROR",
-                f"검사 모델 호출에 실패했습니다. (HTTP {exc.code})",
+                f"검사 모델 호출에 실패했습니다. (HTTP {exc.response.status_code})",
                 502,
             ) from None
-        except TimeoutError:
+        except (httpx.TimeoutException, TimeoutError):
             raise AppError("GUARDRAIL_TIMEOUT", "검사 모델 응답 시간이 초과되었습니다.", 504) from None
-        except URLError as exc:
-            if isinstance(exc.reason, TimeoutError):
-                raise AppError("GUARDRAIL_TIMEOUT", "검사 모델 응답 시간이 초과되었습니다.", 504) from None
-            raise AppError("GUARDRAIL_UPSTREAM_ERROR", "검사 모델에 연결할 수 없습니다.", 502) from None
-        except (OSError, HTTPException, ValueError):
+        except (httpx.RequestError, httpx.InvalidURL, OSError, ValueError):
             raise AppError("GUARDRAIL_UPSTREAM_ERROR", "검사 모델 호출에 실패했습니다.", 502) from None
         finally:
-            if on_timing is not None:
-                timings["request_total_s"] = perf_counter() - started
-                on_timing(timings)
+            if timing is not None:
+                timing.finish(perf_counter() - started)
+                on_timing(timing.values)
 
         if len(data) > _MAX_RESPONSE_BYTES:
             raise invalid_result()
@@ -185,8 +215,24 @@ class GmsModelClient:
             raise invalid_result() from None
 
 
+_shared_client: GmsModelClient | None = None
+_shared_client_lock = Lock()
+
+
 def get_model_client() -> GmsModelClient:
-    try:
-        return GmsModelClient(get_settings(), GuardrailSettings())
-    except ValidationError:
-        raise AppError("GUARDRAIL_NOT_CONFIGURED", "검사 모델 설정을 확인해야 합니다.", 503) from None
+    global _shared_client
+    with _shared_client_lock:
+        if _shared_client is None or _shared_client.is_closed:
+            try:
+                _shared_client = GmsModelClient(get_settings(), GuardrailSettings())
+            except ValidationError:
+                raise AppError("GUARDRAIL_NOT_CONFIGURED", "검사 모델 설정을 확인해야 합니다.", 503) from None
+        return _shared_client
+
+
+def close_model_client() -> None:
+    global _shared_client
+    with _shared_client_lock:
+        if _shared_client is not None:
+            _shared_client.close()
+            _shared_client = None

@@ -1,34 +1,31 @@
 """통신 오류 알림을 오프라인으로 검증한다. 실제 GMS를 호출하지 않는다."""
 
-from urllib.error import URLError
-
+import httpx
 import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.guardrail import cli, model_client
+from app.guardrail import cli
 from app.guardrail.model_client import GmsModelClient, GuardrailSettings
 
 
 @pytest.mark.parametrize(("failure", "notice"), [
     (TimeoutError(), "검사 응답 시간이 초과되었습니다."),
-    (URLError(TimeoutError()), "검사 응답 시간이 초과되었습니다."),
-    (URLError("private connection detail"), "검사 서버와 통신하지 못했습니다."),
+    (httpx.ReadTimeout("offline timeout"), "검사 응답 시간이 초과되었습니다."),
+    (httpx.ConnectError("private connection detail"), "검사 서버와 통신하지 못했습니다."),
     (OSError("private connection detail"), "검사 서버와 통신하지 못했습니다."),
 ])
 def test_transport_failure_displays_notice_without_verdict(monkeypatch, capsys, failure, notice):
     calls = []
 
-    class Opener:
-        def open(self, request, timeout):
-            calls.append(request)
-            raise failure
-
-    monkeypatch.setattr(model_client, "build_opener", lambda *_: Opener())
+    def handle(request):
+        calls.append(request)
+        raise failure
     client = GmsModelClient(
         Settings(_env_file=None, gms_api_key=SecretStr("test-only")),
         GuardrailSettings(_env_file=None, model="test-model", chat_completions_url="https://example.invalid/chat/completions"),
+        transport=httpx.MockTransport(handle),
     )
     entries = iter(["검사할 문장", "/quit"])
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
@@ -39,6 +36,7 @@ def test_transport_failure_displays_notice_without_verdict(monkeypatch, capsys, 
     assert not any(line in {"No", "Yes", "0", "1", "0.0", "1.0"} or line.startswith('{"blocked"') for line in lines)
     assert "private connection detail" not in "\n".join(lines)
     assert len(calls) == 1
+    client.close()
 
 
 def test_setting_error_is_not_a_pass_and_exits(monkeypatch, capsys):

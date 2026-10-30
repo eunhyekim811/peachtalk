@@ -2,15 +2,14 @@
 import argparse
 import asyncio
 import json
-from contextlib import suppress
-from functools import partial
+from contextlib import closing, suppress
 from time import perf_counter
+from uuid import uuid4
 from app.core.errors import AppError
 from app.guardrail.error_notices import print_error_notice
 from app.guardrail.model_client import get_model_client as get_guardrail_model_client
 from app.guardrail.schemas import InputInspectionRequest, OutputInspectionRequest
 from app.guardrail.service import GuardrailService
-from app.guardrail.timing import print_inspection_timing
 from app.persona.cli_provider import get_reply_generator, ModelNotConfiguredError
 from app.persona.cli_schemas import ChatRequest
 from app.persona.prompt_builder import load_system_prompt
@@ -27,7 +26,7 @@ from app.persona.gms_errors import GmsResponseError
 EVENT_RULES = {
     "opening": "사용자가 CLI에 접속했고 아직 아무 말도 하지 않았다. 캐릭터가 자신의 이름을 짧게 먼저 소개하고 일상 화제 하나를 구체적으로 꺼낸다. 첫 접속을 재회로 표현하지 않고, 사용자 이름·현재 상황은 추측하지 않는다.",
     "idle": "사용자 입력이 잠시 없는 동안 캐릭터가 한 번 먼저 말을 건다. 답장을 재촉하거나 기다렸다고 부담을 주지 말고, 가벼운 자기 생각이나 새로운 일상 화제 하나만 짧게 꺼낸다.",
-    "fallback": "자신의 캐릭터 설정과 말투에 맞는 새로운 일상 화제 하나를 구체적으로 먼저 건넨다. 가벼운 자기 생각이나 작은 발견·취향으로 자연스럽게 시작한다. 사용자의 말이나 행동을 추측하지 않고, 사용자를 평가하거나 훈계하지 않는다. 이전 화제를 이어가거나 무슨 일이 있었는지 설명하지 않는다. 나레이션·행동지문 없이 팬에게 보내는 채팅 말만 쓴다.",
+    "fallback": "캐릭터 설정과 말투에 맞는 새로운 일상 화제 하나를 먼저 건넨다. 가벼운 자기 생각이나 작은 발견·취향으로 자연스럽게 시작한다. 사용자의 말이나 행동을 추측하지 않고, 사용자를 평가하거나 훈계하지 않는다. 이전 화제를 이어가거나 무슨 일이 있었는지 설명하지 않는다. 나레이션·행동지문 없이 팬에게 보내는 채팅 말만 쓴다.",
 }
 
 def cli_messages(character, history, *, text=None, event=None, prompt_mode="current"):
@@ -92,17 +91,21 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
     except Exception as error:
         show_error(error, stage="settings", started=setup_started)
         return 1
+    guardrail_client = None
     try:
         guardrail_client = get_guardrail_model_client()
         guardrail_client.validate_configuration()
         guardrail = GuardrailService(guardrail_client)
     except AppError as error:
         print_error_notice(error)
+        if guardrail_client is not None:
+            guardrail_client.close()
         return 1
     history = []
     automatic = True
 
     async def turn(*, text=None, event=None):
+        turn_id = uuid4().hex
         started = perf_counter()
         preview_started = False
         first_text_at = None
@@ -114,38 +117,35 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
             if text is not None:
                 stage = "guardrail_input"
                 check_started = perf_counter()
-                options = {"on_timing": partial(print_inspection_timing, label="입력")} if show_timing else {}
                 inspection = await asyncio.to_thread(
-                    guardrail.check_input, InputInspectionRequest(text=text), **options)
+                    guardrail.check_input, InputInspectionRequest(text=text), turn_id=turn_id)
                 input_check_ms = (perf_counter() - check_started) * 1000
                 if inspection.blocked:
-                    print(f"[입력 차단] {inspection.message}")
-                    print(f"[차단 사유] {inspection.reason}")
+                    print(inspection.message)
                     return False
             gms_ms = output_check_ms = 0.0
-            token_usage = []
-            generation_messages = messages
-            final_event = event
-            for attempt in range(2):  # 최초 생성 + 출력 차단 시 대체 선제발화 최대 1회.
+            prompt_tokens = completion_tokens = 0
+            for regenerations in range(2):
                 stage = "gms"
                 generation_started = perf_counter()
                 def display(delta):
-                    # Keep all transport deltas private until the final text passes inspection.
+                    # Keep transport deltas private until the final text passes inspection.
                     pass
                 notice = asyncio.create_task(delayed_notice(
                     lambda: first_text_at is not None, started=generation_started)) if diagnostics else None
                 try:
                     if stream and generator.settings.gms_protocol == "responses":
-                        result = await generator.stream_result(generation_messages, display)
+                        result = await generator.stream_result(messages, display)
                     else:
-                        result = await generator.generate_result(generation_messages)
+                        result = await generator.generate_result(messages)
                 finally:
                     if notice is not None:
                         notice.cancel()
                         with suppress(asyncio.CancelledError):
                             await notice
                 gms_ms += (perf_counter() - generation_started) * 1000
-                token_usage.append((result.prompt_tokens, result.completion_tokens))
+                prompt_tokens = prompt_tokens + result.prompt_tokens if prompt_tokens is not None and result.prompt_tokens is not None else None
+                completion_tokens = completion_tokens + result.completion_tokens if completion_tokens is not None and result.completion_tokens is not None else None
                 stage = "output"
                 cleaned = clean_persona_text(result.text)
                 if not cleaned:
@@ -153,21 +153,17 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                 result = result.model_copy(update={"text": cleaned})
                 stage = "guardrail_output"
                 check_started = perf_counter()
-                options = {"on_timing": partial(print_inspection_timing, label=f"출력 {attempt + 1}차")} if show_timing else {}
                 inspection = await asyncio.to_thread(
-                    guardrail.check_output, OutputInspectionRequest(text=result.text), **options)
+                    guardrail.check_output, OutputInspectionRequest(text=result.text), turn_id=turn_id)
                 output_check_ms += (perf_counter() - check_started) * 1000
                 if not inspection.blocked:
                     break
-                print(f"[출력 차단] {inspection.message}")
-                print(f"[차단 사유] {inspection.reason}")
-                if attempt == 1:
-                    print("[대체 선제발화 종료] 다시 차단되어 이번 턴을 종료합니다.")
+                if regenerations == 1:
                     return False
-                print("[대체 선제발화] 새로운 일상 화제를 생성합니다. (1/1)")
-                # 차단 사유·실패한 입력과 답변·기존 화제를 새 생성 요청에 전달하지 않는다.
-                final_event = "fallback"
-                generation_messages = cli_messages(character, [], event=final_event, prompt_mode=prompt_mode)
+                # Start immediately with only the character profile and a fresh topic rule.
+                # Do not send the failed input, answer, reason, or earlier conversation.
+                event = "fallback"
+                messages = cli_messages(character, [], event=event, prompt_mode=prompt_mode)
         except Exception as error:
             if preview_started:
                 print()
@@ -184,10 +180,8 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
         if not preview_started:
             print(f"{character}: {result.text}")
         if show_metrics:
-            input_tokens = sum(pair[0] for pair in token_usage) if all(pair[0] is not None for pair in token_usage) else None
-            output_tokens = sum(pair[1] for pair in token_usage) if all(pair[1] is not None for pair in token_usage) else None
-            print(f"[event={final_event or 'user'}, model={result.model or 'unknown'}, input={input_tokens}, output={output_tokens}, prepare_ms={(prepared-started)*1000:.1f}, input_check_ms={input_check_ms:.0f}, gms_ms={gms_ms:.0f}, output_check_ms={output_check_ms:.0f}, regenerations={attempt}, first_text_ms={round((first_text_at-generation_started)*1000) if first_text_at is not None else 'buffered'}]")
-        if final_event is not None:
+            print(f"[event={event or 'user'}, model={result.model or 'unknown'}, input={prompt_tokens}, output={completion_tokens}, prepare_ms={(prepared-started)*1000:.1f}, input_check_ms={input_check_ms:.0f}, gms_ms={gms_ms:.0f}, output_check_ms={output_check_ms:.0f}, regenerations={regenerations}, first_text_ms={round((first_text_at-generation_started)*1000) if first_text_at is not None else 'buffered'}]")
+        if event is not None:
             remember_initiative(history, result.text)
         else:
             history.extend([{"role": "user", "content": text}, {"role": "assistant", "content": result.text}])
@@ -198,37 +192,38 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
         if automatic:
             await turn(event="idle")
 
-    async with generator.connection():
-        print(f"[prompt_mode={prompt_mode}, character={character}, model={generator.settings.gms_model}, prompt_version={PROMPT_TEMPLATE_VERSION}]")
-        print("GMS 페르소나 대화: 입력·출력 가드레일 연결. 개발용 캐릭터 설정 사용. 장기기억·앱 푸시 미연결.")
-        print("/pause·/resume: 자동 선제발화 끄기·켜기, /reset: 초기화, /quit: 종료")
-        if opening:
-            await turn(event="opening")
-        while True:
-            try:
-                text = (await read_line(idle, idle_seconds=idle_seconds if automatic else 0)).strip()
-            except (EOFError, KeyboardInterrupt):
-                break
-            if text == "/quit":
-                break
-            if text == "/pause":
-                automatic = False
-                print("자동 선제발화를 껐습니다.")
-                continue
-            if text == "/resume":
-                automatic = True
-                print("자동 선제발화를 켰습니다.")
-                continue
-            if text == "/reset":
-                history.clear()
-                if opening:
-                    await turn(event="opening")
-                continue
-            if text.startswith("/"):
-                print("지원하지 않는 명령입니다. /pause, /resume, /reset, /quit을 사용하세요.")
-                continue
-            if text:
-                await turn(text=text)
+    with closing(guardrail_client):
+        async with generator.connection():
+            print(f"[prompt_mode={prompt_mode}, character={character}, model={generator.settings.gms_model}, prompt_version={PROMPT_TEMPLATE_VERSION}]")
+            print("GMS 페르소나 대화: 입력·출력 가드레일 연결. 개발용 캐릭터 설정 사용. 장기기억·앱 푸시 미연결.")
+            print("/pause·/resume: 자동 선제발화 끄기·켜기, /reset: 초기화, /quit: 종료")
+            if opening:
+                await turn(event="opening")
+            while True:
+                try:
+                    text = (await read_line(idle, idle_seconds=idle_seconds if automatic else 0)).strip()
+                except (EOFError, KeyboardInterrupt):
+                    break
+                if text == "/quit":
+                    break
+                if text == "/pause":
+                    automatic = False
+                    print("자동 선제발화를 껐습니다.")
+                    continue
+                if text == "/resume":
+                    automatic = True
+                    print("자동 선제발화를 켰습니다.")
+                    continue
+                if text == "/reset":
+                    history.clear()
+                    if opening:
+                        await turn(event="opening")
+                    continue
+                if text.startswith("/"):
+                    print("지원하지 않는 명령입니다. /pause, /resume, /reset, /quit을 사용하세요.")
+                    continue
+                if text:
+                    await turn(text=text)
     return 0
 
 def main():
@@ -245,7 +240,7 @@ def main():
     parser.add_argument("--hide-metrics", action="store_true",
                         help="Hide timing/token lines for conversation screenshots.")
     parser.add_argument("--show-timing", action="store_true",
-                        help="Show guardrail connection, response-header wait and body-read seconds.")
+                        help="Guardrail timings are saved automatically to CSV; no console timing output.")
     args = parser.parse_args()
     if args.idle_seconds < 0:
         parser.error("--idle-seconds must be 0 or greater")

@@ -1,17 +1,18 @@
 """차단 여부·사유 계약의 오프라인 회귀 검사. 외부 모델은 호출하지 않는다."""
 
-import io
+import csv
 import json
-from urllib.error import URLError
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
+from app.guardrail.csv_report import get_csv_report
 from app.core.errors import AppError
-from app.guardrail import cli, model_client
+from app.guardrail import cli
 from app.guardrail.model_client import GmsModelClient, GuardrailSettings
 from app.guardrail.prompts import TERM_DETECTION_PROMPT
 from app.guardrail.router import router
@@ -26,28 +27,29 @@ MODEL_REASON = "모욕 표현으로 판정했습니다."
 
 
 @pytest.fixture
-def gms(monkeypatch):
+def gms():
     state = {"content": ALLOWED, "calls": 0}
 
-    class Opener:
-        def open(self, request, timeout):
-            state["calls"] += 1
-            state["request"] = json.loads(request.data)
-            if "error" in state:
-                raise state["error"]
-            return io.BytesIO(json.dumps({
-                "choices": [{"finish_reason": state.get("finish_reason", "stop"), "message": {
-                    "content": state["content"], **state.get("message_fields", {}),
-                }}],
-                "usage": state.get("usage", {}),
-            }).encode())
-
-    monkeypatch.setattr(model_client, "build_opener", lambda *_: Opener())
+    def handle(request):
+        state["calls"] += 1
+        state["request"] = json.loads(request.content)
+        if "error" in state:
+            raise state["error"]
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": state.get("finish_reason", "stop"), "message": {
+                "content": state["content"], **state.get("message_fields", {}),
+            }}],
+            "usage": state.get("usage", {}),
+        })
     client = GmsModelClient(
         Settings(_env_file=None, gms_api_key=SecretStr("test-only")),
         GuardrailSettings(_env_file=None, model="test-model", chat_completions_url="https://example.invalid/chat/completions"),
+        transport=httpx.MockTransport(handle),
     )
-    return client, state
+    try:
+        yield client, state
+    finally:
+        client.close()
 
 
 @pytest.mark.parametrize("path", ["/input", "/output"])
@@ -104,7 +106,7 @@ def test_incomplete_yes_is_error(gms, finish_reason):
     assert error.value.code == "GUARDRAIL_INVALID_RESULT"
 
 
-@pytest.mark.parametrize("error", [TimeoutError(), URLError("offline")])
+@pytest.mark.parametrize("error", [TimeoutError(), httpx.ConnectError("offline")])
 def test_network_failure_propagates_without_allow(gms, error):
     client, state = gms
     state["error"] = error
@@ -148,7 +150,7 @@ def test_cli_uses_same_decision_and_skips_blank_exit(gms, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
     calls = []
 
-    def inspect(prompt, text, *, on_usage):
+    def inspect(prompt, text, *, on_usage, on_timing):
         calls.append((prompt, json.loads(text)["text"]))
         on_usage({"prompt_tokens": 100, "completion_tokens": 1, "total_tokens": 101})
         blocked = len(calls) == 1
@@ -157,22 +159,23 @@ def test_cli_uses_same_decision_and_skips_blank_exit(gms, monkeypatch, capsys):
     monkeypatch.setattr(client, "inspect", inspect)
     assert cli.run(client) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert "Yes" in lines and "No" in lines
-    assert lines[2:] == ["Yes", DETECTION_NOTICE, f"[차단 사유] {MODEL_REASON}", "No"]
+    assert lines[2:] == [DETECTION_NOTICE]
     assert [text for _, text in calls] == ["first", "second"]
     assert not any(line.startswith("usage:") for line in lines)
     assert state["calls"] == 0
 
 
-def test_cli_usage_is_explicitly_opt_in(gms, monkeypatch, capsys):
+def test_cli_usage_is_always_saved_to_csv(gms, monkeypatch, capsys):
     client, state = gms
     state["usage"] = {"prompt_tokens": 149, "completion_tokens": 4, "total_tokens": 153}
     entries = iter(["test", "/quit"])
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
     assert cli.run(client, show_usage=True) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[2] == "No"
-    assert "usage: input=149 output=4 total=153" in lines[3]
+    assert lines[2:] == []
+    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
+        row = next(csv.DictReader(report))
+    assert row["prompt_tokens"] == "149" and row["total_tokens"] == "153"
     assert not any(line.startswith("{") for line in lines)
 
 

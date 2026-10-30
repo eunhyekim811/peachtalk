@@ -1,48 +1,49 @@
-"""기존 urllib HTTPS 요청의 구간별 시간 계측. 연결 재사용이나 재시도는 하지 않는다."""
+"""HTTPX 전송 추적으로 요청별 연결 준비·재사용 및 응답 대기 시간을 계측한다."""
 
-from functools import partial
-from http.client import HTTPSConnection
 from time import perf_counter
 from typing import Callable
-from urllib.request import HTTPSHandler
 
-TimingValues = dict[str, float | None]
+TimingValues = dict[str, float | bool | None]
 TimingCallback = Callable[[TimingValues], None]
 
 
-class _TimedHTTPSConnection(HTTPSConnection):
-    def __init__(self, *args, timings: TimingValues, **kwargs):
-        self._timings = timings
-        super().__init__(*args, **kwargs)
+class RequestTiming:
+    def __init__(self):
+        self.values: TimingValues = {
+            "connect_s": None, "response_wait_s": None, "body_read_s": None,
+            "connection_reused": None,
+        }
+        self._connect_started = None
+        self._headers_started = None
+        self._target_request = False
 
-    def connect(self):
-        started = perf_counter()
-        try:
-            # DNS・TCP・TLS 및 설정된 경우 프록시 연결 준비 시간을 포함한다.
-            return super().connect()
-        finally:
-            self._timings["connect_s"] = perf_counter() - started
+    def trace(self, event: str, info: dict) -> None:
+        now = perf_counter()
+        if event in {"connection.connect_tcp.started", "connection.start_tls.started"}:
+            if self._connect_started is None:
+                self._connect_started = now
+            self.values["connection_reused"] = False
+            self.values["connect_s"] = None
+        elif event.endswith(".send_request_headers.started"):
+            # 프록시 CONNECT 응답 대기는 최종 GMS 응답 대기와 구분한다.
+            self._target_request = getattr(info.get("request"), "method", None) in {b"POST", "POST"}
+            if self._target_request:
+                reused = self._connect_started is None
+                self.values["connection_reused"] = reused
+                self.values["connect_s"] = 0.0 if reused else now - self._connect_started
+        elif self._target_request and event.endswith(".receive_response_headers.started"):
+            self._headers_started = now
+        elif self._target_request and event.endswith((".receive_response_headers.complete", ".receive_response_headers.failed")):
+            if self._headers_started is not None:
+                self.values["response_wait_s"] = now - self._headers_started
 
-    def getresponse(self):
-        started = perf_counter()
-        try:
-            return super().getresponse()
-        finally:
-            # GMS 내부 대기·모델 처리와 네트워크 시간은 개별적으로 구분하지 않는다.
-            self._timings["response_wait_s"] = perf_counter() - started
-
-
-class TimingHTTPSHandler(HTTPSHandler):
-    def __init__(self, timings: TimingValues):
-        super().__init__()
-        self._timings = timings
-
-    def https_open(self, request):
-        # 표준 HTTPSHandler의 TLS 검증·프록시 처리를 유지하고 연결 클래스만 계측한다.
-        return self.do_open(
-            partial(_TimedHTTPSConnection, timings=self._timings), request,
-            context=self._context, check_hostname=self._check_hostname,
-        )
+    def finish(self, total_seconds: float) -> None:
+        now = perf_counter()
+        if self._connect_started is not None and self.values["connect_s"] is None:
+            self.values["connect_s"] = now - self._connect_started
+        if self._headers_started is not None and self.values["response_wait_s"] is None:
+            self.values["response_wait_s"] = now - self._headers_started
+        self.values["request_total_s"] = total_seconds
 
 
 def print_inspection_timing(timings: TimingValues, *, label: str = "검사") -> None:
@@ -54,4 +55,6 @@ def print_inspection_timing(timings: TimingValues, *, label: str = "검사") -> 
     for key, name in fields:
         seconds = timings.get(key)
         values.append(f"{name}={seconds:.3f}초" if seconds is not None else f"{name}=미측정")
-    print(f"[가드레일 시간: {label}] " + ", ".join(values))
+    reused = timings.get("connection_reused")
+    connection = "재사용" if reused is True else "새 연결 시도" if reused is False else "미측정"
+    print(f"[가드레일 시간: {label}] 연결={connection}, " + ", ".join(values))

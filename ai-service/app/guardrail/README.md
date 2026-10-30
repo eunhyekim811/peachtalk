@@ -2,6 +2,14 @@
 
 가드레일은 전달된 문장만 검사한다. 로컬 목록에서 참고 후보를 찾고, 전체 원문과 후보를 GMS에 전달해 차단 여부와 짧은 사유를 요청한다. 후보 유무와 관계없이 GMS가 최종 판단한다. 모델은 `blocked`와 `reason`을 가진 JSON 객체를 반환하고, 코드가 고정 공지를 선택한다. 답변 생성·페르소나 처리·대화 저장은 하지 않는다. 실제 Jev/Laya로 교체한 것은 아니다.
 
+## HTTP 연결 재사용
+
+`model_client.py`는 HTTPX의 동기 `Client`를 유지하고 입력·출력 검사에서 같은 연결 풀을 재사용한다. 첫 검사에서 풀을 만들고, 이후 요청은 유효한 연결이 있으면 재사용한다. 최대 연결 20개·유휴 연결 최대 10개·유휴 만료 120초로 제한한다. 서버·프록시가 먼저 연결을 닫거나 연결이 만료되면 다음 요청은 새 연결을 만든다. HTTPX 기본 전송의 연결 재시도 횟수는 0이며 검사 오류를 이유로 자동 재호출하지 않는다.
+
+검사 API는 프로세스 안에서 같은 모델 클라이언트를 공유하고 서버 lifespan 종료 시 닫는다. Persona CLI와 독립 가드레일 CLI도 종료·중단 시 풀을 닫는다. 설정 변경은 프로세스 재시작 후 반영한다. HTTPS 주소 검증·기본 SSL 인증서 검증·리다이렉트 차단·응답 크기 제한을 유지한다. 요청마다 인증·검사 지침·현재 본문을 새로 구성하며 이전 요청의 본문이나 응답 쿠키를 다음 검사 요청에 합치지 않는다. 판정 JSON 계약과 콘솔 표시·CSV 기록 정책은 연결 재사용과 독립적이다.
+
+실제 GMS의 연결 유지 정책·지연 개선 폭은 추가 호출로 측정하지 않았다. 연결 재사용과 서버가 닫은 뒤의 새 연결은 로컬 HTTP 서버로 검증했다.
+
 ## 동작
 
 ```text
@@ -15,7 +23,7 @@
 
 ### 로컬 목록에서 참고 후보 추출
 
-`candidate_terms.json`의 `candidate_terms`로 관리한다. 사용자가 제공한 `버블 단어.txt`에서 제목·빈 줄·중복을 제거하고 기존 지정 표현을 합쳐 2,719개 항목을 저장했다. 원본 다운로드 파일에 대한 실행 시 의존성은 없다. 이 목록은 참고 자료이며 서비스의 차단 정책을 추가하지 않는다. 예를 들어 일반 명사·정상 표현도 포함돼 있으므로 목록 일치만으로 차단하지 않는다.
+`candidate_terms.json`의 `candidate_terms`로 관리한다. 사용자가 제공한 `버블 단어.txt`에서 제목·빈 줄·중복을 제거하고 기존 지정 표현과 추가 참고 표현을 합쳐 2,720개 항목을 저장했다. 추가 참고 표현에는 두벌식으로 `바보`에 해당하는 `qkqh`를 포함한다. 원본 다운로드 파일에 대한 실행 시 의존성은 없다. 이 목록은 참고 자료이며 서비스의 차단 정책을 추가하지 않는다. 예를 들어 일반 명사·정상 표현도 포함돼 있으므로 목록 일치만으로 차단하지 않는다.
 
 `term_candidates.py`가 NFKC·대소문자 정규화와 공백·기호 제거를 거쳐 부분 일치 후보를 찾는다. 같은 방식으로 정규화되는 목록 항목은 실행 시 중복 제거한다. 긴 표현부터 최대 32개 후보만 전달한다. 후보를 많이 포함한 문장에서도 목록 전체를 보내지 않으며, 원문은 자르거나 정규화하지 않고 그대로 보존한다.
 
@@ -75,36 +83,46 @@ cd C:\S15P31C109\ai-service
 .\.venv\Scripts\python.exe -m app.guardrail.cli
 ```
 
-### 연결 재사용 적용 전 시간 측정
+### 가드레일 CSV 자동 기록
 
-`--show-timing`을 붙이면 기존 urllib 연결 방식을 유지한 채 각 검사 요청의 시간을 초 단위로 표시한다. 연결 재사용은 적용하지 않았으며, 요청마다 연결하는 변경 전 동작을 계측한다.
+`GuardrailService`를 거치는 입력·출력 검사는 옵션 없이 실행별 CSV에 자동 기록한다. Persona 토큰·Persona 생성 시간·대화 원문은 CSV에 넣지 않는다. Persona의 기존 답변·토큰·시간 메트릭은 콘솔에 유지한다. 기존 Markdown report는 과거 실행 기록으로 보존한다.
 
-```powershell
-.\.venv\Scripts\python.exe -m app.guardrail.cli --show-timing
-.\.venv\Scripts\python.exe -m app.persona.gms_cli --character komi --show-timing
-```
+파일 위치는 `app/guardrail/report/guardrail-YYYYMMDD-HHMMSS-세션ID.csv`다. 실행 프로세스별로 파일을 만들고 검사마다 한 행을 추가한다. 시각은 Asia/Seoul이며 UTF-8 BOM 형식이라 Excel 등에서 한글을 읽을 수 있다. 실행 위치가 달라도 같은 모듈 아래 report 폴더를 사용한다. 실행 중 생성되는 CSV는 Git 추적에서 제외한다. 검사 API도 같은 기록 경로를 사용하며 HTTP 응답 계약에는 계측 필드를 추가하지 않는다.
 
-- `연결 준비`: DNS 조회·TCP 연결·TLS 준비를 합친 시간. 프록시를 쓰면 프록시 연결·터널 준비도 포함한다. 각 항목을 개별적으로 측정한 값은 아니다.
-- `응답 헤더 대기`: 요청 전송 후 HTTP 응답 헤더를 받을 때까지의 시간. GMS 내부 대기·모델 처리·네트워크 지연을 개별적으로 구분할 수는 없다.
-- `본문 수신`: 응답 본문을 읽는 시간. 서버가 헤더를 먼저 보낸 경우 남은 응답 생성 대기도 포함될 수 있다.
-- `요청 전체`: 연결부 구성 시작부터 본문 읽기와 전송 자원 정리까지의 시간. 후보 추출·요청 JSON 조립·응답 판정 검증은 포함하지 않는다. 연결부 구성·요청 전송 등 다른 작업도 포함하므로 위 세 값의 합계와 정확히 같지는 않다.
+| CSV 필드 | 의미 |
+| --- | --- |
+| timestamp / session_id / turn_id / phase | 기록 시각·실행 구분·턴 구분·input 또는 output. Persona 입력·출력은 동일 turn_id를 사용한다. |
+| model / status / blocked / reason / error_code | 가드레일 모델·passed/blocked/error·차단 여부·모델 사유·오류 코드. 오류는 통과나 차단으로 바꾸지 않는다. |
+| inspection_total_s | 후보 추출·전송·판정 검증까지의 검사 시간. CSV 파일 쓰기는 제외한다. |
+| connect_s / response_wait_s / body_read_s / request_total_s | 연결 준비·응답 헤더 대기·본문 수신·HTTP 요청 전체 시간. 단위는 초다. |
+| connection_reused | 추적으로 확인한 연결 재사용 여부. 추적 정보가 없으면 빈칸이다. |
+| prompt_tokens / completion_tokens / total_tokens | GMS가 반환한 가드레일 입력·출력·전체 토큰 수. |
+| reasoning_tokens / cached_tokens | GMS가 반환한 추론·캐시 토큰 수. 전체 토큰에 다시 더하지 않는다. |
 
-Persona CLI는 `[가드레일 시간: 입력]`, `[가드레일 시간: 출력 1차]`, `[가드레일 시간: 출력 2차]`로 구분한다. 독립 CLI는 `[가드레일 시간: 검사]`로 표시한다. 오류가 나도 그때까지의 측정 결과를 보고한다. 실패한 연결은 완료까지의 시간이 아닌 실패 시점까지의 연결 시도 시간이다. 도달하지 못한 구간은 `미측정`이며 임의로 0초를 넣지 않는다. 이 옵션은 기본적으로 꺼져 있고, API 응답 계약에는 시간 필드를 추가하지 않는다. 계측 자체의 작은 부하는 있으며 실제 GMS 시간은 사용자 실행 로그로 확인해야 한다.
+누락된 시간·토큰은 빈칸으로 두며 임의로 0을 넣거나 합계를 추정하지 않는다. 새 연결의 connect_s는 TCP 연결 시작(DNS 포함)부터 실제 POST 헤더 전송 시작까지로 TLS·프록시 준비를 포함한다. 재사용이 확인된 경우에만 connect_s=0으로 기록한다. 응답 헤더 대기·본문 수신에는 서버 처리와 네트워크 지연이 섞일 수 있으므로 순수 모델 처리 시간으로 해석하지 않는다. 실패한 요청도 도달한 구간의 시간과 오류 코드를 기록한다. 기록 파일 쓰기 실패는 별도 오류 로그로 남기고 콘텐츠 판정은 유지한다.
 
-빈 입력과 종료 명령은 모델을 호출하지 않는다. 독립 CLI는 통과이면 `No`만, 차단이면 `Yes`와 고정 공지, `[차단 사유] ...`를 출력한다. Persona CLI도 `[입력 차단]` 또는 `[출력 차단]` 공지 다음에 `[차단 사유] ...`를 표시한다. 사유와 차단된 턴은 Persona 대화 이력에 추가하지 않는다. API 결과 JSON과 usage는 기본 출력에 표시하지 않는다. 토큰 사용량은 `python -m app.guardrail.cli --show-usage`로 실행한 경우에만 표시한다. usage가 없으면 추정하지 않는다. 추론·캐시 토큰은 전체 토큰에 다시 더하지 않는다. 출력 표시 옵션은 모델의 토큰 사용량을 바꾸지 않는다.
+### 콘솔 표시
 
-Persona CLI 호출부(`app/persona/gms_cli.py`)는 출력 차단 시 공지·사유를 표시한 뒤 새로운 일상 화제의 대체 선제발화를 최대 1회 생성한다. 대체 요청에는 캐릭터 설정·공통 대화 규칙과 `fallback` 이벤트만 사용하며, 기존 대화 이력·실패한 입력·차단 답변·차단 사유는 보내지 않는다. 대체 발화도 출력 검사를 거치며, 통과하면 assistant 발화로만 이력에 저장하고 실패한 사용자 입력은 저장하지 않는다. 기존 승인된 이력은 유지한다. 다시 차단되거나 생성·검사 오류가 발생하면 해당 턴을 종료한다. 입력 차단 시에는 Persona를 호출하지 않는다. 이 기능은 Persona CLI의 처리이며 검사 API·독립 가드레일 CLI 자체가 추가 생성을 하는 것은 아니다.
+- 입력 차단: 코드에 준비된 `DETECTION_NOTICE` 공지만 표시하고 Persona를 호출하지 않는다. 차단 사유·시간·토큰은 CSV에 기록한다.
+- 출력 차단: 차단된 답변·차단 공지·사유·계측을 콘솔에 표시하지 않는다. Persona CLI는 다음 입력을 기다리지 않고 새 일상 화제의 선제발화를 최대 1회 생성해 출력 검사한다. 캐릭터 설정과 새 화제 지침만 사용하며 실패한 입력·답변·사유·기존 대화 이력은 전달하지 않는다. 통과한 대체 발화만 표시하고 다시 차단되면 조용히 종료한다. 각 출력 검사의 판정과 계측은 CSV에 같은 turn_id로 기록한다.
+- 정상 통과: Persona의 기존 답변과 메트릭을 표시한다. 독립 가드레일 CLI는 통과 결과를 추가로 출력하지 않는다.
+- 검사 오류: 기존 검사 미완료 안내를 유지한다. 정상 통과로 바꾸지 않으며 자동 재호출하지 않는다.
+- 차단되거나 검사에 실패한 입력·답변은 Persona 이력에 추가하지 않는다. 통과한 대체 발화만 assistant 발화로 저장하며 기존 승인된 이력은 유지한다. 시작 인사·무입력 선제발화도 출력 차단이면 같은 대체 발화 규칙을 적용한다.
+
+기존 `--show-timing`과 독립 CLI의 `--show-usage`는 명령 호환성을 위해 받지만 추가 콘솔 출력을 켜지는 않는다. 시간과 사용량은 항상 CSV에 기록한다. 모델은 진단 사유가 포함된 JSON을 계속 생성하며, 콘솔 표시를 숨기는 것이 Yes/No 모델 계약으로 바뀐다는 뜻은 아니다.
+
+`report/`의 기존 실행 로그는 연결 재사용 적용 전 기록으로 보존했다. 같은 문장·모델·환경에서 새 CSV의 request_total_s도 함께 비교한다. `GUARDRAIL_TIMEOUT_SEC`는 연결·읽기·쓰기·풀 대기 구간의 제한이며 전체 요청이 반드시 그 시간 안에 끝난다는 보장은 아니다. 실제 GMS 시간·탐지 품질·연결 재사용 개선 폭은 이번 작업에서 측정하지 않았다.
 
 ## 계약 변경·검증
 
 기존의 `userId`·`characterId`·`persona`·`history`·`message`·`answer`를 받던 요청 대신 `text`만 받는다. 응답의 `decision`·`violationCodes`·`needsSupport`·`policyVersion`·`requestId`와 예전 `/chat` 변환 함수는 제거했다. 위기 지원 분류·설정 모순 대조·자동 재생성은 이 이진 문장 검사에 포함하지 않는다.
 
-`tests/test_guardrail.py`는 현재 HTTP 요청·응답과 사유 검증·공통 오류 처리, 후보 일치 시에도 모델에 최종 판정을 맡기는지, 후보가 없어도 모델을 호출하는지를 검증한다. `tests/test_guardrail_candidates.py`는 실제 목록의 후보 추출·원문 보존·후보 상한·목록 설정 오류를 검증한다. `tests/test_guardrail_cli.py`는 CLI 사유 표시·사용량·오류 안내·후보 전송을 검증한다. `tests/test_persona_guardrail.py`는 출력 차단 후 새 선제발화 최대 1회·재검사·assistant 발화만 저장, 실패한 턴·차단 사유·기존 화제의 대체 요청 제외, 재차단·오류 시 종료를 검증한다. 모두 실제 모델 연결 대신 모의 응답을 사용한다.
+`tests/test_guardrail.py`는 HTTP 계약과 공통 오류 처리를, `tests/test_guardrail_candidates.py`는 후보 추출을 검증한다. `tests/test_guardrail_cli.py`와 `tests/test_persona_guardrail.py`는 CSV 사용량 기록·준비된 입력 공지·출력 차단 시 무출력·추가 생성 없음·실패 턴 이력 제외를 검증한다. `tests/test_guardrail_csv.py`는 판정·오류·누락값·동시 기록을 검증한다. 모두 실제 모델 대신 모의 응답을 사용한다. 테스트 CSV는 임시 폴더로 격리해 실제 실행 기록에 섞지 않는다.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_guardrail.py tests/test_guardrail_candidates.py tests/test_guardrail_cli.py tests/test_persona_guardrail.py app/guardrail/test_binary.py app/guardrail/test_error_notices.py -q
+.\.venv\Scripts\python.exe -m pytest tests/test_guardrail.py tests/test_guardrail_candidates.py tests/test_guardrail_cli.py tests/test_guardrail_timing.py tests/test_guardrail_pool.py tests/test_guardrail_csv.py tests/test_persona_guardrail.py app/guardrail/test_binary.py app/guardrail/test_error_notices.py -q
 ```
 
 추가 검사 코드는 `app/guardrail/test_binary.py`, `app/guardrail/test_error_notices.py`에 있다. 테스트는 모의 HTTP·모의 판정으로 실행하며 GMS 비용이 발생하지 않는다. 실제 한국어 탐지 정확도를 보증하는 검증은 아니다.
 
-`tests/test_guardrail_timing.py`는 모의 시계·모의 연결로 구간별 시간, 실패 시 계측, TLS 옵션 전달, 미측정 표시를 검증한다. CLI 테스트는 계측 옵션을 켰을 때의 보고와 입력·출력 시도별 구분을 검증한다. 실제 GMS 지연이나 연결 재사용의 개선 폭을 측정한 테스트는 아니다.
+`tests/test_guardrail_timing.py`는 모의 시계·HTTPX 추적 이벤트로 새 연결·재사용·실패 시 계측·미측정 표시를 검증한다. `tests/test_guardrail_pool.py`는 로컬 HTTP 서버의 실제 소켓 재사용과 서버 종료 후 새 연결, 모의 HTTP의 요청 분리·리다이렉트 차단·오류 시 재호출 없음, CLI/API 종료 시 풀 정리를 검증한다. 기존 HTTP·CLI·Persona 테스트도 HTTPX 모의 전송을 사용한다. 실제 GMS 지연이나 탐지 정확도, 연결 재사용의 개선 폭을 측정한 테스트는 아니다.
