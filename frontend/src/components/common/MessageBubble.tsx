@@ -253,7 +253,8 @@ const styles = StyleSheet.create({
   },
   bubbleUser: {
     backgroundColor: colors.bubbleUserBg,
-    borderColor: colors.bubbleUserBorder,
+    borderWidth: 0,
+    borderColor: 'transparent',
     borderTopRightRadius: 24,
   },
   bubbleFailed: {
