@@ -373,7 +373,7 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | -147 | 사건 단위 삭제(§5.5). 잔존물·탈퇴는 후속 |
 | -148 | 재적용 무변경, 롤백 복구, 보류 반환 형식 |
 | -82 | 임베딩 열·`embedding_model`·의미 검색·거리 분포·하한 제안. 2026-10-30 결과: GMS `text-embedding-3-small`(1,536차원, 단위 벡터) 호출 확인·채택, 마이그레이션 0004, `search_similar`(정확 계산, 취소·완료 포함, 삭제·과거 버전 제외), 하한 0.70 제안. LLM을 바꿔도 임베딩은 유지. 임베딩은 잠금 밖에서 만들고 실패하면 벡터만 비운 채 저장 |
-| -149 / -80 | 임베딩 없는 조회 경로 / 의미 검색·보류 연결(§6). -149 2026-10-30 구현: `app/memory/context.py` `get_context(session, request, now)`. 지름길(10건 이하 전부), 시간 창(scheduled, 지난 1일~앞 7일, 날짜만 비교), 보류 → 창 가까운 순 2건 → 나머지, 예산(통째로 건너뜀·truncated), ok/empty/unavailable, query 없으면 창의 scheduled만. 임시 정책: 10건 초과 시 나머지는 최근 언급순(관련도 아님). 디버깅용 `GET /memory/context` |
+| -149 / -80 | 임베딩 없는 조회 경로 / 의미 검색·보류 연결(§6). -149 2026-10-30 구현: `app/memory/context.py` `get_context(session, request, now)`. 지름길(10건 이하 전부), 시간 창(scheduled, 지난 1일~앞 7일, 날짜만 비교), 보류 → 창 가까운 순 2건 → 나머지, 예산(통째로 건너뜀·truncated), ok/empty/unavailable, query 없으면 창의 scheduled만. 디버깅용 `GET /memory/context`. **-80 2026-10-30 구현**: 10건 초과 시 `search_events`(30건, 하한 `MEMORY_SEARCH_MAX_DISTANCE` 0.70) + 시간 창 + 보류를 통합하고 나머지를 거리순으로. 의미 검색이 안 되면(임베더 없음·실패) unavailable이 아니라 최근 언급순으로 내려감(경고 로그). 보류는 사건의 `pending_review`로 읽으며 작업 테이블 연동은 워커 티켓 뒤. 하한의 지름길 적용 여부는 평가 뒤 |
 | -79 | 추출(§4). 적용은 하지 않고 결과만 반환. 2026-10-30 구현: `app/memory/extraction.py`(규칙·게이트·후보 5건·추출·검증, `extract()`), `llm.py`(페르소나 공통 GMS 클라이언트 재사용, 단계별 모델·주소·프로토콜 설정), `prompts.py`. 디버깅용 `POST /memory/extract`. 실제 호출 1회 결과 `eval/results/extraction-sample-2026-10-30.md`(학습 예시 5개 전부 기대와 일치, 게이트 luna 평균 1.9s·추출 Sonnet 평균 4.4s). 워커 연결·보류 후보 제공 계약은 후속 |
 | -81 | 선제발화 확인(§6.4) |
 | 신규(미생성) | 작업 등록·워커·재시도(§2·§5.4), 삭제 잔존물·회원 탈퇴(§5.5) |

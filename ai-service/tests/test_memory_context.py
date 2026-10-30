@@ -276,3 +276,125 @@ def test_get_context_endpoint_validates_budget(client: TestClient) -> None:
     response = client.get("/memory/context", params={"user_id": USER_A, "character_id": CHAR_1, "max_items": 0})
 
     assert response.status_code == 422
+
+
+# --- 의미 검색 연결 (S15P31C109-80) ---------------------------------------------------------
+# 가짜 임베딩(글자 2개씩 세기)이라 같은 말이 들어 있으면 가깝다. 실제 모델의 거리·하한은 -82 측정 문서가 다룬다.
+
+from app.core.config import get_settings  # noqa: E402
+from app.memory.context import SHORTCUT_LIMIT  # noqa: E402
+from tests.test_memory_embedding import FailingEmbedder, FakeEmbedder  # noqa: E402
+
+
+class CountingEmbedder(FakeEmbedder):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls += 1
+        return super().embed(texts)
+
+
+def _create_embedded(session: Session, content: str, kind: str = "fact", message_id: int = 101, **extra) -> int:
+    request = MemoryEventCreate(user_id=USER_A, character_id=CHAR_1, source_message_id=message_id, kind=kind, event_key=kind, content=content, **extra)
+    return service.create_event(session, request, FakeEmbedder()).event_id
+
+
+def _eleven_embedded(session: Session) -> dict[str, int]:
+    """11건(지름길 밖): 음식 취향 1 + 창 안 일정 1 + 무관한 사실 9. 취향은 가장 오래 전에 말했다(message_id 작음)."""
+    ids = {"food": _create_embedded(session, "매운 음식은 잘 못 먹지만 순한 로제 떡볶이는 좋아함", "preference", 101)}
+    ids["interview"] = _create_embedded(session, "10월 18일 오후 2시 피치회사 면접", "schedule", 102, event_date=date(2026, 10, 18), event_time=time(14, 0))
+    for i, content in enumerate(["고양이 두 마리를 키움", "판교에서 근무함", "아침형 인간임", "피아노를 배우는 중임", "부산 출신임",
+                                 "영어 공부를 시작함", "새벽 2시에 잠듦", "주말마다 등산을 감", "동생이 한 명 있음"]):
+        ids[f"other{i}"] = _create_embedded(session, content, "fact", 110 + i)
+    return ids
+
+
+def test_semantic_search_brings_related_preference_forward(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = _eleven_embedded(db_session)
+    monkeypatch.setattr(get_settings(), "memory_search_max_distance", 2.0)  # 하한 없이 순서만 본다
+    embedder = CountingEmbedder()
+
+    result = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, embedder)
+
+    got = [f.event_id for f in result.facts]
+    assert got[0] == ids["interview"]  # 시간 창 일정이 먼저
+    assert got[1] == ids["food"]  # 그다음 거리순: 가장 오래 전에 말했어도 뜻이 가까운 취향이 앞
+    assert embedder.calls == 1  # 질문 임베딩 1회. 저장된 기억은 다시 임베딩하지 않는다
+    assert len(got) == 10 and result.truncated is True
+
+
+def test_distance_floor_drops_unrelated_memories(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = _eleven_embedded(db_session)
+    food_vector, query_vector = FakeEmbedder().embed(["매운 음식은 잘 못 먹지만 순한 로제 떡볶이는 좋아함", "매운 음식 먹어도 될까?"])
+    food_distance = 1 - sum(a * b for a, b in zip(food_vector, query_vector))
+    monkeypatch.setattr(get_settings(), "memory_search_max_distance", food_distance + 0.01)  # 취향만 통과하는 하한
+
+    result = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, FakeEmbedder())
+
+    assert [f.event_id for f in result.facts] == [ids["interview"], ids["food"]]  # 창 일정 + 가까운 취향. 무관한 9건은 빠짐
+    assert result.truncated is False  # 하한으로 뺀 것은 "관련 기억이 빠진 것"이 아니다
+
+
+def test_shortcut_never_calls_the_embedder(db_session: Session) -> None:
+    for i in range(SHORTCUT_LIMIT):
+        _create_embedded(db_session, f"사실 {i}", "fact", 101 + i)
+    embedder = CountingEmbedder()
+
+    result = get_context(db_session, _request("아무 질문"), NOW, embedder)
+
+    assert len(result.facts) == SHORTCUT_LIMIT and embedder.calls == 0
+
+
+def test_embedding_failure_falls_back_to_recent_mentions_not_unavailable(db_session: Session) -> None:
+    ids = _eleven_embedded(db_session)
+
+    result = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, FailingEmbedder())
+
+    assert result.status == "ok"
+    got = [f.event_id for f in result.facts]
+    assert got[0] == ids["interview"]
+    assert got[1] == ids["other8"] and ids["food"] not in got  # 최근 언급순이라 오래된 취향은 밀린다(-149 임시 정책)
+
+
+def test_without_embedder_behaves_like_149(db_session: Session) -> None:
+    ids = _eleven_embedded(db_session)
+
+    with_none = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, None)
+    failing = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, FailingEmbedder())
+
+    assert [f.event_id for f in with_none.facts] == [f.event_id for f in failing.facts]
+    assert with_none.facts[0].event_id == ids["interview"]
+
+
+def test_pending_and_window_survive_a_tight_floor(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = _eleven_embedded(db_session)
+    service.apply_change(db_session, ids["other3"], MemoryEventChange(user_id=USER_A, character_id=CHAR_1, action="correct", content="바뀜", source_message_id=130, needs_review=True, review_reason="대상 불명"))
+    monkeypatch.setattr(get_settings(), "memory_search_max_distance", 0.0)  # 아무것도 통과 못 하는 하한
+
+    result = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, FakeEmbedder())
+
+    assert [f.event_id for f in result.facts] == [ids["other3"], ids["interview"]]  # 보류 → 창 일정. 의미 검색 결과는 0
+    assert result.facts[0].pending_review is True
+
+
+def test_memories_without_vectors_are_reachable_only_through_window_or_pending(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 벡터가 없는 행(임베딩 실패·백필 전)은 의미 검색에 안 잡힌다. 창·보류 갈래로만 나온다(전략 §6.1).
+    for i in range(SHORTCUT_LIMIT + 1):
+        _create(db_session, f"벡터 없는 사실 {i}", "fact", 101 + i)
+    interview = _schedule(db_session, "10월 18일 면접", date(2026, 10, 18), message_id=120)
+    monkeypatch.setattr(get_settings(), "memory_search_max_distance", 2.0)
+
+    result = get_context(db_session, _request("아무 질문"), NOW, FakeEmbedder())
+
+    assert [f.event_id for f in result.facts] == [interview]
+    assert result.truncated is False
+
+
+def test_proactive_query_none_does_not_embed(db_session: Session) -> None:
+    _eleven_embedded(db_session)
+    embedder = CountingEmbedder()
+
+    result = get_context(db_session, _request(query=None), NOW, embedder)
+
+    assert [f.event_date for f in result.facts] == [date(2026, 10, 18)] and embedder.calls == 0
