@@ -1,28 +1,30 @@
-"""답변 전 기억 조회 깔때기 (S15P31C109-149: 임베딩 없는 기본 경로). 담당: 윤성용
+"""답변 전 기억 조회 깔때기 (S15P31C109-149 기본 경로, -80 의미 검색 연결). 담당: 윤성용
 
-페르소나 모듈이 답변을 만들기 전에 부르는 `get_context(session, request)`다. 계약은 docs/memory-context-contract.md,
+페르소나 모듈이 답변을 만들기 전에 부르는 `get_context(session, request, now, embedder)`다. 계약은 docs/memory-context-contract.md,
 설계는 docs/memory-strategy.md §6.1이다. 같은 프로세스 안의 함수 호출이 기본이고 HTTP(GET /memory/context)는 디버깅용이다.
 
 단계 (전략 §6.1)
-  0 지름길   활성 기억(current·비삭제)이 10건 이하면 전부를 후보로 삼는다. 의미 검색은 생략한다.
-  1 후보     (a) 의미 검색 30건 — 이 티켓에는 없다(-80). 임시로 "최근 언급순"을 대신 쓴다(아래 임시 정책)
+  0 지름길   활성 기억(current·비삭제)이 10건 이하면 전부를 후보로 삼는다. 질문 임베딩·의미 검색·거리 하한을 생략한다.
+  1 후보     (a) 의미 검색: 질문을 임베딩해 가까운 순 30건, 거리 하한(설정 MEMORY_SEARCH_MAX_DISTANCE, 0.70) 밖은 뺀다 (-80)
              (b) 시간 창: scheduled이고 event_date가 지난 1일~앞으로 7일(날짜만 비교, 시각 없는 일정 포함)
              (c) 보류(pending_review) 사건
   2 유효성   소유·deleted_at IS NULL·current 재검사. SQL이 걸렀어도 코드에서 한 번 더 본다.
   3 통합     같은 사건은 한 자리. 시간 창에서 왔다는 표시는 유지.
-  4 우선순위 보류 전부 → 시간 창 일정 가까운 순 2건 → 나머지(최근 언급순: last_source_message_id 큰 것).
+  4 우선순위 보류 전부 → 시간 창 일정 가까운 순 2건 → 나머지 거리순(의미 검색 결과 순서), 거리가 같으면 최근 언급순.
   5 예산     최대 max_items건, content 글자 수 합계 max_chars. 넘치면 그 사실을 통째로 뺀다. 하나라도 빠지면 truncated.
   6 반환     MemoryContext. ok / empty(돌려줄 것 없음) / unavailable(DB 오류, 있는지 없는지 모름).
 
-임시 정책 (-149, 임베딩 미연결): 10건을 넘으면 시간 창·보류 밖의 기억은 최근 언급순으로만 채운다. 이것은 관련도 검색이
-아니므로 "관련 기억을 찾았다"고 볼 수 없다. -80이 의미 검색(search_similar + 거리 하한)을 연결하면 이 자리가 바뀐다.
+의미 검색이 안 될 때(임베딩 설정 없음·호출 실패): 기억이 "있는지 없는지 모르는" 상황은 아니므로 unavailable로 하지 않고,
+-149의 임시 정책(나머지를 최근 언급순)으로 내려간다. 경고 로그를 남기고, 이 결과는 관련도순이 아니다.
 
+보류 후보(c)는 사건의 pending_review 표시로 읽는다. 작업 테이블(jobs)의 보류 결과를 읽는 것은 워커 티켓 뒤에 붙인다.
 query가 None이면 선제발화용 조회다: 시간 창의 scheduled만 가까운 순으로 돌려주고 보류·그 밖의 기억은 넣지 않는다(§6.4).
 기준 시각(now)은 테스트가 고정할 수 있게 인자로 받고, 없으면 서비스 시간대의 지금이다.
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -31,12 +33,17 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.memory.embedding import Embedder, EmbeddingError
 from app.memory.models import MemoryEvent, MemoryVersion
 from app.memory.schemas import ContextRequest, MemoryContext, MemoryFact
-from app.memory.service import _db_errors, _to_fact
+from app.memory.service import _db_errors, _to_fact, search_events
+
+log = logging.getLogger(__name__)
 
 # 지름길: 활성 기억이 이 수 이하면 의미 검색 없이 전부를 후보로(§6.1 0단계). 조회 쪽 상수라 추출의 5건과 다르다.
 SHORTCUT_LIMIT = 10
+# 의미 검색 후보 수 (§6.1 1단계 (a))
+SEARCH_LIMIT = 30
 # 시간 창: 지난 1일 ~ 앞으로 7일 (날짜 기준)
 WINDOW_PAST_DAYS = 1
 WINDOW_FUTURE_DAYS = 7
@@ -49,6 +56,8 @@ class Candidate:
     fact: MemoryFact
     last_source_message_id: int
     in_window: bool
+    # 의미 검색에서 온 후보의 거리(0 가까움 ~ 2 반대). 지름길·시간 창·보류·임시 정책으로만 온 후보는 None.
+    distance: float | None = None
 
 
 def today_in_service_tz(now: datetime | None = None) -> date:
@@ -104,7 +113,10 @@ def load_candidates(session: Session, user_id: int, character_id: int, today: da
 
 
 def prioritize(candidates: list[Candidate], today: date) -> list[MemoryFact]:
-    """4단계 우선순위. 보류 전부 → 시간 창 가까운 순 2건 → 나머지 최근 언급순. 같은 사건은 한 번만."""
+    """4단계 우선순위. 보류 전부 → 시간 창 가까운 순 2건 → 나머지는 거리순(거리 없는 것은 뒤), 같으면 최근 언급순. 같은 사건은 한 번만.
+
+    거리가 None인 후보끼리는 최근 언급순이다. 지름길(전부 후보)과 임시 정책(의미 검색 실패)에서는 모두 None이라 -149와 같은 순서가 된다.
+    """
     pending = [c for c in candidates if c.fact.pending_review]
     window = sorted((c for c in candidates if c.in_window and not c.fact.pending_review), key=lambda c: _window_sort_key(c.fact, today))
     taken = {c.fact.event_id for c in pending}
@@ -112,9 +124,43 @@ def prioritize(candidates: list[Candidate], today: date) -> list[MemoryFact]:
     for c in window[:WINDOW_SLOTS]:
         ordered.append(c.fact)
         taken.add(c.fact.event_id)
-    rest = sorted((c for c in candidates if c.fact.event_id not in taken), key=lambda c: (-c.last_source_message_id, -c.fact.event_id))
+    rest = sorted(
+        (c for c in candidates if c.fact.event_id not in taken),
+        key=lambda c: (c.distance is None, c.distance or 0.0, -c.last_source_message_id, -c.fact.event_id),
+    )
     ordered.extend(c.fact for c in rest)
     return ordered
+
+
+def collect_beyond_shortcut(
+    session: Session, embedder: Embedder | None, request: ContextRequest, everything: list[Candidate]
+) -> list[Candidate]:
+    """1단계 세 갈래 (활성 기억이 10건을 넘을 때). (a) 의미 검색 30건 + 하한, (b) 시간 창, (c) 보류. 3단계 통합까지.
+
+    (b)·(c)는 이미 읽어 둔 전체 목록에서 고른다(사용자×캐릭터 단위라 행 수가 작다). (a)는 질문을 임베딩해 SQL로 거리를 잰다.
+    의미 검색이 안 되면 전체 목록을 그대로 돌려줘 -149의 임시 정책(최근 언급순)으로 내려간다.
+    """
+    assert request.query is not None
+    by_id = {c.fact.event_id: c for c in everything}
+    try:
+        hits = search_events(
+            session, embedder, request.user_id, request.character_id, request.query,
+            limit=SEARCH_LIMIT, max_distance=get_settings().memory_search_max_distance,
+        )
+    except EmbeddingError as exc:
+        log.warning("의미 검색을 못 해 최근 언급순으로 내려갑니다(관련도순 아님): %s", exc.message)
+        return everything
+    chosen: dict[int, Candidate] = {}
+    for hit in hits:
+        known = by_id.get(hit.fact.event_id)
+        if known is None:
+            # 전체 목록을 읽은 뒤 생긴 사건이거나 조건이 어긋난 것. 유효성 재검사 원칙대로 조용히 넣지 않는다.
+            continue
+        chosen[known.fact.event_id] = Candidate(known.fact, known.last_source_message_id, known.in_window, float(hit.distance))
+    for c in everything:
+        if (c.in_window or c.fact.pending_review) and c.fact.event_id not in chosen:
+            chosen[c.fact.event_id] = c
+    return list(chosen.values())
 
 
 def apply_budget(ordered: list[MemoryFact], max_items: int, max_chars: int) -> tuple[list[MemoryFact], bool]:
@@ -135,12 +181,19 @@ def apply_budget(ordered: list[MemoryFact], max_items: int, max_chars: int) -> t
     return chosen, truncated
 
 
-def get_context(session: Session, request: ContextRequest, now: datetime | None = None) -> MemoryContext:
-    """답변 전 기억 조회. DB 오류는 올리지 않고 status=unavailable로 돌려준다(계약 §3.1: 장애와 '기억 없음'을 구분)."""
+def get_context(
+    session: Session, request: ContextRequest, now: datetime | None = None, embedder: Embedder | None = None
+) -> MemoryContext:
+    """답변 전 기억 조회. DB 오류는 올리지 않고 status=unavailable로 돌려준다(계약 §3.1: 장애와 '기억 없음'을 구분).
+
+    embedder가 None이면 의미 검색 없이 -149 경로(10건 초과 시 최근 언급순)로 동작한다.
+    """
     today = today_in_service_tz(now)
     try:
         with _db_errors():
             candidates = load_candidates(session, request.user_id, request.character_id, today)
+            if request.query is not None and len(candidates) > SHORTCUT_LIMIT:
+                candidates = collect_beyond_shortcut(session, embedder, request, candidates)
     except AppError as exc:
         return MemoryContext(
             status="unavailable", user_id=request.user_id, character_id=request.character_id, message=exc.message

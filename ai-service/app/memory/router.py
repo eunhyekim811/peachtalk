@@ -49,16 +49,18 @@ def get_context(
     user_id: UserId,
     character_id: CharacterId,
     session: SessionDep,
+    embedder: EmbedderDep,
     query: Annotated[str | None, Query(max_length=2000, description="현재 사용자 메시지. 없으면 선제발화용(예정 일정만)")] = None,
     max_items: Annotated[int, Query(ge=1, le=50)] = 10,
     max_chars: Annotated[int, Query(ge=100, le=8000)] = 1500,
 ) -> MemoryContext:
-    """답변 전 기억 조회 (S15P31C109-149, 임베딩 없는 기본 경로). 디버깅용 주소이며 페르소나는 함수 호출(context.get_context)을 쓴다.
+    """답변 전 기억 조회 (S15P31C109-149 기본 경로, -80 의미 검색). 디버깅용 주소이며 페르소나는 함수 호출(context.get_context)을 쓴다.
 
-    DB 장애는 오류가 아니라 200 + status=unavailable로 돌려준다. 기억이 없으면 status=empty다.
+    활성 기억이 10건을 넘고 query가 있으면 질문 임베딩 1회(유료)가 든다. DB 장애는 오류가 아니라 200 + status=unavailable로
+    돌려준다. 기억이 없으면 status=empty다.
     """
     request = ContextRequest(user_id=user_id, character_id=character_id, query=query, max_items=max_items, max_chars=max_chars)
-    return context.get_context(session, request)
+    return context.get_context(session, request, embedder=embedder)
 
 
 @router.post("/events", status_code=status.HTTP_201_CREATED)
