@@ -10,9 +10,12 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
-from app.memory import service
+from app.memory import extraction, service
 from app.memory.embedding import Embedder, get_embedder
+from app.memory.llm import MemoryLlm, get_extract_llm, get_gate_llm
 from app.memory.schemas import (
+    ExtractionInput,
+    ExtractionReport,
     MemoryChangeResult,
     MemoryDeleteResult,
     MemoryEventChange,
@@ -27,6 +30,8 @@ router = APIRouter()
 SessionDep = Annotated[Session, Depends(get_session)]
 # 설정에 GMS 키가 없으면 None. 그러면 기억은 벡터 없이 저장된다(-82).
 EmbedderDep = Annotated[Embedder | None, Depends(get_embedder)]
+GateLlmDep = Annotated[MemoryLlm, Depends(get_gate_llm)]
+ExtractLlmDep = Annotated[MemoryLlm, Depends(get_extract_llm)]
 UserId = Annotated[int, Query(gt=0, description="사용자 ID")]
 CharacterId = Annotated[int, Query(gt=0, description="캐릭터 ID")]
 
@@ -82,6 +87,19 @@ def apply_change(
     적용하지 않은 경우(늦게 도착한 옛 결과, 같은 메시지 재처리, 보류)도 200이며 outcome으로 구분한다.
     """
     return service.apply_change(session, event_id, body, embedder)
+
+
+@router.post(
+    "/extract",
+    responses={503: {"description": "게이트·임베딩·추출 모델 호출 실패 또는 모델 출력이 JSON이 아님. 워커는 재시도한다"}},
+)
+async def extract(body: ExtractionInput, session: SessionDep, embedder: EmbedderDep, gate_llm: GateLlmDep, extract_llm: ExtractLlmDep) -> ExtractionReport:
+    """메시지 하나에서 기억 후보를 추출·검증해 결과만 돌려준다 (S15P31C109-79). 저장·정정·삭제는 하지 않는다.
+
+    디버깅·평가용 주소다. 실제 흐름에서는 워커가 같은 함수(extraction.extract)를 직접 부른다. 유료 호출이 2회(게이트·추출)
+    + 임베딩 1회까지 든다.
+    """
+    return await extraction.extract(session, body, gate_llm, extract_llm, embedder)
 
 
 @router.delete(
