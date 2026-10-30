@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, Easing, Image, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 
+import { SpriteFacePortrait } from './SpriteFacePortrait';
+import { getCinemaFaceMotion } from '../../assets/cinemaFaceMotion';
 import type { CharacterId } from '../../types/character';
 import { getCinemaPresentation, CINEMA_EXPRESSION_KEYS, CINEMA_EXPRESSIONS, type CinemaPresentation } from '../../assets/cinemaCharacters';
 
@@ -12,7 +14,7 @@ export function CinemaCharacterPortrait(props: PortraitProps) {
   return presentation ? <AnimatedCinemaPortrait {...props} presentation={presentation} /> : null;
 }
 
-function AnimatedCinemaPortrait({ characterName, expression, reactionKey, presentation }: PortraitProps & { presentation: CinemaPresentation }) {
+function AnimatedCinemaPortrait({ characterId, characterName, expression, reactionKey, presentation }: PortraitProps & { presentation: CinemaPresentation }) {
   const motion = presentation.motion;
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const [reduceMotion, setReduceMotion] = useState(true);
@@ -62,22 +64,20 @@ function AnimatedCinemaPortrait({ characterName, expression, reactionKey, presen
   const index = Number.isFinite(expression) ? Math.max(0, Math.min(4, Math.floor(expression))) : 0;
   const source = presentation.portraits[CINEMA_EXPRESSION_KEYS[index]];
   const size = Image.resolveAssetSource(source);
-  // Navel-up artwork fills the width even when the keyboard reduces scene height.
-  // Limit side cropping to 12% instead of zooming arbitrarily on tall phones.
-  const width = Math.max(frame.width, Math.min(Math.max(0, frame.height - 12) * size.width / size.height, frame.width * 1.12));
+  // Smaller fixed framing, anchored below the scene so the body covers the gap.
+  const width = frame.width * 1.04;
   const height = width * size.height / size.width;
+  const top = Math.max(32, frame.height - height + 1);
 
   return (
     <View style={styles.frame} pointerEvents="none"
       onLayout={({ nativeEvent }) => setFrame(nativeEvent.layout)}
       accessible accessibilityLabel={`${characterName} · ${CINEMA_EXPRESSIONS[index]} 표정`}>
-      {frame.width > 0 && <Animated.View style={{ position: 'absolute', width, height, top: 8,
+      {frame.width > 0 && <Animated.View style={{ position: 'absolute', width, height, top,
         left: (frame.width - width) / 2, transform: [
           { translateY: breath.interpolate({ inputRange: [0, 1], outputRange: [0, -motion.rise] }) },
-          { scale: breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1 + motion.zoom] }) },
-          { rotate: nod.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${motion.nodDegrees}deg`] }) },
         ] }}>
-        <Image source={source} resizeMode="contain" accessible={false} style={styles.image} />
+        <View style={styles.image}>{getCinemaFaceMotion(characterId) ? <SpriteFacePortrait characterId={characterId} expression={index} motionEnabled={!reduceMotion && active && focused} /> : <Image source={source} resizeMode="contain" accessible={false} style={styles.image} />}</View>
       </Animated.View>}
     </View>
   );
