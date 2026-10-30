@@ -9,6 +9,7 @@ import { colors } from '../../theme/colors';
 import { Avatar } from '../common/Avatar';
 import { CharacterImage } from '../common/CharacterImage';
 import { ReplyPendingIndicator } from './ReplyPendingIndicator';
+import { CinemaSceneFade } from './CinemaSceneFade';
 import { CinemaCharacterPortrait } from './CinemaCharacterPortrait';
 import { getCinemaPresentation, CINEMA_EXPRESSIONS } from '../../assets/cinemaCharacters';
 import { Icon } from '../common/Icon';
@@ -36,6 +37,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const backgroundSource = settings.backgroundImageUri ? { uri: settings.backgroundImageUri } : presentation?.roomBackground;
   const [expression, setExpression] = useState(0);
   const [showExpressions, setShowExpressions] = useState(false);
+  const [sceneWidth, setSceneWidth] = useState(0);
   const [sceneHeight, setSceneHeight] = useState(600);
   useEffect(() => { setExpression(0); setShowExpressions(false); }, [character.id]);
   useEffect(() => { setActiveId(latestId); }, [latestId]);
@@ -52,13 +54,13 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const tiny = sceneHeight < 160;
 
   return (
-    <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]} onLayout={(event) => setSceneHeight(event.nativeEvent.layout.height)}>
+    <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]} onLayout={(event) => { setSceneHeight(event.nativeEvent.layout.height); setSceneWidth(event.nativeEvent.layout.width); }}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {backgroundSource && <Image source={backgroundSource} style={StyleSheet.absoluteFill} resizeMode="cover" />}
         {presentation ? <CinemaCharacterPortrait key={character.id} characterId={character.id} characterName={character.name}
           expression={expression} reactionKey={message?.sender === 'ai' ? message.id : undefined} />
           : <CharacterImage character={character} style={styles.portrait} accessibilityLabel={`${character.name} 시네마 이미지`} />}
-        <View style={styles.pinkWash} />
+        <CinemaSceneFade width={sceneWidth} height={sceneHeight} />
       </View>
 
       {presentation && !compact && (
@@ -98,7 +100,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
           />
           <Text style={styles.speakerName}>{isAi ? character.name : user.name}</Text>
         </View>
-        <View style={[styles.dialogueCard, compact && styles.dialogueCardCompact]}>
+        <View style={[styles.dialogueCard, !isAi && styles.userDialogueCard, compact && styles.dialogueCardCompact]}>
           <ScrollView
             key={message?.id || 'empty'}
             style={{ maxHeight: compact ? Math.max(24, sceneHeight - (tiny ? 64 : 120)) : sceneHeight * 0.3 }}
@@ -176,7 +178,6 @@ const styles = StyleSheet.create({
   expressionLabel: { color: '#fff', fontSize: 13 },
   scene: { flex: 1, minHeight: 0, justifyContent: 'flex-end', overflow: 'hidden' },
   portrait: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  pinkWash: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', backgroundColor: 'rgba(255, 226, 239, 0.28)' },
   dialogueWrap: { marginHorizontal: 12, marginBottom: 14, paddingTop: 22 },
   dialogueWrapCompact: { marginBottom: 6, paddingTop: 16 },
   speaker: {
@@ -186,6 +187,7 @@ const styles = StyleSheet.create({
   },
   speakerName: { color: colors.white, fontSize: 16, fontWeight: '700', maxWidth: 140 },
   dialogueCard: { backgroundColor: colors.surfaceGlass, borderRadius: 26, borderWidth: 1.5, borderColor: colors.white, paddingHorizontal: 18, paddingTop: 32, paddingBottom: 18 },
+  userDialogueCard: { borderWidth: 0, borderColor: 'transparent' },
   dialogueCardCompact: { paddingTop: 18, paddingBottom: 6 },
   dialogueContent: { paddingBottom: 8 },
   dialogueText: { color: colors.textPrimary, fontSize: 18, lineHeight: 29, letterSpacing: -0.3 },

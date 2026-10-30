@@ -1,3 +1,5 @@
+import asyncio
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,12 +14,25 @@ from app.persona.router import router as persona_router
 
 settings = get_settings()
 
+
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """서버 수명 동안 도는 것. 기억 워커(S15P31C109-229)는 MEMORY_WORKER_ENABLED=true일 때만 같은 프로세스에서 돈다."""
+    stop = asyncio.Event()
+    worker_task: asyncio.Task[None] | None = None
+    if settings.memory_worker_enabled:
+        from app.memory.jobs import run_worker_loop
+
+        worker_task = asyncio.create_task(run_worker_loop(stop))
     try:
         yield
     finally:
-        close_model_client()
+        try:
+            stop.set()
+            if worker_task is not None:
+                await worker_task
+        finally:
+            close_model_client()
 
 
 app = FastAPI(title="PeachTalk AI Service", lifespan=lifespan)

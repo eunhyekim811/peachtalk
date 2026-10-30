@@ -26,7 +26,7 @@ export const CINEMA_CHARACTERS: Partial<Record<CharacterId, CinemaPresentation>>
       worried: require('../../assets/cinema/aya-cinema-face-clean-v5-worried.png'),
       surprised: require('../../assets/cinema/aya-cinema-face-clean-v5-surprised.png'),
     },
-    motion: { rise: 2, zoom: 0.008, upMs: 2800, downMs: 3200, nodDegrees: 0.45 },
+    motion: { rise: 0.4, zoom: 0, upMs: 2800, downMs: 3200, nodDegrees: 0 },
   },
   komi: {
     roomBackground: require('../../assets/cinema/bg-komi-v1.png'),
@@ -38,7 +38,7 @@ export const CINEMA_CHARACTERS: Partial<Record<CharacterId, CinemaPresentation>>
       worried: require('../../assets/cinema/komi-cinema-face-clean-v5-worried.png'),
       surprised: require('../../assets/cinema/komi-cinema-face-clean-v5-surprised.png'),
     },
-    motion: { rise: 2.4, zoom: 0.009, upMs: 2300, downMs: 2700, nodDegrees: 0.65 },
+    motion: { rise: 0.4, zoom: 0, upMs: 2300, downMs: 2700, nodDegrees: 0 },
   },
   niah: {
     roomBackground: require('../../assets/cinema/bg-nia-v1.png'),
@@ -50,7 +50,7 @@ export const CINEMA_CHARACTERS: Partial<Record<CharacterId, CinemaPresentation>>
       worried: require('../../assets/cinema/nia-cinema-face-clean-v5-worried.png'),
       surprised: require('../../assets/cinema/nia-cinema-face-clean-v5-surprised.png'),
     },
-    motion: { rise: 1.5, zoom: 0.006, upMs: 3100, downMs: 3500, nodDegrees: 0.35 },
+    motion: { rise: 0.4, zoom: 0, upMs: 3100, downMs: 3500, nodDegrees: 0 },
   },
 };
 
