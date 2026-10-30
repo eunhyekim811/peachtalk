@@ -6,6 +6,7 @@
 
 import json
 from http.client import HTTPException
+from time import perf_counter
 from typing import Callable, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.guardrail.schemas import ModelVerdict
+from app.guardrail.timing import TimingCallback, TimingHTTPSHandler, TimingValues
 
 _MAX_RESPONSE_BYTES = 65536
 
@@ -52,7 +54,7 @@ class GuardrailSettings(BaseSettings):
 
 
 class ModelClient(Protocol):
-    def inspect(self, system_prompt: str, text: str) -> ModelVerdict: ...
+    def inspect(self, system_prompt: str, text: str, *, on_timing: TimingCallback | None = None) -> ModelVerdict: ...
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -99,8 +101,9 @@ class GmsModelClient:
     def inspect(
         self, system_prompt: str, text: str, *,
         on_usage: Callable[[dict[str, int]], None] | None = None,
+        on_timing: TimingCallback | None = None,
     ) -> ModelVerdict:
-        """API와 CLI 모두 같은 최소 요청을 보내고 Yes/No만 검증한다."""
+        """API와 CLI 모두 차단 여부·사유 JSON을 요청하고 같은 계약으로 검증한다."""
         url = self._request_url()
         settings = self._settings
         key = self._common.gms_api_key
@@ -113,7 +116,7 @@ class GmsModelClient:
             ],
             "response_format": {"type": "text"},
             "reasoning_effort": "none",
-            "max_completion_tokens": 8,
+            "max_completion_tokens": 256,
             "stream": False,
         }
         request = Request(
@@ -125,9 +128,18 @@ class GmsModelClient:
             },
             method="POST",
         )
+        timings: TimingValues = {"connect_s": None, "response_wait_s": None, "body_read_s": None}
+        started = perf_counter()
         try:
-            with build_opener(_NoRedirect()).open(request, timeout=settings.timeout_sec) as response:
-                data = response.read(_MAX_RESPONSE_BYTES + 1)
+            handlers = [_NoRedirect()]
+            if on_timing is not None:
+                handlers.append(TimingHTTPSHandler(timings))
+            with build_opener(*handlers).open(request, timeout=settings.timeout_sec) as response:
+                read_started = perf_counter()
+                try:
+                    data = response.read(_MAX_RESPONSE_BYTES + 1)
+                finally:
+                    timings["body_read_s"] = perf_counter() - read_started
         except HTTPError as exc:
             exc.close()
             raise AppError(
@@ -143,6 +155,10 @@ class GmsModelClient:
             raise AppError("GUARDRAIL_UPSTREAM_ERROR", "검사 모델에 연결할 수 없습니다.", 502) from None
         except (OSError, HTTPException, ValueError):
             raise AppError("GUARDRAIL_UPSTREAM_ERROR", "검사 모델 호출에 실패했습니다.", 502) from None
+        finally:
+            if on_timing is not None:
+                timings["request_total_s"] = perf_counter() - started
+                on_timing(timings)
 
         if len(data) > _MAX_RESPONSE_BYTES:
             raise invalid_result()
@@ -164,7 +180,7 @@ class GmsModelClient:
             content = message["content"]
             if not isinstance(content, str):
                 raise ValueError("missing verdict text")
-            return ModelVerdict.model_validate(content.strip())
+            return ModelVerdict.model_validate_json(content)
         except (ValueError, TypeError, KeyError, IndexError):
             raise invalid_result() from None
 

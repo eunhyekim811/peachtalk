@@ -27,7 +27,7 @@ def allow_cli_guardrail(monkeypatch):
             pass
 
         def inspect(self, system_prompt, text):
-            return ModelVerdict("No")
+            return ModelVerdict(blocked=False, reason=None)
 
     monkeypatch.setattr("app.persona.gms_cli.get_guardrail_model_client", Client)
 
