@@ -33,6 +33,7 @@ ai-service/
 │   │   ├── context.py      답변 전 기억 조회 깔때기 get_context (계약: docs/memory-context-contract.md)
 │   │   ├── extraction.py   메시지 → 기억 후보 추출·검증 (전략: docs/memory-strategy.md §4)
 │   │   ├── llm.py          추출용 LLM 연결 (페르소나 GMS 클라이언트 재사용)
+│   │   ├── worker.py       응답 뒤 추출·적용 최소판 (BackgroundTasks용, /chat 요청 → 추출 입력 변환)
 │   │   └── prompts.py      게이트·추출 프롬프트
 │   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
 │   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...

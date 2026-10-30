@@ -376,7 +376,9 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | -149 / -80 | 임베딩 없는 조회 경로 / 의미 검색·보류 연결(§6). -149 2026-10-30 구현: `app/memory/context.py` `get_context(session, request, now)`. 지름길(10건 이하 전부), 시간 창(scheduled, 지난 1일~앞 7일, 날짜만 비교), 보류 → 창 가까운 순 2건 → 나머지, 예산(통째로 건너뜀·truncated), ok/empty/unavailable, query 없으면 창의 scheduled만. 디버깅용 `GET /memory/context`. **-80 2026-10-30 구현**: 10건 초과 시 `search_events`(30건, 하한 `MEMORY_SEARCH_MAX_DISTANCE` 0.70) + 시간 창 + 보류를 통합하고 나머지를 거리순으로. 의미 검색이 안 되면(임베더 없음·실패) unavailable이 아니라 최근 언급순으로 내려감(경고 로그). 보류는 사건의 `pending_review`로 읽으며 작업 테이블 연동은 워커 티켓 뒤. 하한의 지름길 적용 여부는 평가 뒤 |
 | -79 | 추출(§4). 적용은 하지 않고 결과만 반환. 2026-10-30 구현: `app/memory/extraction.py`(규칙·게이트·후보 5건·추출·검증, `extract()`), `llm.py`(페르소나 공통 GMS 클라이언트 재사용, 단계별 모델·주소·프로토콜 설정), `prompts.py`. 디버깅용 `POST /memory/extract`. 실제 호출 1회 결과 `eval/results/extraction-sample-2026-10-30.md`(학습 예시 5개 전부 기대와 일치, 게이트 luna 평균 1.9s·추출 Sonnet 평균 4.4s). 워커 연결·보류 후보 제공 계약은 후속 |
 | -81 | 선제발화 확인(§6.4) |
-| 신규(미생성) | 작업 등록·워커·재시도(§2·§5.4), 삭제 잔존물·회원 탈퇴(§5.5) |
+| -228 | 응답 뒤 추출·적용 최소판. 2026-10-30 구현: `app/memory/worker.py`. `/chat` 요청(-118)의 현재 메시지·이력 → `ExtractionInput`(`extraction_input_from_chat`), `run_after_reply`가 추출 → `apply_candidate`(create/correct/cancel/done/delete, 보류 delete는 건너뜀) → 로그. 실패는 삼킨다. 재처리 방지는 "그 메시지로 만든 버전·마지막 반영 표시"로. 연결은 페르소나 `/chat`(-151)에서 `background_tasks.add_task` 한 줄. 한계: 응답 뒤 서버 사망 시 유실, 순차 처리 없음(순서 검사가 안전망) |
+| -229 | 작업 테이블 `memory_jobs`·워커 루프·lease·재시도·`registered → queued` 회수·미해결 작업 조회(§2·§5.3·§5.4). -228을 대체 |
+| 신규(미생성) | 삭제 잔존물·회원 탈퇴(§5.5), 벡터 백필 |
 
 ## 12. 미확정 항목과 담당
 

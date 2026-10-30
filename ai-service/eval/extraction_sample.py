@@ -34,12 +34,11 @@ from app.memory import service  # noqa: E402
 from app.memory.embedding import get_embedder  # noqa: E402
 from app.memory.extraction import ExtractionError, extract  # noqa: E402
 from app.memory.llm import get_extract_llm, get_gate_llm, get_memory_runtime  # noqa: E402
+from app.memory.worker import apply_candidate  # noqa: E402
 from app.memory.schemas import (  # noqa: E402
     ExtractionInput,
     ExtractionReport,
     MemoryCandidate,
-    MemoryEventChange,
-    MemoryEventCreate,
     RecentMessage,
     SourceMessage,
 )
@@ -60,31 +59,8 @@ MESSAGES = [
 
 
 def _apply(session: Session, candidate: MemoryCandidate, message_id: int, embedder) -> str:
-    """워커 대역. 통과 후보를 DB에 적용하고 결과를 한 줄로 돌려준다."""
-    if candidate.action == "create":
-        fact = service.create_event(
-            session,
-            MemoryEventCreate(
-                user_id=USER, character_id=CHARACTER, kind=candidate.kind, event_key=candidate.event_key,
-                content=candidate.content, event_date=candidate.event_date, event_time=candidate.event_time,
-                evidence=candidate.evidence or None, source_message_id=message_id,
-            ),
-            embedder,
-        )
-        return f"created event {fact.event_id}"
-    if candidate.action == "delete":
-        if candidate.needs_review:
-            return f"delete held (not applied): {candidate.review_reason}"
-        result = service.delete_event(session, candidate.target_event_id, USER, CHARACTER, message_id)
-        return f"delete {result.outcome} event {candidate.target_event_id}"
-    change = MemoryEventChange(
-        user_id=USER, character_id=CHARACTER, action=candidate.action, content=candidate.content,
-        changed_fields=candidate.changed_fields, event_date=candidate.event_date, event_time=candidate.event_time,
-        evidence=candidate.evidence or None, source_message_id=message_id,
-        needs_review=candidate.needs_review, review_reason=candidate.review_reason,
-    )
-    result = service.apply_change(session, candidate.target_event_id, change, embedder)
-    return f"{candidate.action} {result.outcome} event {candidate.target_event_id} -> v{result.fact.version} {result.fact.event_date} {result.fact.event_time} {result.fact.event_state}"
+    """워커 대역. -228의 apply_candidate를 그대로 쓴다."""
+    return apply_candidate(session, candidate, USER, CHARACTER, message_id, embedder)
 
 
 async def run(session: Session) -> list[dict]:
