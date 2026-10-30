@@ -2,6 +2,10 @@ import type { ImageSourcePropType } from 'react-native';
 export type FaceRegion = readonly [cx: number, cy: number, rx: number, ry: number];
 export interface CinemaFaceMotionPreset {
   base: ImageSourcePropType;
+  browPatches?: Partial<Record<'shy' | 'worried', { source: ImageSourcePropType; rect: readonly [number, number, number, number]; region: FaceRegion; rotation?: number }>>;
+  cleanBase?: boolean;
+  eyeFeather?: number;
+  silhouette?: ImageSourcePropType;
   openEyes?: ImageSourcePropType;
   shyFace?: ImageSourcePropType;
   cheeks?: readonly FaceRegion[];
@@ -12,7 +16,7 @@ export interface CinemaFaceMotionPreset {
   shyMouthBackground?: ImageSourcePropType;
   blink: readonly ImageSourcePropType[];
   surprise: ImageSourcePropType;
-  mouths: { calm: ImageSourcePropType; smile: ImageSourcePropType; sad: ImageSourcePropType; oh: ImageSourcePropType };
+  mouths: { calm: ImageSourcePropType; smile: ImageSourcePropType; sad: ImageSourcePropType; oh: ImageSourcePropType; shy?: ImageSourcePropType };
   brows: { neutral: ImageSourcePropType; shy: ImageSourcePropType; worried: ImageSourcePropType };
   regions: { eyes: readonly FaceRegion[]; brows: readonly FaceRegion[]; mouth: readonly FaceRegion[] };
 }
@@ -25,6 +29,10 @@ const komiBase = require('../../assets/cinema/komi-relaxed-pose-v3/komi-base.png
 const komiSurprise = require('../../assets/cinema/komi-face-motion-v1/komi-surprise.png');
 const presets: Record<string, CinemaFaceMotionPreset> = {
   niah: {
+    browPatches: {
+      shy: { source: require('../../assets/cinema/nia-brow-extension-v1/shy-crop.png'), rect: [355,270,165,92], region: [435,320,90,16], rotation: -17 },
+      worried: { source: require('../../assets/cinema/nia-brow-extension-v1/worried-crop.png'), rect: [355,270,165,92], region: [435,320,90,16], rotation: -17 },
+    },
     worriedBrows: [[438,312,73,36],[620,289,72,32]],
     shyBrows: [[438,312,73,36],[620,289,72,32]],
     shyFace: require('../../assets/cinema/shy-face-v2/nia-shy.png'), cheeks: [[437,442,55,26],[645,416,53,26]],
