@@ -1,0 +1,129 @@
+package com.peachfive.peachtalk.subscription;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
+import com.peachfive.peachtalk.subscription.entity.AutoRenewalEndType;
+import com.peachfive.peachtalk.subscription.entity.AutoRenewalStatus;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.Test;
+
+// 자동 갱신 계약 상태 전환 규칙 (스프링·DB 없이 단위 테스트)
+class AutoRenewalTest {
+
+    private static final OffsetDateTime START = OffsetDateTime.of(2026, 11, 1, 10, 0, 0, 0, ZoneOffset.ofHours(9));
+    private static final OffsetDateTime FIRST_END = START.plusMonths(1);
+
+    private static AutoRenewal active() {
+        return AutoRenewal.start(1L, "PRO", 10L, START, FIRST_END);
+    }
+
+    @Test
+    void start_isActive_firstPeriod() {
+        AutoRenewal renewal = active();
+
+        assertThat(renewal.getStatus()).isEqualTo(AutoRenewalStatus.ACTIVE);
+        assertThat(renewal.getCurrentPeriodNo()).isEqualTo(1);
+        assertThat(renewal.getCurrentPeriodEnd()).isEqualTo(FIRST_END);
+        assertThat(renewal.getStartedAt()).isEqualTo(START);
+        assertThat(renewal.isLive()).isTrue();
+        assertThat(renewal.isOwnedBy(1L)).isTrue();
+        assertThat(renewal.isOwnedBy(2L)).isFalse();
+    }
+
+    @Test
+    void start_rejectsFreePlan_missingCard_andWrongPeriod() {
+        assertThatThrownBy(() -> AutoRenewal.start(1L, "FREE", 10L, START, FIRST_END))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> AutoRenewal.start(1L, "PRO", null, START, FIRST_END))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> AutoRenewal.start(1L, "PRO", 10L, START, START))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void cancel_fromActive_schedulesCancel() {
+        AutoRenewal renewal = active();
+        OffsetDateTime now = START.plusDays(3);
+
+        renewal.cancel(now);
+
+        assertThat(renewal.getStatus()).isEqualTo(AutoRenewalStatus.CANCEL_SCHEDULED);
+        assertThat(renewal.getCanceledAt()).isEqualTo(now);
+        assertThat(renewal.isLive()).isTrue();   // 기간 끝까지는 살아 있음
+    }
+
+    @Test
+    void cancel_twice_orAfterEnd_fails() {
+        AutoRenewal canceled = active();
+        canceled.cancel(START.plusDays(1));
+        assertThatThrownBy(() -> canceled.cancel(START.plusDays(2)))
+                .isInstanceOf(IllegalStateException.class);
+
+        AutoRenewal ended = active();
+        ended.end(AutoRenewalEndType.PAYMENT_FAILED, FIRST_END);
+        assertThatThrownBy(() -> ended.cancel(FIRST_END.plusDays(1)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void extendTo_movesToNextPeriod() {
+        AutoRenewal renewal = active();
+        OffsetDateTime secondEnd = FIRST_END.plusMonths(1);
+
+        renewal.extendTo(secondEnd);
+
+        assertThat(renewal.getCurrentPeriodNo()).isEqualTo(2);
+        assertThat(renewal.getCurrentPeriodEnd()).isEqualTo(secondEnd);
+        assertThat(renewal.getStatus()).isEqualTo(AutoRenewalStatus.ACTIVE);
+    }
+
+    @Test
+    void extendTo_whileCancelScheduled_keepsCancel() {
+        // 갱신 결제 승인 직후 해지가 들어온 경우: 결제는 반영하고 해지는 유지
+        AutoRenewal renewal = active();
+        renewal.cancel(FIRST_END.minusMinutes(1));
+
+        renewal.extendTo(FIRST_END.plusMonths(1));
+
+        assertThat(renewal.getCurrentPeriodNo()).isEqualTo(2);
+        assertThat(renewal.getStatus()).isEqualTo(AutoRenewalStatus.CANCEL_SCHEDULED);
+    }
+
+    @Test
+    void extendTo_rejectsEndedContract_andEarlierEnd() {
+        AutoRenewal renewal = active();
+        assertThatThrownBy(() -> renewal.extendTo(FIRST_END))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        renewal.end(AutoRenewalEndType.WITHDRAWN, START.plusDays(5));
+        assertThatThrownBy(() -> renewal.extendTo(FIRST_END.plusMonths(1)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void end_recordsTypeAndTime() {
+        AutoRenewal renewal = active();
+        renewal.cancel(START.plusDays(1));
+
+        renewal.end(AutoRenewalEndType.EXPIRED, FIRST_END);
+
+        assertThat(renewal.getStatus()).isEqualTo(AutoRenewalStatus.ENDED);
+        assertThat(renewal.getEndType()).isEqualTo(AutoRenewalEndType.EXPIRED);
+        assertThat(renewal.getEndedAt()).isEqualTo(FIRST_END);
+        assertThat(renewal.isLive()).isFalse();
+    }
+
+    @Test
+    void end_twice_orWithoutType_fails() {
+        AutoRenewal renewal = active();
+        assertThatThrownBy(() -> renewal.end(null, FIRST_END))
+                .isInstanceOf(NullPointerException.class);
+
+        renewal.end(AutoRenewalEndType.PAYMENT_FAILED, FIRST_END);
+        assertThatThrownBy(() -> renewal.end(AutoRenewalEndType.WITHDRAWN, FIRST_END.plusDays(1)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+}
