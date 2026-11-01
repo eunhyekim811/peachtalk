@@ -2,7 +2,9 @@
 
 작성 기준: 2026-10-19, React Native + TypeScript + Expo 기반 Android/iOS 모바일 목업.
 
-이 문서는 연동 협의 초안이다. 팀 전체 합의·서버 구현·Jira 완료 상태를 의미하지 않는다.
+검색·주변 대화·이력 규격 갱신: 2026-11-02, 사용자 제공 backend `dev` 명세 (`S15P31C109-129`) 기준.
+
+이 문서는 연동 협의 초안이며, 3.3의 검색·주변 대화·이력 API는 위 backend 명세를 반영했다. 문서 반영은 프론트 연동·서버 실행 검증·Jira 완료 상태를 의미하지 않는다. 그 외 API는 각 행의 근거를 따른다.
 
 | 문서 | 확인할 내용 |
 | --- | --- |
@@ -37,7 +39,7 @@ flowchart LR
 | 필드 네이밍 | 앱 요청·응답 JSON, 쿼리, multipart 필드명은 `camelCase`. 서버 내부 통신과 변환 책임은 [네이밍 컨벤션](NAMING_CONVENTION.md) 참고 |
 | 인증 | `getHeaders()`는 토큰이 있으면 `Authorization: Bearer <access-token>` 추가. 서버의 토큰 형식·만료·갱신 정책은 미확정 |
 | 사용자 범위 | 로그인 사용자에 종속된 데이터는 서버가 인증 정보로 사용자를 식별. 앱이 보낸 임의의 `userId`를 권한 근거로 사용하지 않음 |
-| ID | JSON에서 문자열로 취급. `ayaa`, `komi`, `niah`는 현재 목업 ID이며 서버 ID 체계와 매핑 필요 |
+| ID | JSON에서 문자열로 취급. 채팅 검색·주변 대화·이력의 `characterId`, `messageId`, 커서는 서버 숫자 ID이며 응답에서는 `"42"` 같은 문자열로 받음. `ayaa`, `komi`, `niah`는 목업 ID이므로 실제 서버 ID와 매핑 필요 |
 | 날짜 | 메시지 시각은 시간대가 포함된 ISO 8601, 생일은 `YYYY-MM-DD` 제안. 날짜만인 값과 시각을 구분 |
 | 성공 응답 | 우선 아래 데이터 객체를 직접 반환하는 예시를 사용. 공통 `data` 래퍼 사용 여부는 백엔드와 합의 후 서비스에서 변환 |
 | 오류 응답 | JSON 최상위에 `{ "code": "...", "message": "..." }` 반환. Spring Boot 명세에 맞춘 공통 형식 (`S15P31C109-105`, 2026-10-20 변경) |
@@ -48,9 +50,9 @@ flowchart LR
 
 캐릭터 목록은 `API_CONFIG.useMock=false`일 때 실제 HTTP 요청을 수행한다. 나머지 서비스는 목업이며 이 설정만으로 앱 전체가 연동되지는 않는다. [서비스별 연결 지점](API_INTEGRATION_GUIDE.md#2-현재-목업과-실제-연동의-차이)에서 HTTP 구현 대상을 확인한다.
 
-## 3. 앱 → Spring Boot API 목록 — 모두 제안
+## 3. 앱 → Spring Boot API 목록
 
-`코드 예시`는 프론트 서비스 주석에도 있는 경로, `신규 제안`은 화면 요구를 바탕으로 추가한 경로다. 둘 다 서버 구현을 확인했다는 뜻은 아니다. `후속 협의` 항목은 정책과 데이터 구성을 먼저 정한다.
+`backend dev 명세`는 사용자 제공 서버 규격을 반영한 항목이다. `코드 예시`는 프론트 서비스 주석에도 있는 경로, `신규 제안`은 화면 요구를 바탕으로 추가한 경로다. 이 문서에서 서버 실행을 검증하지는 않았다. `후속 협의` 항목은 정책과 데이터 구성을 먼저 정한다.
 
 ### 3.1 회원·인증·프로필
 
@@ -85,14 +87,25 @@ flowchart LR
 | 메서드 | 상대 경로 | 용도·현재 연결 지점 | 주요 요청 | 응답 데이터 | 근거 |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/chats` | 대화 목록 / 현재 캐릭터별 `getMessages`로 최근 메시지 조합 | 선택: `cursor`, `limit` | `ChatSession` 목록 | 신규 제안 |
-| GET | `/chats/{characterId}/messages` | 이력 / `getMessages` | 선택: `cursor`, `limit` | `{ items: ChatMessage[], nextCursor }` | 기본 경로는 코드 예시, 페이지 형식은 제안 |
+| GET | `/chats/{characterId}/messages` | 이력 / 현재 `getMessages`의 페이지 응답 연결 필요 | 선택: `cursor` 또는 `after` (동시 사용 불가), `limit` (기본 20, 최대 50) | `{ items: ChatMessage[], nextCursor: string \| null }`, `items` 오래된 순 | backend dev 명세 (`S15P31C109-129`) |
 | POST | `/chats/{characterId}/messages` | 전송·답변 생성 / `sendMessage` | `text`, `clientMessageId` | 사용자 메시지·검사된 AI 메시지·잔여량 | 신규 제안 |
-| GET | `/chats/{characterId}/messages/search` | 대화 검색 / `ChatSearchModal` | `q`, 선택: `cursor`, `limit` | `{ items: ChatMessage[], nextCursor }` | 신규 제안 |
-| GET | `/chats/{characterId}/messages/{messageId}/context` | 검색 결과 주변 대화 로딩 | 선택: 앞·뒤 메시지 개수 | `{ items: ChatMessage[], previousCursor, nextCursor }` | 신규 제안 |
+| GET | `/chats/{characterId}/messages/search` | 대화 검색 / `ChatSearchModal`의 서버 검색 연결 필요 | `q`, 선택: `cursor`, `limit` (기본 20, 최대 50) | `{ items: ChatMessage[], nextCursor: string \| null }`, `items` 최신순 | backend dev 명세 (`S15P31C109-129`) |
+| GET | `/chats/{characterId}/messages/{messageId}/context` | 검색 결과 주변 대화 로딩 | 선택: `limit` (앞뒤 각각, 기본 10, 최대 50). 앞·뒤 별도 파라미터 없음 | `{ items: ChatMessage[], previousCursor: string \| null, nextCursor: string \| null }`, `items` 오래된 순 | backend dev 명세 (`S15P31C109-129`) |
 | PATCH | `/chats/{characterId}/read` | 읽음 / `markCharacterRead` | `lastReadMessageId` | 갱신된 `unreadCount` | 신규 제안 |
 | POST | `/chats/{characterId}/messages/{messageId}/audio` | 음성 생성·조회 요청 / `requestAudioUrl` | AI 메시지 ID | `{ state, url?, audioDurationSec?, expiresAt? }` | 신규 제안 |
 | GET | `/chats/{characterId}/messages/{messageId}/audio` | 음성 생성 상태 재조회 | AI 메시지 ID | 위와 같은 음성 상태 | 비동기 TTS를 사용할 경우 협의 |
 | GET | `/users/usage` | 남은 메시지·음성 사용량 | 인증 토큰 | 플랜, 잔여량, 초기화 시각 | 신규 제안 |
+
+검색·주변 대화·이력 공통 규칙:
+
+- Base URL은 `/api`를 포함한 `API_CONFIG.baseUrl`이며 인증은 `Authorization: Bearer {accessToken}`이다. 위 상대 경로 앞에 `/api`를 중복해서 붙이지 않는다.
+- 검색은 사용자·AI 메시지 본문 부분 일치이며 영문 대소문자를 무시한다. 서버가 `q` 앞뒤 공백을 제거하고, 빈 문자열·공백만 입력하면 `400 INVALID_REQUEST`다. 대화방이 없으면 검색 결과는 빈 `items`다.
+- 검색의 `nextCursor`는 검색 API의 `cursor`로 넘긴다. 검색 결과는 최신순 그대로 표시하며 `null`이면 다음 페이지가 없다.
+- 주변 대화는 선택 메시지와 그 앞 `limit`개·뒤 `limit`개다. `previousCursor`는 이력의 `cursor`, `nextCursor`는 이력의 `after`로 넘긴다. 다른 회원의 메시지·차단된 메시지·대화방 없음은 `404 NOT_FOUND`다.
+- 이력에서 `cursor`는 해당 ID보다 오래된 메시지, `after`는 해당 ID보다 최신 메시지를 조회한다. 이력 응답의 `nextCursor`는 조회 방향을 유지해 다음 요청의 `cursor` 또는 `after`로 넘긴다. 둘 다 없으면 최신 범위의 이력을 받되 `items`는 오래된 순이다. 둘을 함께 보내면 `400 INVALID_REQUEST`다.
+- 세 API 모두 `BLOCKED` 메시지를 결과에서 제외한다. 메시지 필드는 `id`, `characterId`, `sender` (`user` 또는 `ai`), `text`, `createdAt`, `status: "sent"`, `voiceState: "none"`이다. 오류 본문은 `{ "code": "...", "message": "..." }`다.
+
+검색 결과 이동·양방향 페이지 로딩의 권장 흐름은 [상세 가이드](API_INTEGRATION_GUIDE.md#33-대화-목록메시지검색음성)를 따른다. 현재 프론트 검색은 로컬 배열 필터링이며 이번 갱신은 문서에만 적용했다.
 
 전송 요청 예시:
 
@@ -109,8 +122,8 @@ flowchart LR
 {
   "clientMessageId": "client-message-001",
   "userMessage": {
-    "id": "message-100",
-    "characterId": "ayaa",
+    "id": "100",
+    "characterId": "42",
     "sender": "user",
     "text": "오늘 하루는 어땠어요?",
     "createdAt": "2026-10-19T06:00:00Z",
@@ -118,8 +131,8 @@ flowchart LR
     "voiceState": "none"
   },
   "aiMessage": {
-    "id": "message-101",
-    "characterId": "ayaa",
+    "id": "101",
+    "characterId": "42",
     "sender": "ai",
     "text": "오늘도 연습하고 왔어요. 당신의 하루도 궁금해요!",
     "createdAt": "2026-10-19T06:00:02Z",
@@ -192,7 +205,7 @@ flowchart LR
 - [ ] 중첩 DTO·배열·쿼리·multipart·푸시 데이터와 실제 직렬화 예시의 네이밍 일치
 - [ ] 인증 응답 필드·토큰 저장·만료·갱신·로그아웃 정책
 - [ ] 캐릭터 ID·그룹 ID·대화방 ID·메시지 ID와 프론트 타입의 매핑
-- [ ] 페이지 응답 형태, 이력/검색 정렬, 검색 대상 주변 메시지 조회
+- [ ] `S15P31C109-129` 검색·주변 대화·이력 규격의 프론트 연동 및 서버 실행 검증. 다른 목록 API의 페이지 규격은 별도 협의
 - [ ] 전송 응답 형식, 같은 `clientMessageId`의 재시도·중복 처리
 - [ ] LLM·TTS 처리 시간에 맞는 HTTP 타임아웃 또는 비동기 작업 규격
 - [ ] FastAPI 내부 경로, 사용자 범위, 검사·생성·기억·TTS 호출 책임

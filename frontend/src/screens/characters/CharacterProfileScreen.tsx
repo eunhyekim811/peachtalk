@@ -45,7 +45,7 @@ export const CharacterProfileScreen: React.FC = () => {
         <View style={styles.profile}>
           <View style={[styles.profileHeading, width < 360 && styles.profileHeadingCompact]}>
             <View style={styles.nameRow}>
-              <Text style={[styles.name, { color: character.themeColor }]}>{character.name}</Text>
+              <Text style={styles.name}>{character.name}</Text>
               <Text style={styles.englishName}>{character.englishName}</Text>
             </View>
             <TouchableOpacity
@@ -53,8 +53,8 @@ export const CharacterProfileScreen: React.FC = () => {
               onPress={() => navigation.navigate('CharacterChannel', { characterId: character.id })}
               activeOpacity={0.75}
               accessibilityRole="button"
-              accessibilityLabel={`${character.name} 미니 캐릭터와 말풍선으로 채널 열기`}
-              accessibilityHint={`${character.name}의 채널 페이지로 이동합니다`}
+              accessibilityLabel={`${character.name} 미니 캐릭터와 말풍선으로 소개 보기`}
+              accessibilityHint={`${character.name}의 소개 페이지로 이동합니다`}
             >
               <View style={styles.speechBubble}>
                 <Text style={styles.speechText}>{character.channelPreviewText || '새로운 소식\n보러 와요!'}</Text>
