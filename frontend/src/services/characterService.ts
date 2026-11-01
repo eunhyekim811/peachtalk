@@ -1,4 +1,4 @@
-import type { Character, CharacterId } from '../types/character';
+import type { Character, CharacterId, CharacterIntroduction, CharacterIntroductionSection } from '../types/character';
 // API 연결 시 삭제 필요: 시작
 import { CHARACTER_LIST } from '../mocks/characters';
 // API 연결 시 삭제 필요: 끝
@@ -8,6 +8,46 @@ export interface CharacterService {
   getCharacters(): Promise<Character[]>;
   getCharacterById(id: CharacterId): Promise<Character | null>;
 }
+
+const parseFacts = (value: unknown): CharacterIntroduction['details'] => Array.isArray(value)
+  ? value.filter((detail): detail is CharacterIntroduction['details'][number] =>
+    !!detail && typeof detail === 'object' && typeof detail.label === 'string' && !!detail.label.trim()
+    && typeof detail.value === 'string' && !!detail.value.trim(),
+  ).map(({ label, value }) => ({ label, value })) : [];
+
+const parseSections = (value: unknown): CharacterIntroductionSection[] => {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>();
+  return value.flatMap((item: unknown) => {
+    if (!item || typeof item !== 'object') return [];
+    const data = item as Record<string, unknown>;
+    if (typeof data.id !== 'string' || !data.id.trim() || ids.has(data.id)
+      || typeof data.title !== 'string' || !data.title.trim()) return [];
+    const paragraphs = Array.isArray(data.paragraphs)
+      ? data.paragraphs.filter((text): text is string => typeof text === 'string' && !!text.trim()) : [];
+    const facts = parseFacts(data.facts);
+    const tags = Array.isArray(data.tags)
+      ? data.tags.filter((tag): tag is string => typeof tag === 'string' && !!tag.trim()) : [];
+    if (!paragraphs.length && !facts.length && !tags.length) return [];
+    ids.add(data.id);
+    return [{ id: data.id, title: data.title, paragraphs, facts, ...(tags.length ? { tags } : {}) }];
+  });
+};
+
+const parseIntroduction = (value: unknown): CharacterIntroduction | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const data = value as Record<string, unknown>;
+  if (typeof data.headline !== 'string' || !data.headline.trim()) return undefined;
+  const sections = parseSections(data.sections);
+  return {
+    headline: data.headline,
+    tags: Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string' && !!tag.trim()) : [],
+    quote: typeof data.quote === 'string' ? data.quote : undefined,
+    description: typeof data.description === 'string' ? data.description : undefined,
+    details: parseFacts(data.details),
+    ...(sections.length ? { sections } : {}),
+  };
+};
 
 const parseCharacter = (value: unknown): Character => {
   if (!value || typeof value !== 'object') throw new Error('캐릭터 응답 형식이 올바르지 않습니다.');
@@ -28,6 +68,7 @@ const parseCharacter = (value: unknown): Character => {
     role: data.role as string,
     shortBio: data.shortBio as string,
     bio: data.bio as string,
+    introduction: parseIntroduction(data.introduction),
     themeColor: data.themeColor as string,
     // API 연결 시 복원
     // profileImageUrl: data.profileImageUrl as string,

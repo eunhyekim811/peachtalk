@@ -43,3 +43,37 @@ test('each character has a distinct existing sample room background', () => {
     assert.equal(fs.readFileSync(file).subarray(1, 4).toString(), 'PNG');
   }
 });
+
+function loadAssets(file, imports) {
+  const assetModule = { exports: {} };
+  const output = ts.transpileModule(fs.readFileSync(path.join(root, 'src/assets', file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  new Function('require', 'module', 'exports', output)((name) => imports?.[name] ?? path.resolve(root, 'src/assets', name), assetModule, assetModule.exports);
+  return assetModule.exports;
+}
+const gallery = loadAssets('characterGallery.ts', {
+  './characterImages': loadAssets('characterImages.ts'),
+  './cinemaCharacters': mod.exports,
+}).getCharacterGallery;
+
+test('profile gallery exposes only the representative picture for each character', () => {
+  const all = new Set();
+  for (const id of ['ayaa', 'komi', 'niah']) {
+    const photos = gallery(id);
+    assert.equal(photos.length, 1);
+    assert.equal(photos[0].id, 'profile');
+    assert.equal(new Set(photos.map(photo => photo.id)).size, photos.length);
+    for (const photo of photos) {
+      assert.equal(fs.readFileSync(photo.source).subarray(1, 4).toString(), 'PNG');
+      all.add(photo.source);
+    }
+  }
+  assert.equal(all.size, 3);
+});
+
+test('unknown gallery IDs never borrow another character picture', () => {
+  for (const id of ['new-external-ip', '__proto__', 'constructor', 'aya', 'nia']) {
+    assert.deepEqual(gallery(id), []);
+  }
+});

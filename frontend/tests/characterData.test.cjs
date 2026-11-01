@@ -49,6 +49,48 @@ test('server color survives while image URL reception is temporarily disabled', 
   assert.ok(calls[0][1].signal instanceof AbortSignal);
 });
 
+test('optional introduction supports external characters without requiring a known character ID', async () => {
+  const introduction = {
+    headline: 'A new introduction', tags: ['music'], quote: 'A short quote', description: 'A longer introduction',
+    details: [{ label: 'Personality', value: 'Calm' }],
+  };
+  const { api } = service(async () => response([{ ...character, introduction }, { ...character, id: 'without-introduction' }]));
+  const [withIntroduction, withoutIntroduction] = await api.getCharacters();
+  assert.deepEqual(withIntroduction.introduction, introduction);
+  assert.equal(withoutIntroduction.introduction, undefined);
+});
+
+test('malformed optional introduction data cannot break character rendering', async () => {
+  const { api } = service(async () => response([{ ...character, introduction: {
+    headline: 'A new introduction', tags: [null, '', 'music', 42], quote: {}, description: [],
+    details: [null, {}, { label: 'Empty', value: '' }, { label: 42, value: 'Invalid' }, { label: 'Personality', value: 'Calm', internal: 'discard' }],
+  } }]));
+  const [result] = await api.getCharacters();
+  assert.deepEqual(result.introduction, {
+    headline: 'A new introduction', tags: ['music'], quote: undefined, description: undefined,
+    details: [{ label: 'Personality', value: 'Calm' }],
+  });
+  for (const introduction of [null, false, 'invalid', [], { headline: ' ' }]) {
+    global.fetch = async () => response([{ ...character, introduction }]);
+    assert.equal((await api.getCharacters())[0].introduction, undefined);
+  }
+});
+
+test('introduction sections preserve custom tabs and discard malformed or repeated sections', async () => {
+  const section = { id: 'external-section', title: 'Custom tab', paragraphs: ['First paragraph'], facts: [{ label: 'Fact', value: 'Value' }] };
+  const tagSection = { id: 'speech', title: 'Speech', paragraphs: [], facts: [], tags: ['Calm', 'Short sentences'] };
+  const { api } = service(async () => response([{ ...character, introduction: {
+    headline: 'Introduction', tags: [], details: [], sections: [
+      null, {}, { id: '', title: 'Invalid' }, { id: 'empty', title: 'Empty', paragraphs: [null, ' '] },
+      { ...section, paragraphs: [null, 'First paragraph', 42], facts: [null, {}, ...section.facts] },
+      { ...section, title: 'Duplicate tab' },
+      { ...tagSection, tags: [null, '', 'Calm', 42, 'Short sentences'] },
+      { id: 'invalid-tags', title: 'Invalid', tags: [null, '', 42] },
+    ],
+  } }]));
+  assert.deepEqual((await api.getCharacters())[0].introduction.sections, [section, tagSection]);
+});
+
 test('HTTP failure and malformed data reject instead of returning mock characters', async () => {
   const { api } = service(async () => ({ ok: false, status: 503 }));
   await assert.rejects(api.getCharacters(), /503/);

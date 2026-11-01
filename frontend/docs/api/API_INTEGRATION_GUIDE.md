@@ -2,7 +2,9 @@
 
 작성 기준: 2026-10-19, React Native + TypeScript + Expo 기반 Android/iOS 모바일 목업.
 
-이 문서는 연동 협의 초안이다. 팀 전체 합의·서버 구현·Jira 완료 상태를 의미하지 않는다.
+검색·주변 대화·이력 규격 갱신: 2026-11-02, 사용자 제공 backend `dev` 명세 (`S15P31C109-129`) 기준.
+
+이 문서는 연동 협의 초안이며, 3.3의 검색·주변 대화·이력 API는 위 backend 명세를 반영했다. 문서 반영은 프론트 연동·서버 실행 검증·Jira 완료 상태를 의미하지 않는다. 그 외 API는 [API 목록](API_CONTRACT.md)의 근거를 따른다.
 
 [API 목록](API_CONTRACT.md) · [네이밍 컨벤션](NAMING_CONVENTION.md)
 
@@ -110,17 +112,58 @@ API 메서드·경로는 API 목록에서 관리한다. 이 문서는 구현 담
 
 [API 목록](API_CONTRACT.md#33-대화-목록메시지검색음성)
 
-`{characterId}`로 로그인 사용자의 대화방을 식별하는 예시다. 백엔드가 별도의 `roomId`를 발급하면 방 조회·생성 및 `characterId ↔ roomId` 매핑을 먼저 합의한다. 타인의 방·메시지 접근은 서버에서 거부한다.
+검색·주변 대화·이력 API는 인증된 사용자와 서버의 `characterId`로 대화를 조회한다. 앱에서 별도 `roomId`를 보내지 않는다. `characterId`, `messageId`, 커서는 서버 숫자 ID이며 응답에서는 `"42"` 같은 문자열로 온다. 목업 ID를 실제 서버 ID로 그대로 보내지 않는다.
 
-연동 시 합의할 동작:
+#### 검색·주변 대화·이력 — backend dev 명세
+
+세 API의 Base URL은 `/api`가 포함된 `API_CONFIG.baseUrl`, 인증은 `Authorization: Bearer {accessToken}`이다. 메서드·상대 경로는 [API 목록](API_CONTRACT.md#33-대화-목록메시지검색음성)에서 관리한다.
+
+| 조회 | 요청 파라미터 | 결과 정렬 | 다음 조회에 전달할 값 |
+| --- | --- | --- | --- |
+| 검색 | `q`, 선택: `cursor`, `limit` (기본 20, 최대 50) | 최신순 | 검색 응답 `nextCursor` → 같은 검색 API의 `cursor` |
+| 주변 대화 | 경로의 `messageId`, 선택: `limit` (앞뒤 각각, 기본 10, 최대 50) | 오래된 순 | `previousCursor` → 이력 `cursor`, `nextCursor` → 이력 `after` |
+| 최신 범위 이력 | `cursor`, `after` 모두 생략. 선택: `limit` (기본 20, 최대 50) | 오래된 순 | `nextCursor` → 이력 `cursor` |
+| 더 오래된 이력 | `cursor`, 선택: `limit` | 오래된 순 | `nextCursor` → 이력 `cursor` |
+| 더 최신 이력 | `after`, 선택: `limit` | 오래된 순 | `nextCursor` → 이력 `after` |
+
+검색·이력 응답은 `{ items: ChatMessage[], nextCursor: string | null }`, 주변 대화 응답은 `{ items: ChatMessage[], previousCursor: string | null, nextCursor: string | null }`다. 커서는 숫자로 변환하거나 직접 계산하지 않고 받은 문자열을 다음 요청에 전달한다.
+
+세 API에서 반환하는 메시지 예시:
+
+```json
+{
+  "id": "100",
+  "characterId": "42",
+  "sender": "user",
+  "text": "오늘 하루는 어땠어?",
+  "createdAt": "2026-11-02T06:00:00Z",
+  "status": "sent",
+  "voiceState": "none"
+}
+```
+
+- `sender`는 `user` 또는 `ai`다. 세 API의 모든 결과에서 `BLOCKED` 메시지는 빠진다. 앱의 임시 전송 상태 `sending/failed`와 서버 조회 결과의 `status: "sent"`를 구분한다.
+- 검색은 사용자·AI 메시지 본문 부분 일치이며 영문 대소문자를 무시한다. 검색어 앞뒤 공백은 서버가 제거한다. 빈 문자열·공백만 입력하면 `400 INVALID_REQUEST`, 대화방이 없으면 정상적인 빈 `items`다.
+- 주변 대화는 선택 메시지와 그 앞 `limit`개·뒤 `limit`개를 포함한다. 앞·뒤 개수를 따로 받는 파라미터는 없다. 다른 회원의 메시지·차단된 메시지·대화방이 없는 경우 `404 NOT_FOUND`다.
+- 이력의 `cursor`와 `after`는 동시에 보내지 않는다. 함께 보내면 `400 INVALID_REQUEST`다. 각각 해당 ID보다 오래된 메시지·최신 메시지를 조회하며, 경계 메시지는 포함하지 않는다.
+- `nextCursor: null`이면 해당 조회 방향의 끝이다. 주변 대화에서 받은 `nextCursor`로 최신 방향을 이어 조회할 때도 응답 `nextCursor`를 다음 요청의 `after`로 넘긴다. 최신 방향 커서가 `null`이 되면 최신 메시지까지 불러온 상태다.
+- 오류 본문은 `{ "code": "...", "message": "..." }`다. 잘못된 검색어나 사라진 검색 대상은 정상적인 빈 결과와 구분해 안내한다.
+
+앱의 권장 흐름:
+
+1. `ChatSearchModal`에서 검색 API를 호출하고 최신순 `items`를 그대로 표시한다. 검색 결과 페이지의 `nextCursor`는 검색 API에만 사용한다.
+2. 결과를 선택했을 때 대상 `messageId`가 이미 화면의 메시지 배열에 있으면 해당 위치로 이동한다. 없으면 주변 대화 API의 `items`로 메시지 목록을 교체한 뒤 대상 메시지로 이동한다.
+3. 위로 스크롤할 때는 주변 대화의 `previousCursor`를 이력의 `cursor`로 보내고, 받은 `items`를 앞에 붙인다. 이후 이력 응답 `nextCursor`를 다음 과거 조회의 `cursor`로 보관한다.
+4. 아래로 스크롤할 때는 주변 대화의 `nextCursor`를 이력의 `after`로 보내고, 받은 `items`를 뒤에 붙인다. 이후 이력 응답 `nextCursor`를 다음 최신 조회의 `after`로 보관한다.
+5. 과거·최신 방향 커서를 각각 유지한다. 한쪽 페이지를 받았다는 이유로 반대 방향 커서를 덮어쓰지 않는다.
+
+현재 `getMessages()`는 배열만 반환하고, 검색 모달은 불러온 `messages` 배열을 로컬에서 필터링한다. 서버 검색 함수·페이지 응답·주변 대화 교체·양방향 추가 로딩은 아직 연결되지 않았다. 이번 변경은 문서만 갱신한 것이다.
+
+#### 전송·음성 등 별도 연동 시 합의할 동작
 
 - 현재 `sendMessage()`의 반환 타입은 AI 메시지 한 개다. API 목록의 전송 응답을 채택하면 서비스에서 `aiMessage`를 반환하거나 타입을 바꾸고, 임시 사용자 메시지를 `clientMessageId`로 실제 메시지와 대응시킨다.
 - 동일 사용자가 동일한 `clientMessageId`로 재시도하면 메시지 저장·AI 생성·사용량 차감이 중복되지 않도록 한다. 타임아웃 뒤 서버에서 이미 처리가 끝났을 가능성도 처리한다.
 - 현재 `retryMessage()`는 실패 표시만 `sent`로 바꾼다. 실제 연동에서는 같은 `clientMessageId`로 전송을 재시도하고 서버 결과를 확인해야 한다.
-- 목록·이력은 메시지 본문과 `id`, `createdAt`을 함께 반환한다. 이력 페이지의 `items`는 오래된 순으로 표시하고 `nextCursor`로 이전 페이지를 조회하는 안이다. 검색은 최신 결과부터 반환하는 안이며 정렬·커서 의미를 확정한다.
-- 현재 `getMessages()`는 배열만 반환한다. 페이지 응답을 채택하면 서비스의 변환과 이전 이력 추가 로딩을 구현해야 한다.
-- 서버 검색 후 선택한 메시지가 이미 로딩된 페이지에 없으면 `context`로 대상과 주변 메시지를 가져온 뒤 이동한다. 현재 로컬 검색 위치 이동만으로 서버 전체 이력 검색이 완성되지는 않는다.
-- 텍스트 검색은 사용자·AI 메시지 모두 대상이다. 부분 일치·영문 대소문자·한글 정규화·공백 처리 기준을 맞춘다.
 - `status: sending/failed`는 현재 앱의 전송 표시 상태다. DB에 저장된 메시지의 생성 처리 상태와 그대로 동일시하지 않는다.
 - 음성의 `state`는 `none/generating/ready/failed`. `ready`일 때만 재생 가능한 HTTPS URL을 반환한다. 현재 `requestAudioUrl()`의 `url`과 `ChatMessage.voiceUrl` 이름을 서비스에서 매핑한다.
 - 서명 URL 만료 시 재발급 경로를 제공한다. `generating`이면 재조회 간격·최대 대기 시간을 정하고 무한 폴링하지 않는다.
