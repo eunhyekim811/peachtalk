@@ -10,9 +10,15 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
-from app.memory import service
+from app.memory import context, extraction, service
+from app.memory.embedding import Embedder, get_embedder
+from app.memory.llm import MemoryLlm, get_extract_llm, get_gate_llm
 from app.memory.schemas import (
+    ContextRequest,
+    ExtractionInput,
+    ExtractionReport,
     MemoryChangeResult,
+    MemoryContext,
     MemoryDeleteResult,
     MemoryEventChange,
     MemoryEventCreate,
@@ -24,6 +30,10 @@ from app.memory.schemas import (
 router = APIRouter()
 
 SessionDep = Annotated[Session, Depends(get_session)]
+# 설정에 GMS 키가 없으면 None. 그러면 기억은 벡터 없이 저장된다(-82).
+EmbedderDep = Annotated[Embedder | None, Depends(get_embedder)]
+GateLlmDep = Annotated[MemoryLlm, Depends(get_gate_llm)]
+ExtractLlmDep = Annotated[MemoryLlm, Depends(get_extract_llm)]
 UserId = Annotated[int, Query(gt=0, description="사용자 ID")]
 CharacterId = Annotated[int, Query(gt=0, description="캐릭터 ID")]
 
@@ -34,10 +44,29 @@ def ping() -> dict[str, str]:
     return {"module": "memory"}
 
 
+@router.get("/context")
+def get_context(
+    user_id: UserId,
+    character_id: CharacterId,
+    session: SessionDep,
+    embedder: EmbedderDep,
+    query: Annotated[str | None, Query(max_length=2000, description="현재 사용자 메시지. 없으면 선제발화용(예정 일정만)")] = None,
+    max_items: Annotated[int, Query(ge=1, le=50)] = 10,
+    max_chars: Annotated[int, Query(ge=100, le=8000)] = 1500,
+) -> MemoryContext:
+    """답변 전 기억 조회 (S15P31C109-149 기본 경로, -80 의미 검색). 디버깅용 주소이며 페르소나는 함수 호출(context.get_context)을 쓴다.
+
+    활성 기억이 10건을 넘고 query가 있으면 질문 임베딩 1회(유료)가 든다. DB 장애는 오류가 아니라 200 + status=unavailable로
+    돌려준다. 기억이 없으면 status=empty다.
+    """
+    request = ContextRequest(user_id=user_id, character_id=character_id, query=query, max_items=max_items, max_chars=max_chars)
+    return context.get_context(session, request, embedder=embedder)
+
+
 @router.post("/events", status_code=status.HTTP_201_CREATED)
-def create_event(body: MemoryEventCreate, session: SessionDep) -> MemoryFact:
+def create_event(body: MemoryEventCreate, session: SessionDep, embedder: EmbedderDep) -> MemoryFact:
     """사건 1개와 첫 버전(v1, current)을 저장한다. 같은 사건인지는 판단하지 않는다."""
-    return service.create_event(session, body)
+    return service.create_event(session, body, embedder)
 
 
 @router.get("/events")
@@ -72,12 +101,26 @@ def apply_change(
     event_id: Annotated[int, Path(gt=0, description="대상 사건 ID")],
     body: MemoryEventChange,
     session: SessionDep,
+    embedder: EmbedderDep,
 ) -> MemoryChangeResult:
     """기존 사건에 정정·취소·완료를 새 버전으로 적용한다 (S15P31C109-78).
 
     적용하지 않은 경우(늦게 도착한 옛 결과, 같은 메시지 재처리, 보류)도 200이며 outcome으로 구분한다.
     """
-    return service.apply_change(session, event_id, body)
+    return service.apply_change(session, event_id, body, embedder)
+
+
+@router.post(
+    "/extract",
+    responses={503: {"description": "게이트·임베딩·추출 모델 호출 실패 또는 모델 출력이 JSON이 아님. 워커는 재시도한다"}},
+)
+async def extract(body: ExtractionInput, session: SessionDep, embedder: EmbedderDep, gate_llm: GateLlmDep, extract_llm: ExtractLlmDep) -> ExtractionReport:
+    """메시지 하나에서 기억 후보를 추출·검증해 결과만 돌려준다 (S15P31C109-79). 저장·정정·삭제는 하지 않는다.
+
+    디버깅·평가용 주소다. 실제 흐름에서는 워커가 같은 함수(extraction.extract)를 직접 부른다. 유료 호출이 2회(게이트·추출)
+    + 임베딩 1회까지 든다.
+    """
+    return await extraction.extract(session, body, gate_llm, extract_llm, embedder)
 
 
 @router.delete(

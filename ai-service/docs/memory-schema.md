@@ -3,7 +3,7 @@
 - 관련 Jira: [S15P31C109-31](https://ssafy.atlassian.net/browse/S15P31C109-31) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신)
 - 담당: 윤성용
 - 상태: v3 (2026-10-28). **설계 기준은 `memory-strategy.md`(v1.1)이며, 이 문서와 어긋나면 그쪽을 따른다.** "미확정" 항목은 담당자 확인 후 갱신한다.
-- 마이그레이션: `alembic/versions/0003_memory_version_state_and_event_date.py`(-145)가 이 문서의 2·4절 구조를 만든다. 0002는 팀원 로컬에 이미 적용됐을 수 있어 **고치지 않고** 0003으로 바꿨다. 임베딩 열은 -82, 작업 테이블은 작업·워커 티켓(신규 예정)에서 만든다.
+- 마이그레이션: `alembic/versions/0003_memory_version_state_and_event_date.py`(-145)가 이 문서의 2·4절 구조를 만든다. 0002는 팀원 로컬에 이미 적용됐을 수 있어 **고치지 않고** 0003으로 바꿨다. 임베딩 열은 `0004_memory_embedding_columns.py`(-82), 작업 테이블은 작업·워커 티켓(신규 예정)에서 만든다.
 - 코드: `app/memory/models.py`(테이블), `schemas.py`(입출력), `service.py`(저장·조회). -146에서 이 문서의 열 이름에 맞췄다. 정정·취소·완료는 -78, 삭제는 -147, 조회 깔때기는 -80에서 구현한다.
 - 연습: `docs/memory_walkthrough.sql` (면접 예시를 SQL로 재현. v2 열 이름 기준이라 갱신 전)
 
@@ -67,8 +67,8 @@
 | event_state | TEXT, NULL 가능 | `scheduled` / `cancelled` / `done`. "그 일이 어떻게 됐나". **`schedule`에만 값이 있고 그 외 NULL** |
 | source_message_id | BIGINT | 근거가 된 사용자 메시지 ID (public 메시지 ID). 항상 **사용자** 메시지 |
 | evidence | JSONB, NULL 가능 | content의 각 부분을 뒷받침하는 발화 목록. 항목은 `{"role": "user" \| "assistant", "quote": "인용"}`. 원문을 다시 못 읽으니 유일한 근거. 사연은 캐릭터 발화도 들어간다. 삭제되면 비운다(NULL). TEXT 대신 JSONB로 둔 이유: 역할별로 꺼내 쓰기 쉽고 다시 쪼갤 필요가 없다 |
-| embedding | vector(1536) (-82에서 추가) | content 임베딩. 의미 검색용. 삭제되면 비운다 |
-| embedding_model | TEXT (-82에서 추가) | 임베딩을 만든 모델 이름. 모델을 바꾸면 옛 값을 구분하기 위해 |
+| embedding | vector(1536), NULL 가능 | content 임베딩(GMS `text-embedding-3-small`, 코사인 거리로 비교). 의미 검색용. 못 만들었으면 NULL로 두고 검색에서 건너뛴다. 삭제되면 비운다 |
+| embedding_model | TEXT, NULL 가능 | 임베딩을 만든 모델 이름. 모델을 바꾸면 옛 값을 구분하기 위해. `embedding`과 함께 있거나 함께 빈다(CHECK) |
 | created_at | TIMESTAMPTZ | 생성 시각 |
 
 `event_date`·`event_time`은 **시간대 없는 DATE·TIME**이고, 서비스 시간대(설정 `APP_TIMEZONE`, 기본 `Asia/Seoul`)의 **벽시계 값**이다. 시간대 변환 없이 그대로 저장하고 그대로 내보낸다. (v2의 `event_at` TIMESTAMPTZ와 "+09:00 표기" 결정을 대체한다. 이유: 날짜만 아는 일정을 임의 시각이나 별도 정밀도 열 없이 `event_time=NULL`로 표현할 수 있고, "시간은 그대로" 승계가 열 하나 복사로 끝난다. 비교한 대안 `event_at`+`time_precision`은 두 열이 어긋날 수 있다.)
@@ -93,7 +93,7 @@
 
 - 작업과 사건 사이에 외래키는 없다. 작업 하나가 사건 여럿을 만들거나 하나도 안 만들 수 있고, 무엇을 적용했는지는 `result`에 적는다.
 - 원문의 영구 보관처는 `public.messages` 하나다. `payload`는 워커가 읽을 때까지의 임시 사본이다. `failed` 행의 보관 기간은 미확정.
-- 열 이름·타입은 작업·워커 티켓에서 확정한다. 여기 적은 것은 전략 문서 §5.1의 핵심 열이다.
+- 0005(-229)에서 위 열 그대로 만들었고 `updated_at`(TIMESTAMPTZ)을 더했다. 인덱스: `ix_memory_jobs_claim`(status, created_at) 집기용, `ix_memory_jobs_scope`(user_id, character_id, source_message_id) 앞선 미완료 작업 확인용. 처리 규칙은 `app/memory/jobs.py`.
 
 ## 3. 상태
 
@@ -152,7 +152,7 @@ registered ─(응답 반환)─▶ queued ─(워커 집음)─▶ running ─�
 
 ## 4. DB가 보장하는 것 (제약조건)
 
-아래는 0003(-145)에서 만든 제약이다. `memory_jobs`의 제약은 작업·워커 티켓에서 만든다.
+아래는 0003(-145)·0004(-82)·0005(-229)에서 만든 제약이다.
 
 | 이름 | 규칙 |
 | --- | --- |
@@ -164,7 +164,9 @@ registered ─(응답 반환)─▶ queued ─(워커 집음)─▶ running ─�
 | `uq_memory_versions_event_version` | 같은 사건에 같은 버전 번호는 하나 |
 | `uq_memory_versions_event_source` | 같은 사건에 같은 근거 메시지의 버전은 하나 → 같은 메시지 재처리는 중복 버전을 만들지 못한다 |
 | `ux_memory_versions_current` | 한 사건에 `current` 버전은 최대 하나 (부분 유니크) |
+| `ck_memory_versions_embedding_pair` | `(embedding IS NULL) = (embedding_model IS NULL)`. 벡터만 있고 모델 이름이 없는 행(또는 반대)은 없다 (0004) |
 | `uq_memory_jobs_scope_message` | (user_id, character_id, source_message_id)당 작업 하나 → Spring이 같은 메시지를 다시 보내도(-119 타임아웃 재시도) 작업은 하나 |
+| `ck_memory_jobs_status` | `registered` / `queued` / `running` / `retry` / `done` / `failed` 중 하나 (0005) |
 
 DB 제약은 "틀린 상태가 저장되는 것"만 막는다. 다음은 코드가 지킨다:
 
@@ -266,7 +268,7 @@ v2에 있던 미확정 4개 중 셋은 전략 문서 §8에서 닫혔다: 메시
 | `request_id` 형식, `queued` 전환 주체 | -119의 `clientMessageId` 재사용 제안 | 오양호 (-85) |
 | 캐릭터 간 기억 공유 | 공유 안 함 | 팀·기업 |
 | `episode` 범위 | 사용자가 확정한 사연만. 캐릭터 발화만으로는 사건이 생기지 않음 | 팀 |
-| 임베딩 모델 | GMS `text-embedding-3-small`(1,536차원) 채택 제안. 거리 분포 확인 후 확정 | 김채원 (-82) |
+| 임베딩 모델 | **확정(-82, 2026-10-30)**: GMS `text-embedding-3-small`(1,536차원, 단위 벡터). 바꾸면 저장된 벡터를 전부 다시 만든다. 하한 제안은 전략 §6.1 | 닫힘 |
 | `failed` 행 `payload` 보관 기간, `failed` 뒤 멈춤 정책, `registered` 회수 대기 시간 | 미정 (예: 회수 10분) | 윤성용, 평가 후 |
 | 삭제 잔존물 정리, 회원 탈퇴 시 ai 스키마 정리 | 후속 티켓 | 윤성용·김은혜 |
 
@@ -288,4 +290,5 @@ v2에 있던 미확정 4개 중 셋은 전략 문서 §8에서 닫혔다: 메시
 | --- | --- | --- |
 | v1 | 2026-10-19 | 최초 초안 |
 | v2 | 2026-10-19 | 외부 검토(Codex) 반영. 순서 검사 기준을 `last_source_message_id`로, 부분 유니크·재처리 규칙 추가 |
+| v3.1 | 2026-10-30 | -82 반영. 임베딩 열 두 개를 0004에서 추가, CHECK `ck_memory_versions_embedding_pair`, 임베딩 모델 확정 |
 | v3 | 2026-10-28 | `memory-strategy.md` v1.1에 맞춤(-144). `memory_jobs` 추가, 상태 두 축(`version_status`+`event_state`), `episode`, `event_at` → `event_date`+`event_time`, `is_deleted` → `deleted_at`+내용 비움, `evidence`·`embedding`·`embedding_model`, `pending_review`, 적용 트랜잭션에 작업 행 잠금, 미확정 3개 닫힘 |

@@ -26,10 +26,26 @@ def allow_cli_guardrail(monkeypatch):
         def validate_configuration(self):
             pass
 
-        def inspect(self, system_prompt, text):
-            return ModelVerdict("No")
+        def inspect(self, system_prompt, text, *, on_usage=None, on_timing=None):
+            return ModelVerdict(blocked=False, reason=None)
+
+        def close(self):
+            pass
 
     monkeypatch.setattr("app.persona.gms_cli.get_guardrail_model_client", Client)
+
+
+@pytest.fixture(autouse=True)
+def no_real_embedder() -> Iterator[None]:
+    """API 테스트가 .env의 GMS 키로 실제 임베딩(유료)을 부르지 않게 막는다. 임베딩은 test_memory_embedding.py에서 가짜로 검사한다."""
+    from app.memory.embedding import get_embedder
+    from main import app
+
+    app.dependency_overrides[get_embedder] = lambda: None
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(get_embedder, None)
 
 
 @pytest.fixture

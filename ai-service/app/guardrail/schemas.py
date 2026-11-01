@@ -1,8 +1,8 @@
-"""문장 하나를 받아 Yes/No로 검사하는 가드레일 계약."""
+"""문장 하나의 차단 여부와 짧은 판정 사유를 반환하는 가드레일 계약."""
 
 from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, RootModel, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 DETECTION_NOTICE = "부적절한 표현 또는 요청을 감지했습니다."
 
@@ -27,14 +27,24 @@ class OutputInspectionRequest(InspectionRequest):
     """검사할 AI 출력 문장만 전달한다."""
 
 
-class ModelVerdict(RootModel[Literal["Yes", "No"]]):
-    """Yes=제한 대상 감지, No=미감지. 설명·확률·JSON 객체는 받지 않는다."""
+class ModelVerdict(BaseModel):
+    """차단이면 짧은 사유가 필수이고, 통과이면 reason은 null이다."""
 
-
-class GuardrailResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     blocked: bool = Field(strict=True)
+    reason: Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_non_blank)] | None
+
+    @model_validator(mode="after")
+    def consistent_reason(self) -> Self:
+        if self.blocked != (self.reason is not None):
+            raise ValueError("차단된 경우에만 판정 사유가 있어야 합니다.")
+        if self.reason is not None and not self.reason.isprintable():
+            raise ValueError("판정 사유는 제어 문자가 없는 한 줄이어야 합니다.")
+        return self
+
+
+class GuardrailResult(ModelVerdict):
     message: Literal[DETECTION_NOTICE] | None = None
 
     @model_validator(mode="after")

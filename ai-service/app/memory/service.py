@@ -3,7 +3,8 @@
 라우터는 요청을 받아 여기로 넘기기만 한다. DB 작업과 규칙 검사는 여기서 한다.
 
 현재 범위: 사건 생성, 활성 기억 조회, 사건 이력 조회(S15P31C109-77, -146에서 v3 열로 맞춤),
-정정·취소·완료 적용(-78), 사건 단위 삭제(-147), 재적용 무변경·롤백 복구·보류(-148). 추출은 -79, 조회 깔때기는 -80에서 추가한다.
+정정·취소·완료 적용(-78), 사건 단위 삭제(-147), 재적용 무변경·롤백 복구·보류(-148),
+임베딩 저장·의미 검색(-82). 추출은 -79, 조회 깔때기는 -80에서 추가한다.
 
 규칙 (자세한 내용은 docs/memory-schema.md)
 - 조회는 항상 user_id·character_id를 함께 조건으로 건다. 다른 사용자·캐릭터의 기억은 보이지 않는다.
@@ -26,6 +27,9 @@
   삭제에도 같은 순서 검사를 건다. 지운 뒤의 모든 조회·변경은 deleted_at IS NULL 조건에 걸려 404가 된다.
 - 일정의 event_date·event_time은 시간대 없는 벽시계 값이라 변환 없이 그대로 내보낸다.
   created_at 같은 "순간" 값만 설정 시간대(APP_TIMEZONE)로 바꿔 내보낸다. DB는 UTC로 돌려줄 수 있다.
+- 임베딩(-82)은 트랜잭션·잠금에 들어가기 전에 만든다. 못 만들면 기억은 저장하고 벡터만 비운다(의미 검색에서 빠짐).
+  content가 바뀌지 않는 변경(취소·완료)은 기존 current의 벡터를 그대로 물려받아 호출을 아낀다.
+  의미 검색은 소유·비삭제·current·벡터 있음 조건을 SQL에 걸고, 코드에서 한 번 더 확인한다(전략 §6.1 2단계).
 """
 
 from collections.abc import Iterator
@@ -39,6 +43,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.memory.embedding import Embedder, EmbeddingError, embed_or_none
 from app.memory.models import MemoryEvent, MemoryVersion
 from app.memory.schemas import (
     EvidenceItem,
@@ -49,6 +54,7 @@ from app.memory.schemas import (
     MemoryEventHistory,
     MemoryEventList,
     MemoryFact,
+    MemorySearchHit,
     MemoryVersionItem,
 )
 
@@ -108,8 +114,14 @@ def get_owned_event(session: Session, event_id: int, user_id: int, character_id:
     return event
 
 
-def create_event(session: Session, request: MemoryEventCreate) -> MemoryFact:
-    """사건 1개와 첫 버전(v1, current)을 한 트랜잭션으로 저장한다. 일정이면 event_state는 scheduled."""
+def create_event(
+    session: Session, request: MemoryEventCreate, embedder: Embedder | None = None
+) -> MemoryFact:
+    """사건 1개와 첫 버전(v1, current)을 한 트랜잭션으로 저장한다. 일정이면 event_state는 scheduled.
+
+    임베딩은 트랜잭션 밖에서 먼저 만든다. embedder가 없거나 실패하면 벡터 없이 저장한다(-82).
+    """
+    vector = embed_or_none(embedder, request.content)
     with _db_errors():
         event = MemoryEvent(
             user_id=request.user_id,
@@ -127,6 +139,8 @@ def create_event(session: Session, request: MemoryEventCreate) -> MemoryFact:
             event_state="scheduled" if request.kind == "schedule" else None,
             evidence=[item.model_dump() for item in request.evidence] if request.evidence else None,
             source_message_id=request.source_message_id,
+            embedding=vector,
+            embedding_model=embedder.model if (vector is not None and embedder is not None) else None,
         )
         event.versions.append(version)
         session.add(event)
@@ -179,7 +193,7 @@ def _current_version(event: MemoryEvent) -> MemoryVersion:
 
 
 def apply_change(
-    session: Session, event_id: int, request: MemoryEventChange
+    session: Session, event_id: int, request: MemoryEventChange, embedder: Embedder | None = None
 ) -> MemoryChangeResult:
     """기존 사건에 정정·취소·완료를 새 버전으로 적용한다 (S15P31C109-78, 전략 문서 §5.2·§5.3).
 
@@ -191,7 +205,9 @@ def apply_change(
     목록에 event_time이 있고 값이 None이면 "시각 없음"으로 바꾼다. 목록·값의 형식 규칙은 스키마가 먼저 거른다.
     cancel·done은 event_state만 바뀌고 content·날짜·시각은 기존 값을 유지한다(content는 줄 수 있다).
     정정은 event_state를 건드리지 않는다. 취소된 일정을 다시 잡는 동작은 이 티켓 범위 밖이다.
+    content가 바뀌면 잠금 전에 새 임베딩을 만들고, 바뀌지 않으면 기존 current의 벡터를 물려받는다(-82).
     """
+    new_vector = embed_or_none(embedder, request.content) if request.content is not None else None
     with _db_errors():
         event = _lock_owned_event(session, event_id, request.user_id, request.character_id)
 
@@ -254,6 +270,11 @@ def apply_change(
             event_state = "cancelled" if request.action == "cancel" else "done"
             event_date, event_time = current.event_date, current.event_time
         content = request.content if request.content is not None else current.content
+        if request.content is not None:
+            embedding = new_vector
+            embedding_model = embedder.model if (new_vector is not None and embedder is not None) else None
+        else:
+            embedding, embedding_model = current.embedding, current.embedding_model
 
         current.version_status = "superseded"
         session.flush()  # UPDATE를 먼저 보낸다. 아니면 새 current INSERT가 유니크 인덱스에 걸린다.
@@ -267,6 +288,8 @@ def apply_change(
             event_state=event_state,
             evidence=[item.model_dump() for item in request.evidence] if request.evidence else None,
             source_message_id=request.source_message_id,
+            embedding=embedding,
+            embedding_model=embedding_model,
         )
         event.versions.append(new_version)
         event.last_source_message_id = request.source_message_id
@@ -313,7 +336,7 @@ def delete_event(
 
     한 트랜잭션에서: 사건 행 잠금 → 순서 검사 → deleted_at 기록 → 모든 버전의 content·evidence 비움
     → last_source_message_id 갱신·pending_review 해제. 행은 지우지 않는다.
-    임베딩 열은 -82에서 생기므로 그때 비우는 항목에 더한다.
+    임베딩·모델 이름도 함께 비운다(-82). 지운 기억이 의미 검색에 되살아나지 않게.
     부분 삭제는 없다. 대상이 애매하면 호출 쪽(추출·보류, -79·-148)이 이 함수를 부르지 않는다.
     """
     with _db_errors():
@@ -342,6 +365,8 @@ def delete_event(
         for version in event.versions:
             version.content = ""  # NOT NULL 열이라 빈 문자열. 비었다는 뜻이다.
             version.evidence = None
+            version.embedding = None
+            version.embedding_model = None
         session.flush()
         result = MemoryDeleteResult(
             outcome="deleted",
@@ -408,3 +433,78 @@ def get_event_history(
         pending_review=event.pending_review,
         versions=versions,
     )
+
+
+# ---------------------------------------------------------------------------
+# 의미 검색 (S15P31C109-82). 조회 깔때기(-80)의 1단계 (a) 갈래 재료.
+# ---------------------------------------------------------------------------
+
+
+def search_similar(
+    session: Session,
+    user_id: int,
+    character_id: int,
+    query_vector: list[float],
+    limit: int = 30,
+    max_distance: float | None = None,
+) -> list[MemorySearchHit]:
+    """질문 벡터와 가까운 순으로 이 사용자×캐릭터의 활성 기억을 돌려준다 (전략 §6.1 1단계 (a)).
+
+    - 정확 계산(순차 비교). 근사 인덱스는 쓰지 않는다. 사용자×캐릭터 단위라 행 수가 작다.
+    - 취소·완료된 일정도 current이면 포함된다. event_state로 구분한다.
+    - 벡터가 없는 행(임베딩 실패·백필 전)은 건너뛴다. 그 행은 시간 창·지름길 갈래에서만 나올 수 있다.
+    - 거리가 같으면 최근에 언급한 사건(last_source_message_id 큰 것)을 앞에 둔다(전략 §6.1 4단계).
+    - max_distance(하한)를 주면 그보다 먼 기억은 뺀다. 기본은 자르지 않는다. 제안값은 설정
+      memory_search_max_distance(0.70, 2026-10-30 측정)이며 적용 여부는 호출 쪽(-80)이 정한다.
+    """
+    expected = MemoryVersion.embedding.type.dim
+    if len(query_vector) != expected:
+        raise AppError(
+            "MEMORY_EMBEDDING_DIMENSION",
+            f"질문 벡터 길이가 {len(query_vector)}입니다. {expected}이어야 합니다.",
+            status_code=400,
+        )
+    distance_expr = MemoryVersion.embedding.cosine_distance(query_vector)
+    distance = distance_expr.label("distance")
+    conditions = [
+        MemoryEvent.user_id == user_id,
+        MemoryEvent.character_id == character_id,
+        MemoryEvent.deleted_at.is_(None),
+        MemoryVersion.version_status == "current",
+        MemoryVersion.embedding.is_not(None),
+    ]
+    if max_distance is not None:
+        conditions.append(distance_expr <= max_distance)
+    with _db_errors():
+        rows = session.execute(
+            select(MemoryEvent, MemoryVersion, distance)
+            .join(MemoryVersion, MemoryVersion.event_id == MemoryEvent.id)
+            .where(*conditions)
+            .order_by(distance, MemoryEvent.last_source_message_id.desc(), MemoryEvent.id)
+            .limit(limit)
+        ).all()
+    hits: list[MemorySearchHit] = []
+    for event, version, dist in rows:
+        # SQL이 이미 걸렀지만 코드에서 한 번 더 확인한다(전략 §6.1 2단계). 어긋나면 조용히 빼지 않고 드러낸다.
+        if event.deleted_at is not None or version.version_status != "current":
+            raise AppError("MEMORY_SEARCH_INVALID_ROW", "검색 결과에 삭제·과거 버전이 섞였습니다.", status_code=500)
+        hits.append(MemorySearchHit(fact=_to_fact(event, version), distance=float(dist)))
+    return hits
+
+
+def search_events(
+    session: Session,
+    embedder: Embedder | None,
+    user_id: int,
+    character_id: int,
+    query: str,
+    limit: int = 30,
+    max_distance: float | None = None,
+) -> list[MemorySearchHit]:
+    """질문 문장으로 의미 검색. 질문 임베딩은 비울 수 없으므로 실패하면 503으로 알린다."""
+    if embedder is None:
+        raise EmbeddingError("임베딩 설정(GMS_API_KEY)이 없어 의미 검색을 할 수 없습니다.")
+    if not query.strip():
+        raise AppError("MEMORY_SEARCH_EMPTY_QUERY", "검색할 문장이 비어 있습니다.", status_code=400)
+    query_vector = embedder.embed([query])[0]  # EmbeddingError(503)는 그대로 올린다
+    return search_similar(session, user_id, character_id, query_vector, limit=limit, max_distance=max_distance)
