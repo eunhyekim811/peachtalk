@@ -52,12 +52,20 @@ def harness(monkeypatch):
             state.input_text = request.text
             if state.guard_error:
                 raise state.guard_error
-            return GuardrailResult(blocked=state.input_block, message=DETECTION_NOTICE if state.input_block else None)
+            return GuardrailResult(
+                blocked=state.input_block,
+                reason="테스트용 입력 차단 사유" if state.input_block else None,
+                message=DETECTION_NOTICE if state.input_block else None,
+            )
 
         def check_output(self, request):
             state.events.append("output")
             state.output_text = request.text
-            return GuardrailResult(blocked=state.output_block, message=DETECTION_NOTICE if state.output_block else None)
+            return GuardrailResult(
+                blocked=state.output_block,
+                reason="테스트용 출력 차단 사유" if state.output_block else None,
+                message=DETECTION_NOTICE if state.output_block else None,
+            )
 
     class Generator:
         settings = SimpleNamespace(tz=ZoneInfo("Asia/Seoul"))
@@ -265,7 +273,7 @@ def test_output_inspection_failure_does_not_leak_generated_text(body, harness, m
     state, client = harness
     class Guardrail:
         def check_input(self, request):
-            return GuardrailResult(blocked=False)
+            return GuardrailResult(blocked=False, reason=None)
         def check_output(self, request):
             raise AppError("GUARDRAIL_TIMEOUT", "검사 시간 초과", 504)
     app.dependency_overrides[get_guardrail_service] = Guardrail
