@@ -49,7 +49,11 @@ public enum ErrorCode {
     // 없는 저장 카드. 다른 회원의 카드도 같은 응답
     CARD_NOT_FOUND(HttpStatus.NOT_FOUND, "카드를 찾을 수 없습니다."),
     // 살아 있는 자동 갱신 계약이 있음 (해지 예약 포함)
-    ALREADY_SUBSCRIBED(HttpStatus.CONFLICT, "이미 유료 플랜을 이용 중입니다.");
+    ALREADY_SUBSCRIBED(HttpStatus.CONFLICT, "이미 유료 플랜을 이용 중입니다."),
+
+    // 저장 카드 (S15P31C109-230)
+    // 살아 있는 자동 갱신 계약(ACTIVE·CANCEL_SCHEDULED)이 쓰는 카드는 지울 수 없다
+    CARD_IN_USE(HttpStatus.CONFLICT, "자동 결제에 사용 중인 카드는 삭제할 수 없습니다.");
 
     private final HttpStatus status;
     private final String message;
