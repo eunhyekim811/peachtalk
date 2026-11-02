@@ -33,7 +33,13 @@ public enum ErrorCode {
     AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "답변이 늦어지고 있어요. 잠시 후 다시 보내 주세요."),
     AI_SERVICE_ERROR(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 잠시 후 다시 보내 주세요."),
     MESSAGE_BLOCKED(HttpStatus.BAD_REQUEST, "보낼 수 없는 내용이 포함되어 있어요."),
-    AI_REPLY_BLOCKED(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 다른 말로 다시 이야기해 주세요.");
+    AI_REPLY_BLOCKED(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 다른 말로 다시 이야기해 주세요."),
+
+    // 결제 (토스 결제 연결부, S15P31C109-223)
+    // 카드사가 결제·카드 등록을 거절함 (한도 초과, 정지 카드 등). 다른 카드로 다시 시도하면 된다
+    PAYMENT_FAILED(HttpStatus.PAYMENT_REQUIRED, "결제가 승인되지 않았어요. 다른 카드로 다시 시도해 주세요."),
+    // 토스 장애·시간 초과처럼 결과를 알 수 없음. 우리 쪽 설정·요청 오류도 여기로 보낸다 (서버 로그는 ERROR)
+    PG_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "결제 서비스에 잠시 문제가 있어요. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String message;

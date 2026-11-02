@@ -1,0 +1,38 @@
+package com.peachfive.peachtalk.subscription.service;
+
+import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
+import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
+import com.peachfive.peachtalk.subscription.dto.IssuedCard;
+import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
+import java.util.Optional;
+
+/**
+ * 결제 채널 연결부 (FR-SUB-03, S15P31C109-223).
+ * 카드 등록(빌링키 발급), 빌링키 결제, 주문번호 조회, 빌링키 삭제를 채널과 상관없이 같은 방식으로 다룬다.
+ * 구현체는 설정 peachtalk.payment.gateway 값으로 하나만 등록된다 (fake: FakePaymentGateway, toss: TossPaymentGateway).
+ * 스토어 인앱결제 같은 채널을 추가할 때는 이 인터페이스의 구현만 더한다.
+ *
+ * 실패는 두 가지 예외로만 알린다.
+ * - PaymentDeclinedException: 카드사가 거절함. 다시 시도해도 같은 카드로는 안 된다 (402 PAYMENT_FAILED)
+ * - PaymentGatewayUnavailableException: 통신 실패·시간 초과처럼 결과를 모름 (502 PG_UNAVAILABLE).
+ *   결제라면 실제로는 승인됐을 수도 있으므로, 부른 쪽이 나중에 findPaymentByOrderId로 확인한다
+ *
+ * 빌링키 원문은 카드 결제 권한이다. 구현체는 빌링키·시크릿 키를 로그와 예외 메시지에 남기지 않는다.
+ */
+public interface PaymentGateway {
+
+    // Payment.provider에 저장하는 채널 이름 (예: TOSS)
+    String providerName();
+
+    // 카드 등록창이 돌려준 authKey로 빌링키를 발급받는다
+    IssuedCard issueBillingKey(String customerKey, String authKey);
+
+    // 빌링키로 결제한다. 같은 orderId로 다시 불러도 두 번 결제되지 않아야 한다
+    ApprovedPayment payWithBillingKey(BillingPaymentRequest request);
+
+    // 주문번호로 결제 결과를 조회한다. 채널에 결제 기록이 없으면 빈 값
+    Optional<PaymentLookup> findPaymentByOrderId(String orderId);
+
+    // 빌링키를 채널에서 지운다. 이미 지워진 빌링키여도 성공으로 본다
+    void deleteBillingKey(String billingKey);
+}
