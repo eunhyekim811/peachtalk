@@ -4,6 +4,7 @@ import com.peachfive.peachtalk.common.security.LoginMember;
 import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import com.peachfive.peachtalk.subscription.dto.MySubscriptionResponse;
 import com.peachfive.peachtalk.subscription.dto.StartSubscriptionRequest;
+import com.peachfive.peachtalk.subscription.service.SubscriptionCancelService;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
 import com.peachfive.peachtalk.subscription.service.SubscriptionStartService;
 import jakarta.validation.Valid;
@@ -23,13 +24,16 @@ public class SubscriptionController {
 
     private final SubscriptionService subscriptionService;
     private final SubscriptionStartService subscriptionStartService;
+    private final SubscriptionCancelService subscriptionCancelService;
     private final MemberAccessChecker memberAccessChecker;
 
     public SubscriptionController(SubscriptionService subscriptionService,
                                   SubscriptionStartService subscriptionStartService,
+                                  SubscriptionCancelService subscriptionCancelService,
                                   MemberAccessChecker memberAccessChecker) {
         this.subscriptionService = subscriptionService;
         this.subscriptionStartService = subscriptionStartService;
+        this.subscriptionCancelService = subscriptionCancelService;
         this.memberAccessChecker = memberAccessChecker;
     }
 
@@ -46,5 +50,12 @@ public class SubscriptionController {
     public ResponseEntity<MySubscriptionResponse> getMySubscription(@AuthenticationPrincipal LoginMember loginMember) {
         memberAccessChecker.checkUsable(loginMember.memberId());
         return ResponseEntity.ok(subscriptionService.getMySubscription(loginMember.memberId()));
+    }
+
+    // SUB-5 구독 해지 (요청 본문 없음). 응답은 내 구독 조회(SUB-2)와 같은 모양
+    @PostMapping("/me/cancel")
+    public ResponseEntity<MySubscriptionResponse> cancel(@AuthenticationPrincipal LoginMember loginMember) {
+        memberAccessChecker.checkUsable(loginMember.memberId());
+        return ResponseEntity.ok(subscriptionCancelService.cancel(loginMember.memberId()));
     }
 }

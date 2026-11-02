@@ -53,7 +53,13 @@ public enum ErrorCode {
 
     // 저장 카드 (S15P31C109-230)
     // 살아 있는 자동 갱신 계약(ACTIVE·CANCEL_SCHEDULED)이 쓰는 카드는 지울 수 없다
-    CARD_IN_USE(HttpStatus.CONFLICT, "자동 결제에 사용 중인 카드는 삭제할 수 없습니다.");
+    CARD_IN_USE(HttpStatus.CONFLICT, "자동 결제에 사용 중인 카드는 삭제할 수 없습니다."),
+
+    // 구독 해지 (S15P31C109-225)
+    // 살아 있는 자동 갱신 계약(ACTIVE·CANCEL_SCHEDULED)이 없음
+    NO_PAID_SUBSCRIPTION(HttpStatus.CONFLICT, "이용 중인 유료 구독이 없습니다."),
+    // 이미 해지 예약(CANCEL_SCHEDULED)된 계약. 해지 취소는 없다
+    ALREADY_CANCELED(HttpStatus.CONFLICT, "이미 해지 예약된 구독입니다.");
 
     private final HttpStatus status;
     private final String message;
