@@ -3,3 +3,4 @@
 -r requirements.txt
 pytest==9.1.1
 httpx2==2.14.0
+pyyaml==6.0.3
