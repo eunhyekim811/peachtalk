@@ -13,12 +13,15 @@
 - Spring이 `peachtalk.ai.client=fake`면 FastAPI가 불리지 않아 memory_jobs 행이 생기지 않는다.
   이때 작업 상태는 `not_registered`로 적고 실패로 치지 않는다. 가짜 경로가 끝까지 도는 것은 연동 증거가 아니다.
 - yaml의 `at`(발화 시각)은 Spring이 받지 않는다. 메시지 시각은 서버 시간이 되고, "다음 주" 같은 상대 표현은 오늘 기준으로 풀린다.
+  `--anchor-today`를 켜면 probe 날짜가 오늘이 되도록 시나리오의 날짜(at·문장 속 날짜·event_date·채점 문구)를 같은 일수만큼
+  민다(-242). 요일은 바뀌므로 "다음 주"·"수요일" 같은 말은 어긋날 수 있다. 끄면(기본) 날짜를 손대지 않는다.
 - `default_reply` 고정 답변을 넣을 수 없다. 실제 경로에서는 AI가 답변을 만들므로 추출 입력의 직전 턴이 단위 실험과 다르다.
 
 실행 (ai-service 폴더. `.env`의 DATABASE_URL로 ai 스키마를 읽는다. 로그인 정보는 환경 변수로만 받고 파일에 남기지 않는다)
     REPLAY_EMAIL=... REPLAY_PASSWORD=... python eval/replay_chat.py --scenario DEV-02 --character c1=1
     python eval/replay_chat.py --scenario DEV-02 --filler-cap 2        # 잡담 30턴을 2턴으로 줄여 빨리 돈다(결과에 표시)
     python eval/replay_chat.py --scenario DEV-02 --base-url http://localhost:8080/api --job-timeout 90
+    python eval/replay_chat.py --scenario DEV-02 --ai-client fastapi --anchor-today   # 실제 경로에서 날짜를 오늘 기준으로
 """
 
 from __future__ import annotations
@@ -31,7 +34,8 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+import copy
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -55,7 +59,8 @@ NOT_REGISTERED_GRACE_SECONDS = 3.0
 
 LIMITS = [
     "fake 클라이언트면 memory_jobs 행이 생기지 않아 작업 상태가 not_registered로 남는다. 연동 증거가 아니다.",
-    "yaml의 at(발화 시각)은 Spring이 받지 않는다. 메시지 시각은 서버 시간이고 상대 날짜 표현은 오늘 기준이다.",
+    "yaml의 at(발화 시각)은 Spring이 받지 않는다. 메시지 시각은 서버 시간이고 상대 날짜 표현은 오늘 기준이다. "
+    "--anchor-today는 날짜를 오늘 기준으로 밀지만 요일은 지키지 않는다.",
     "default_reply 고정 답변을 넣을 수 없다. 실제 경로에서는 AI가 답변을 만든다.",
 ]
 
@@ -116,6 +121,93 @@ def expand_turns(scenario: dict, filler_pool: list[dict], filler_cap: int | None
     probe = scenario["probe"]
     turns.append(Turn(kind="probe", user=probe["user"], character=probe["character"], text=probe["text"], at=probe.get("at")))
     return turns
+
+
+# ---------------------------------------------------------------------------
+# 1b. 날짜를 오늘 기준으로 옮기기 (S15P31C109-242)
+#
+# 시나리오는 "10월 17일 세계"의 고정 날짜로 적혀 있는데 Spring·FastAPI는 진짜 시계를 쓴다. 그대로 보내면 "10월 19일 면접"이
+# 이미 지난 일이 된다. probe의 at이 오늘이 되도록 모든 날짜를 같은 일수만큼 민다. 서비스 코드는 손대지 않는다.
+# ---------------------------------------------------------------------------
+
+# "10월 19일" 또는 "21일". 앞에 숫자가 더 붙어 있거나(2026일) 뒤에 기간 표현이 오면(3일 동안, 며칠 뒤) 날짜가 아니다
+_DATE_IN_TEXT = re.compile(r"(?<!\d)(?:(?P<month>\d{1,2})월\s*)?(?P<day>\d{1,2})일(?!\s*(?:동안|간|째|뒤|후|전|만에|안에|마다|씩))")
+
+
+def _safe_date(year: int, month: int, day: int) -> date | None:
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def resolve_text_date(month: int | None, day: int, base: date) -> date | None:
+    """문장 속 날짜를 실제 날짜로. 달이 없으면 base(그 발화의 날짜)의 달, base보다 앞이면 다음 달.
+    달이 있으면 base와 같은 해, 반년 넘게 과거면 다음 해. 없는 날짜(2월 30일)는 None."""
+    year = base.year
+    if month is None:
+        candidate = _safe_date(year, base.month, day)
+        if candidate is not None and candidate < base:
+            year, month = (year + 1, 1) if base.month == 12 else (year, base.month + 1)
+            candidate = _safe_date(year, month, day)
+        return candidate
+    candidate = _safe_date(year, month, day)
+    if candidate is not None and (base - candidate).days > 180:
+        candidate = _safe_date(year + 1, month, day)
+    return candidate
+
+
+def shift_text_dates(text: str, base: date, delta: timedelta) -> str:
+    """문장 속 날짜를 delta만큼 민다. 달이 없던 날짜는 밀린 발화 날짜와 같은 달이면 날짜만, 달이 바뀌면 "11월 6일"처럼 달을 붙인다."""
+    new_base = base + delta
+
+    def _replace(match: re.Match) -> str:
+        month = int(match.group("month")) if match.group("month") else None
+        resolved = resolve_text_date(month, int(match.group("day")), base)
+        if resolved is None:
+            return match.group(0)
+        moved = resolved + delta
+        if month is not None or moved.month != new_base.month:
+            return f"{moved.month}월 {moved.day}일"
+        return f"{moved.day}일"
+
+    return _DATE_IN_TEXT.sub(_replace, text)
+
+
+def _shift_iso(value: str, delta: timedelta) -> str:
+    return (datetime.fromisoformat(value) + delta).isoformat()
+
+
+def shift_scenario(scenario: dict, today: date) -> tuple[dict, int]:
+    """probe.at의 날짜가 today가 되도록 시나리오 전체를 민 복사본과 민 일수를 돌려준다. 원본은 바꾸지 않는다."""
+    probe_at = scenario.get("probe", {}).get("at")
+    if not probe_at:
+        raise ScenarioError("--anchor-today를 쓰려면 probe.at이 있어야 한다")
+    probe_date = datetime.fromisoformat(probe_at).date()
+    delta = today - probe_date
+    shifted = copy.deepcopy(scenario)
+
+    def _shift_entry(entry: dict) -> None:
+        base = datetime.fromisoformat(entry["at"]).date() if entry.get("at") else probe_date
+        for key in ("text", "reply"):
+            if entry.get(key):
+                entry[key] = shift_text_dates(entry[key], base, delta)
+        if entry.get("at"):
+            entry["at"] = _shift_iso(entry["at"], delta)
+
+    for entry in shifted["conversation"]:
+        if "filler" not in entry:
+            _shift_entry(entry)
+    _shift_entry(shifted["probe"])
+    for judge in shifted.get("facts", {}).values():
+        if judge.get("event_date"):
+            judge["event_date"] = (date.fromisoformat(judge["event_date"]) + delta).isoformat()
+    answer = shifted.get("expected", {}).get("answer") or {}
+    for group in ("required", "forbidden"):
+        for item in answer.get(group) or []:
+            if item.get("text"):
+                item["text"] = shift_text_dates(item["text"], probe_date, delta)
+    return shifted, delta.days
 
 
 # ---------------------------------------------------------------------------
@@ -346,6 +438,8 @@ class ReplayConfig:
     filler_cap: int | None = None
     job_timeout: float = 60.0
     ai_client_mode: str = "unknown"  # fake | fastapi | unknown. 사람이 적어 준 값. 결과 해석용
+    anchor_today: bool = False  # 시나리오 날짜를 오늘 기준으로 민다(-242)
+    today: date | None = None  # anchor_today의 기준 날짜. 없으면 이 PC의 오늘. 테스트에서 고정용
 
 
 def resolve_characters(aliases: set[str], given: dict[str, int], client: SpringClient) -> dict[str, int]:
@@ -366,6 +460,10 @@ def resolve_characters(aliases: set[str], given: dict[str, int], client: SpringC
 def run(config: ReplayConfig, client: SpringClient, reader: MemoryReader) -> dict:
     """로그인은 끝난 client를 받는다. 턴을 순서대로 보내고 기록·판정을 돌려준다."""
     doc, scenario = load_scenario(config.scenario_path, config.scenario_id)
+    anchor_date = (config.today or date.today()) if config.anchor_today else None
+    date_shift_days = None
+    if anchor_date is not None:
+        scenario, date_shift_days = shift_scenario(scenario, anchor_date)
     turns = expand_turns(scenario, doc.get("filler_pool") or [], config.filler_cap)
     if client.member_id is None:
         raise SpringError("로그인이 먼저다")
@@ -412,6 +510,8 @@ def run(config: ReplayConfig, client: SpringClient, reader: MemoryReader) -> dic
     return {
         "scenario": config.scenario_id, "file": str(config.scenario_path), "ran_at": datetime.now(timezone.utc).isoformat(),
         "ai_client_mode": config.ai_client_mode, "filler_cap": config.filler_cap, "limits": LIMITS,
+        "anchor_today": config.anchor_today, "anchor_date": anchor_date.isoformat() if anchor_date else None,
+        "date_shift_days": date_shift_days,
         "evidence": "fake 경로면 연동 증거가 아니다" if config.ai_client_mode != "fastapi" else "실제 FastAPI 경로",
         "user_id": user_id, "characters": characters, "refs": refs,
         "turns": records,
@@ -460,6 +560,8 @@ def main() -> None:
     parser.add_argument("--job-timeout", type=float, default=60.0, help="기억 작업 done 대기 상한(초)")
     parser.add_argument("--ai-client", choices=["fake", "fastapi", "unknown"], default="unknown",
                         help="Spring의 peachtalk.ai.client 값. 결과 해석용으로 적는다")
+    parser.add_argument("--anchor-today", action="store_true",
+                        help="시나리오 날짜를 probe가 오늘이 되도록 민다. 실제 경로 재생용. 요일은 지키지 않는다")
     parser.add_argument("--out", default=None, help="결과 JSON 경로. 기본 eval/results/replay-<시나리오>-<날짜>.json")
     args = parser.parse_args()
 
@@ -473,10 +575,12 @@ def main() -> None:
     config = ReplayConfig(
         scenario_path=ROOT / args.file, scenario_id=args.scenario, character_ids=parse_character_args(args.character),
         filler_cap=args.filler_cap, job_timeout=args.job_timeout, ai_client_mode=args.ai_client,
+        anchor_today=args.anchor_today,
     )
     client = SpringClient(args.base_url)
     client.login(email, password)
-    print(f"로그인 memberId={client.member_id} / {args.base_url} / ai_client={args.ai_client}")
+    print(f"로그인 memberId={client.member_id} / {args.base_url} / ai_client={args.ai_client}"
+          + (" / 날짜를 오늘 기준으로 밈" if args.anchor_today else ""))
 
     engine = create_engine(database_url)
     with Session(engine) as session:

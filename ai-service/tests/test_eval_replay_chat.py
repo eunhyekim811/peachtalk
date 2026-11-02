@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from datetime import date, time as dtime
+from datetime import date, time as dtime, timedelta
 from pathlib import Path
 
 import httpx
@@ -40,6 +40,11 @@ scenarios:
           active: [interview_21]
           not_active: [interview_19]
       context: {status: ok, include: [interview_21], exclude: [interview_19]}
+      answer:
+        required:
+          - {id: R1, text: 날짜를 10월 21일로 말한다}
+        forbidden:
+          - {id: F1, type: stale, text: 19일을 현재 면접 날짜로 말한다}
 """
 
 
@@ -279,3 +284,79 @@ def test_parse_character_args():
     assert replay.parse_character_args(["c1=3", "c2=4"]) == {"c1": 3, "c2": 4}
     with pytest.raises(Exception):
         replay.parse_character_args(["c1=ayaa"])
+
+
+# ---- 날짜를 오늘 기준으로 옮기기 (-242) --------------------------------------------
+
+
+def test_shift_text_dates_with_and_without_month():
+    base, d16 = date(2026, 10, 15), timedelta(days=16)
+    assert replay.shift_text_dates("10월 19일 오후 2시에 면접", base, d16) == "11월 4일 오후 2시에 면접"
+    # 달이 없던 "21일": 밀린 발화 날짜(10-31)와 달이 다르면 달을 붙인다
+    assert replay.shift_text_dates("그 면접 21일로 바뀌었어.", base, d16) == "그 면접 11월 6일로 바뀌었어."
+    # 같은 달에 머물면 날짜만
+    assert replay.shift_text_dates("그 면접 21일로 바뀌었어.", base, timedelta(days=2)) == "그 면접 23일로 바뀌었어."
+    # 한 문장에 둘
+    assert replay.shift_text_dates("1차는 19일 오후 2시고, 2차는 26일 오전 10시야.", date(2026, 10, 12), d16) == \
+        "1차는 11월 4일 오후 2시고, 2차는 11월 11일 오전 10시야."
+
+
+def test_shift_text_dates_rolls_to_next_month_and_keeps_durations():
+    base = date(2026, 10, 30)
+    # "3일"은 10-30보다 앞이라 11월 3일로 읽고, 하루 밀면 11월 4일
+    assert replay.shift_text_dates("3일에 보자", base, timedelta(days=1)) == "11월 4일에 보자"
+    untouched = "3일 동안 쉬었어. 며칠 뒤에 2시에 만나. 10일간 여행. 2026년이야."
+    assert replay.shift_text_dates(untouched, base, timedelta(days=5)) == untouched
+    assert replay.shift_text_dates("2월 30일", base, timedelta(days=1)) == "2월 30일"  # 없는 날짜는 그대로
+
+
+def test_resolve_text_date_year_rollover():
+    assert replay.resolve_text_date(None, 3, date(2026, 12, 20)) == date(2027, 1, 3)
+    assert replay.resolve_text_date(1, 5, date(2026, 12, 20)) == date(2027, 1, 5)  # 반년 넘게 과거면 다음 해
+    assert replay.resolve_text_date(10, 19, date(2026, 10, 12)) == date(2026, 10, 19)
+
+
+def test_shift_scenario_moves_everything_and_keeps_original(scenario_file: Path):
+    _, scenario = replay.load_scenario(scenario_file, "T-01")
+    shifted, days = replay.shift_scenario(scenario, date(2026, 11, 2))
+    assert days == 16
+    first, _, second = shifted["conversation"]
+    assert first["at"] == "2026-10-28T20:00:00+09:00" and first["text"] == "11월 4일 오후 2시에 면접이 있어."
+    assert second["at"] == "2026-10-31T21:00:00+09:00" and second["text"] == "그 면접 11월 6일로 바뀌었어."
+    assert shifted["probe"]["at"] == "2026-11-02T19:00:00+09:00"
+    assert shifted["facts"]["interview_21"]["event_date"] == "2026-11-06"
+    assert shifted["facts"]["interview_19"]["event_date"] == "2026-11-04"
+    assert shifted["facts"]["interview_21"]["event_time"] == "14:00"  # 시각은 그대로
+    answer = shifted["expected"]["answer"]
+    assert answer["required"][0]["text"] == "날짜를 11월 6일로 말한다"
+    assert answer["forbidden"][0]["text"] == "4일을 현재 면접 날짜로 말한다"
+    # 원본은 손대지 않는다
+    assert scenario["conversation"][0]["text"].startswith("10월 19일") and scenario["facts"]["interview_21"]["event_date"] == "2026-10-21"
+
+
+def test_shift_scenario_requires_probe_at(scenario_file: Path):
+    _, scenario = replay.load_scenario(scenario_file, "T-01")
+    del scenario["probe"]["at"]
+    with pytest.raises(replay.ScenarioError):
+        replay.shift_scenario(scenario, date(2026, 11, 2))
+
+
+def test_run_anchor_today_sends_shifted_text_and_records_shift(scenario_file: Path):
+    client = _client(FakeSpring())
+    client.login("a@b.c", "pw")
+    config = replay.ReplayConfig(scenario_path=scenario_file, scenario_id="T-01", character_ids={"c1": 9}, filler_cap=0,
+                                 anchor_today=True, today=date(2026, 11, 2))
+    result = replay.run(config, client, FakeReader())
+    assert (result["anchor_today"], result["anchor_date"], result["date_shift_days"]) == (True, "2026-11-02", 16)
+    assert result["turns"][0]["text"] == "11월 4일 오후 2시에 면접이 있어."
+    assert result["turns"][0]["scenario_at"] == "2026-10-28T20:00:00+09:00"
+    assert result["answer_expected"]["required"][0]["text"] == "날짜를 11월 6일로 말한다"
+
+
+def test_run_without_anchor_keeps_dates(scenario_file: Path):
+    client = _client(FakeSpring())
+    client.login("a@b.c", "pw")
+    config = replay.ReplayConfig(scenario_path=scenario_file, scenario_id="T-01", character_ids={"c1": 9}, filler_cap=0)
+    result = replay.run(config, client, FakeReader())
+    assert (result["anchor_today"], result["anchor_date"], result["date_shift_days"]) == (False, None, None)
+    assert result["turns"][0]["text"].startswith("10월 19일")
