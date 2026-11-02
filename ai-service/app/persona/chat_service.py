@@ -1,0 +1,97 @@
+"""입력 검사 → 작업 등록 → 기억 조회 → 생성 → 출력 검사. 담당 모듈의 공개 API만 호출한다."""
+from datetime import datetime
+
+import httpx
+from fastapi import BackgroundTasks
+from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.core.errors import AppError
+from app.guardrail.schemas import GuardrailResult, InputInspectionRequest, OutputInspectionRequest
+from app.guardrail.service import GuardrailService
+from app.memory import jobs, worker
+from app.memory.context import get_context
+from app.memory.schemas import ContextRequest
+from app.persona.anthropic_gms import AnthropicGmsReplyGenerator
+from app.persona.chat_prompt import build_chat_messages
+from app.persona.chat_emotion import parse_chat_answer
+from app.persona.gms import GmsReplyGenerator
+from app.persona.gms_errors import ModelNotConfiguredError
+from app.persona.output_style import clean_persona_text
+from app.persona.runtime import get_persona_runtime
+from app.persona.schemas import Answer, AnswerResponse, Blocked, BlockedResponse, ChatRequest
+
+
+def get_chat_generator() -> GmsReplyGenerator:
+    try:
+        config = get_persona_runtime()
+    except ValidationError:
+        raise AppError("PERSONA_NOT_CONFIGURED", "대화 모델 설정을 확인해주세요.", 503) from None
+    return AnthropicGmsReplyGenerator(config) if config.gms_protocol == "anthropic" else GmsReplyGenerator(config)
+
+
+def _inspect(check, text: str, *, output: bool = False) -> GuardrailResult:
+    request = OutputInspectionRequest(text=text) if output else InputInspectionRequest(text=text)
+    result = check(request)
+    if not isinstance(result, GuardrailResult):
+        raise AppError("GUARDRAIL_INVALID_RESULT", "검사 결과를 확인하지 못했습니다.", 502)
+    return result
+
+
+def _register_and_lookup(session: Session, body: ChatRequest, embedder, now: datetime):
+    # registered는 응답 전에 commit된다. 생성/출력 검사 실패 때도 워커의 stale 회수가 가능하다.
+    try:
+        job = jobs.register_job(session, worker.extraction_input_from_chat(body.model_dump(mode="json")), request_id=None)
+        job_id = job.id
+    except SQLAlchemyError:
+        session.rollback()
+        # 사용자 입력을 기억 작업에 남기지 못한 채 조용히 정상 응답하지 않는다.
+        raise AppError("MEMORY_JOB_UNAVAILABLE", "기억 작업을 등록하지 못했습니다. 잠시 후 다시 시도해주세요.", 503) from None
+    try:
+        context = get_context(session, ContextRequest(
+            user_id=body.userId, character_id=body.characterId, query=body.message.text,
+        ), now=now, embedder=embedder)
+        return job_id, context
+    finally:
+        # 기억은 값 객체로 읽었다. 모델을 기다리는 동안 조회 트랜잭션을 붙잡지 않는다.
+        session.rollback()
+
+
+def _blocked(stage: str, result: GuardrailResult) -> BlockedResponse:
+    # 현재 binary 가드레일에는 세부 분류가 없다. 없는 SEXUAL_CONTENT 등의 사유를 추측하지 않는다.
+    return BlockedResponse(blocked=Blocked(stage=stage, code="CONTENT_BLOCKED", message=result.message))
+
+
+async def generate_chat(body: ChatRequest, session: Session, guardrail: GuardrailService,
+                        generator: GmsReplyGenerator, embedder, background_tasks: BackgroundTasks):
+    checked = await run_in_threadpool(_inspect, guardrail.check_input, body.message.text)
+    if checked.blocked:
+        return _blocked("INPUT", checked)
+    now = datetime.now(generator.settings.tz)
+    job_id, context = await run_in_threadpool(_register_and_lookup, session, body, embedder, now)
+    messages = build_chat_messages(body, context, now)
+    try:
+        async with generator.connection():
+            result = await generator.generate_result(messages)
+        answer = parse_chat_answer(result.text)
+    except ModelNotConfiguredError:
+        raise AppError("PERSONA_NOT_CONFIGURED", "대화 모델 설정을 확인해주세요.", 503) from None
+    except (httpx.TimeoutException, TimeoutError):
+        raise AppError("PERSONA_TIMEOUT", "대화 모델 응답 시간이 초과되었습니다.", 504) from None
+    except (httpx.HTTPError, ValueError):
+        raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델 응답을 처리하지 못했습니다.", 502) from None
+    if not answer.text.strip():
+        raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델의 답변이 비어 있습니다.", 502)
+    # 모델의 JSON 포장을 제외한 실제 대사를 기존 공개 검사 함수에 전달한다.
+    # 감정은 허용된 값만 응답 메타데이터에 담고 대사로 노출하지 않는다.
+    checked = await run_in_threadpool(_inspect, guardrail.check_output, answer.text, output=True)
+    if checked.blocked:
+        background_tasks.add_task(jobs.mark_queued_later, job_id)
+        return _blocked("OUTPUT", checked)
+    text = clean_persona_text(answer.text)
+    if not text:
+        raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델의 답변이 비어 있습니다.", 502)
+    background_tasks.add_task(jobs.mark_queued_later, job_id)
+    return AnswerResponse(answer=Answer(text=text, emotion=answer.emotion))
