@@ -17,20 +17,27 @@ def _normalize(text: str) -> str:
 
 
 @lru_cache
-def _candidate_terms(*, local_only: bool = False) -> tuple[tuple[str, str], ...]:
+def _candidate_terms(*, group: str = "candidate_terms") -> tuple[tuple[str, str], ...]:
     try:
         config = json.loads(_TERMS_PATH.read_text(encoding="utf-8"))
         terms = config["candidate_terms"]
         local_terms = config["local_block_terms"]
+        whole_message_terms = config.get("whole_message_block_terms", [])
         for values in (terms, local_terms):
             if not isinstance(values, list) or not values or any(
                 not isinstance(term, str) or not _normalize(term) for term in values
             ):
                 raise ValueError("invalid terms")
-        if not {_normalize(term) for term in local_terms} <= {_normalize(term) for term in terms}:
-            raise ValueError("local terms must also be inspection candidates")
+        if not isinstance(whole_message_terms, list) or any(
+            not isinstance(term, str) or not _normalize(term) for term in whole_message_terms
+        ):
+            raise ValueError("invalid whole-message terms")
+        if not {_normalize(term) for term in local_terms + whole_message_terms} <= {_normalize(term) for term in terms}:
+            raise ValueError("block terms must also be inspection candidates")
+        groups = {"candidate_terms": terms, "local_block_terms": local_terms,
+                  "whole_message_block_terms": whole_message_terms}
         unique = {}
-        for term in local_terms if local_only else terms:
+        for term in groups[group]:
             unique.setdefault(_normalize(term), term)
         # 긴 표현을 먼저 찾아 짧은 부분 일치 항목이 검출 상한을 채우지 않게 한다.
         return tuple(sorted(unique.items(), key=lambda item: (-len(item[0]), item[0])))
@@ -42,7 +49,12 @@ def find_candidate_terms(text: str, *, standalone_only: bool = False) -> list[st
     normalized = _normalize(text)
     boundary_text = unicodedata.normalize("NFKC", text).casefold()
     matches = []
-    entries = _candidate_terms(local_only=True) if standalone_only else _candidate_terms()
+    if standalone_only:
+        matches = [original for term, original in _candidate_terms(group="whole_message_block_terms")
+                   if term == normalized]
+        if matches:
+            return matches[:_MAX_CANDIDATES]
+    entries = _candidate_terms(group="local_block_terms") if standalone_only else _candidate_terms()
     for term, original in entries:
         if term in normalized:
             if standalone_only:

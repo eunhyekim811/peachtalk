@@ -200,10 +200,10 @@ def test_list_matches_block_without_model_or_usage_output(monkeypatch, capsys, g
     client, state = gms
     state["content"] = BLOCKED
     state["usage"] = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
-    feed(monkeypatch, "씨.발!", "Q U D T L S", "샥알", "/quit")
+    feed(monkeypatch, "씨.발!", "Q U D T L S", "샥알", "샤갈", "/quit")
     assert cli.run(client) == 0
     output = capsys.readouterr().out
-    assert output.count(DETECTION_NOTICE) == 3
+    assert output.count(DETECTION_NOTICE) == 4
     assert "usage:" not in output and "[차단 사유]" not in output
     assert state["calls"] == 0
 

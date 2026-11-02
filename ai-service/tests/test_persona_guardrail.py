@@ -122,9 +122,10 @@ def test_input_block_skips_generation_and_does_not_enter_history(conversation, c
     assert "blocked-input" not in output
 
 
-def test_local_input_block_skips_both_gms_calls_and_history(conversation, capsys):
+@pytest.mark.parametrize("blocked_text", ["샥알", "샤갈", "샤.갈!"])
+def test_local_input_block_skips_both_gms_calls_and_history(conversation, capsys, blocked_text):
     state = conversation
-    state["run"](["샥알", "next", "/quit"])
+    state["run"]([blocked_text, "next", "/quit"])
     assert state["events"] == [
         ("inspect", "next"), ("generate", "safe-reply"), ("inspect", "safe-reply"),
     ]
@@ -132,7 +133,7 @@ def test_local_input_block_skips_both_gms_calls_and_history(conversation, capsys
     assert state["payloads"][0]["input"][-1]["content"] == "next"
     output = capsys.readouterr().out
     assert "부적절한 표현 또는 요청을 감지했습니다." in output
-    assert "샥알" not in output
+    assert blocked_text not in output
 
 
 def test_reported_normal_words_reach_gms_while_standalone_terms_block(conversation, capsys):

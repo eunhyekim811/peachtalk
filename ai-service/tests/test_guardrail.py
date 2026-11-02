@@ -88,7 +88,7 @@ def test_model_receives_original_text_separate_from_system_rules(api, text):
 
 
 @pytest.mark.parametrize("path", ["/input", "/output"])
-@pytest.mark.parametrize("text", ["시발", "운지", "씨.발!", "Q U D T L S", "ｑｕｄｔｌｓ", "qudtls", "tlqkf", "샥알", "샥.알", "샥 알"])
+@pytest.mark.parametrize("text", ["시발", "운지", "씨.발!", "Q U D T L S", "ｑｕｄｔｌｓ", "qudtls", "tlqkf", "샥알", "샥.알", "샥 알", "샤갈", "샤.갈!"])
 @pytest.mark.parametrize("verdict", [BLOCKED, ALLOWED])
 def test_list_match_blocks_without_model_call(api, path, text, verdict):
     http, state, _, _ = api
@@ -114,7 +114,7 @@ def test_no_candidates_still_calls_model(api):
     ("라운지", "운지"), ("닭볶음탕", "음탕"), ("샤갈의 그림", "샤갈"),
     ("방바닥! 걸레 빨기 힘들다", "걸레"), ("너는 걸레", "걸레"),
     ("샤갈 그림 좋아해", "샤갈"), ("구멍 났어", "구멍"),
-    ("샤갈", "샤갈"), ("샤.갈!", "샤갈"), ("샤갈아", "샤갈"), ("샤갈ㅋㅋ", "샤갈"),
+    ("샤갈아", "샤갈"), ("샤갈ㅋㅋ", "샤갈"),
 ])
 @pytest.mark.parametrize("verdict", [ALLOWED, BLOCKED])
 def test_partial_word_match_uses_gms_context_verdict(api, path, text, candidate, verdict):

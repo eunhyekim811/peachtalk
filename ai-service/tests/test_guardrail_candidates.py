@@ -37,6 +37,7 @@ def test_candidate_count_is_bounded_and_longer_matches_have_priority(monkeypatch
     ("운지", "운지"), ("샥알", "샥알"), ("시발", "시발"),
     ("너 샥.알!", "샥알"), ("샥 알", "샥알"),
     ("너 Q U D T L S!", "qudtls"), ("ｑｕｄｔｌｓ", "qudtls"),
+    ("샤갈", "샤갈"), (" 샤.갈! ", "샤갈"),
 ])
 def test_standalone_match_accepts_separators_without_changing_word_boundaries(text, candidate):
     assert candidate in term_candidates.find_candidate_terms(text, standalone_only=True)
@@ -44,7 +45,7 @@ def test_standalone_match_accepts_separators_without_changing_word_boundaries(te
 
 @pytest.mark.parametrize("text", [
     "라운지", "닭볶음탕", "오늘 닭볶음탕 먹었어", "샤갈의 그림", "샥알이야",
-    "샤갈", "샤갈 그림 좋아해", "청소용 걸레 가져와", "방바닥! 걸레 빨기 힘들다", "구멍 났어",
+    "샤갈 그림 좋아해", "청소용 걸레 가져와", "방바닥! 걸레 빨기 힘들다", "구멍 났어",
 ])
 def test_partial_word_match_is_only_a_context_candidate(text):
     assert term_candidates.find_candidate_terms(text)
@@ -65,6 +66,8 @@ def test_partial_candidates_do_not_hide_standalone_match_after_candidate_cap(mon
     '{"candidate_terms":["hint"]}',
     '{"candidate_terms":["hint"],"local_block_terms":[null]}',
     '{"candidate_terms":["hint"],"local_block_terms":["unknown"]}',
+    '{"candidate_terms":["hint"],"local_block_terms":["hint"],"whole_message_block_terms":[null]}',
+    '{"candidate_terms":["hint"],"local_block_terms":["hint"],"whole_message_block_terms":["unknown"]}',
 ])
 def test_invalid_candidate_file_is_configuration_error(tmp_path, monkeypatch, content):
     config = tmp_path / "candidates.json"
@@ -81,12 +84,15 @@ def test_invalid_candidate_file_is_configuration_error(tmp_path, monkeypatch, co
 
 def test_local_block_selection_is_driven_by_configuration(tmp_path, monkeypatch):
     config = tmp_path / "candidates.json"
-    config.write_text(json.dumps({"candidate_terms": ["hint", "block"], "local_block_terms": ["block"]}), encoding="utf-8")
+    config.write_text(json.dumps({"candidate_terms": ["hint", "block", "exact"], "local_block_terms": ["block"],
+                                 "whole_message_block_terms": ["exact"]}), encoding="utf-8")
     monkeypatch.setattr(term_candidates, "_TERMS_PATH", config)
     term_candidates._candidate_terms.cache_clear()
     try:
         assert term_candidates.find_candidate_terms("hint block") == ["block", "hint"]
         assert term_candidates.find_candidate_terms("hint", standalone_only=True) == []
         assert term_candidates.find_candidate_terms("block", standalone_only=True) == ["block"]
+        assert term_candidates.find_candidate_terms("exact!", standalone_only=True) == ["exact"]
+        assert term_candidates.find_candidate_terms("about exact", standalone_only=True) == []
     finally:
         term_candidates._candidate_terms.cache_clear()
