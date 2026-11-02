@@ -83,6 +83,44 @@ class BillingKeyRepositoryTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void insertIfAbsent_newMember_insertsKey() {
+        Long memberId = newMemberId();
+
+        int inserted = paymentCustomerRepository.insertIfAbsent(memberId, "cus-" + memberId + "-a");
+        flushAndClear();
+
+        assertThat(inserted).isEqualTo(1);
+        assertThat(paymentCustomerRepository.findById(memberId).orElseThrow().getCustomerKey())
+                .isEqualTo("cus-" + memberId + "-a");
+    }
+
+    @Test
+    void insertIfAbsent_existingMember_keepsOldKey_withoutError() {
+        Long memberId = newMemberId();
+        paymentCustomerRepository.saveAndFlush(new PaymentCustomer(memberId, "cus-" + memberId + "-old"));
+        flushAndClear();
+
+        int inserted = paymentCustomerRepository.insertIfAbsent(memberId, "cus-" + memberId + "-new");
+        flushAndClear();
+
+        // 충돌로 트랜잭션이 깨지지 않았으므로 이어서 조회할 수 있다
+        assertThat(inserted).isZero();
+        assertThat(paymentCustomerRepository.findById(memberId).orElseThrow().getCustomerKey())
+                .isEqualTo("cus-" + memberId + "-old");
+    }
+
+    @Test
+    void findByIdForUpdate_returnsKey_orEmpty() {
+        Long memberId = newMemberId();
+        paymentCustomerRepository.saveAndFlush(new PaymentCustomer(memberId, "cus-" + memberId));
+        flushAndClear();
+
+        assertThat(paymentCustomerRepository.findByIdForUpdate(memberId))
+                .get().extracting(PaymentCustomer::getCustomerKey).isEqualTo("cus-" + memberId);
+        assertThat(paymentCustomerRepository.findByIdForUpdate(newMemberId())).isEmpty();
+    }
+
     // ---------- 저장 카드 ----------
 
     @Test

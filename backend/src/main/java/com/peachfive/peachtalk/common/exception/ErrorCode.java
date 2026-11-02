@@ -39,7 +39,17 @@ public enum ErrorCode {
     // 카드사가 결제·카드 등록을 거절함 (한도 초과, 정지 카드 등). 다른 카드로 다시 시도하면 된다
     PAYMENT_FAILED(HttpStatus.PAYMENT_REQUIRED, "결제가 승인되지 않았어요. 다른 카드로 다시 시도해 주세요."),
     // 토스 장애·시간 초과처럼 결과를 알 수 없음. 우리 쪽 설정·요청 오류도 여기로 보낸다 (서버 로그는 ERROR)
-    PG_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "결제 서비스에 잠시 문제가 있어요. 잠시 후 다시 시도해 주세요.");
+    PG_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "결제 서비스에 잠시 문제가 있어요. 잠시 후 다시 시도해 주세요."),
+
+    // 결제 주문·구독 시작 (S15P31C109-224)
+    // 없거나 판매 중지된 플랜
+    PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "플랜을 찾을 수 없습니다."),
+    // 없는 주문. 다른 회원의 주문도 존재를 알리지 않도록 같은 응답
+    ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
+    // 없는 저장 카드. 다른 회원의 카드도 같은 응답
+    CARD_NOT_FOUND(HttpStatus.NOT_FOUND, "카드를 찾을 수 없습니다."),
+    // 살아 있는 자동 갱신 계약이 있음 (해지 예약 포함)
+    ALREADY_SUBSCRIBED(HttpStatus.CONFLICT, "이미 유료 플랜을 이용 중입니다.");
 
     private final HttpStatus status;
     private final String message;
