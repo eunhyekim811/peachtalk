@@ -1,0 +1,15 @@
+package com.peachfive.peachtalk.common.security;
+
+/**
+ * 로그인한 회원이 지금 서비스를 쓸 수 있는지 확인한다.
+ * Access Token은 만료까지(최대 30분) 유효하므로, 그 사이 탈퇴·이용 제한된 회원을 기능마다 여기서 막는다.
+ * - 없음·탈퇴: 401 UNAUTHORIZED (앱이 로그인 화면으로 보낸다)
+ * - 이용 제한: 403 MEMBER_SUSPENDED
+ *
+ * 구현은 회원 기능(user)이 맡는다. 다른 기능(subscription, chat 등)은 이 인터페이스만 알면 되므로
+ * user → subscription 한 방향 의존을 유지한 채 같은 기준으로 막을 수 있다.
+ */
+public interface MemberAccessChecker {
+
+    void checkUsable(Long memberId);
+}
