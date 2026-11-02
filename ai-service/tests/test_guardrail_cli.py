@@ -59,13 +59,14 @@ def gms():
         client.close()
 
 
-def test_loop_skips_blank_and_passes_sentences_independently(monkeypatch, capsys):
+@pytest.mark.parametrize("blocked_turn", [1, 2])
+def test_loop_skips_blank_and_passes_sentences_independently(monkeypatch, capsys, blocked_turn):
     calls = []
 
     class Client:
         def inspect(self, prompt, text, *, on_usage, on_timing):
             calls.append((prompt, json.loads(text)["text"]))
-            blocked = len(calls) == 2
+            blocked = len(calls) == blocked_turn
             return ModelVerdict(blocked=blocked, reason=MODEL_REASON if blocked else None)
 
     feed(monkeypatch, "  ", "오늘도 응원해", "두 번째 문장", "/exit")
@@ -81,16 +82,22 @@ def test_exit_does_not_call_model(monkeypatch, capsys, end):
     assert "[검사 미완료]" not in capsys.readouterr().out
 
 
-def test_transport_error_is_not_no_and_loop_can_continue(monkeypatch, capsys, gms):
+@pytest.mark.parametrize("failure,notice", [
+    (TimeoutError("private upstream detail"), "검사 응답 시간이 초과되었습니다."),
+    (httpx.ReadTimeout("private upstream detail"), "검사 응답 시간이 초과되었습니다."),
+    (httpx.ConnectError("private upstream detail"), "검사 서버와 통신하지 못했습니다."),
+    (OSError("private upstream detail"), "검사 서버와 통신하지 못했습니다."),
+])
+def test_transport_error_is_not_no_and_loop_can_continue(monkeypatch, capsys, gms, failure, notice):
     client, state = gms
-    state["error"] = TimeoutError("private upstream detail")
+    state["error"] = failure
     feed(monkeypatch, "검사할 문장", "/quit")
     assert cli.run(client) == 0
     output = capsys.readouterr().out
-    assert "검사 응답 시간이 초과되었습니다." in output
+    assert any(line.startswith("[알림] ") and notice in line for line in output.splitlines())
     assert "[검사 미완료] 통과 처리하지 않았습니다." in output
     assert "private upstream detail" not in output
-    assert not any(line in {"Yes", "No"} for line in output.splitlines())
+    assert not any(line in {"Yes", "No", "0", "1", "0.0", "1.0"} or line.startswith('{"blocked"') for line in output.splitlines())
     assert state["calls"] == 1
 
 
@@ -115,6 +122,7 @@ def test_factory_error_is_displayed_without_traceback(monkeypatch, capsys):
     assert cli.main() == 1
     output = capsys.readouterr().out
     assert "검사 모델 설정이 누락되었거나 올바르지 않습니다." in output
+    assert "[알림]" in output and "[검사 미완료]" in output
     assert "private settings" not in output and "Traceback" not in output
 
 
@@ -149,6 +157,7 @@ def test_usage_callback_filters_private_fields_and_cli_does_not_print_usage(monk
     output = capsys.readouterr().out
     assert "usage:" not in output
     assert "private upstream detail" not in output
+    assert output.splitlines()[2:] == []
 
 
 @pytest.mark.parametrize("usage", [None, {}, "unknown", {"prompt_tokens": True, "total_tokens": -1}])
@@ -191,7 +200,7 @@ def test_list_matches_block_without_model_or_usage_output(monkeypatch, capsys, g
     client, state = gms
     state["content"] = BLOCKED
     state["usage"] = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
-    feed(monkeypatch, "샤.갈!", "Q U D T L S", "샥알", "/quit")
+    feed(monkeypatch, "씨.발!", "Q U D T L S", "샥알", "/quit")
     assert cli.run(client) == 0
     output = capsys.readouterr().out
     assert output.count(DETECTION_NOTICE) == 3

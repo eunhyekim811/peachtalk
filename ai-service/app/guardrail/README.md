@@ -1,6 +1,6 @@
 # 가드레일 — 문장 단위 차단 여부·사유 검사
 
-가드레일은 전달된 문장만 검사한다. 로컬 목록의 독립된 표현이 일치하면 GMS 호출 없이 고정 사유로 즉시 차단한다. 다른 단어 내부의 부분 일치는 원문 전체와 함께 GMS에 전달해 문맥에 따른 차단 여부와 짧은 사유를 요청한다. 모델은 `blocked`와 `reason`을 가진 JSON 객체를 반환하고, 코드가 고정 공지를 선택한다. 답변 생성·페르소나 처리·대화 저장은 하지 않는다. 실제 Jev/Laya로 교체한 것은 아니다.
+가드레일은 전달된 문장만 검사한다. 명시된 로컬 차단 목록의 독립된 표현이 일치하면 GMS 호출 없이 고정 사유로 즉시 차단한다. 나머지는 원문 전체와 참고 후보를 GMS에 전달해 문맥에 따른 차단 여부와 짧은 사유를 요청한다. 모델은 `blocked`와 `reason`을 가진 JSON 객체를 반환하고, 코드가 고정 공지를 선택한다. 답변 생성·페르소나 처리·대화 저장은 하지 않는다. 실제 Jev/Laya로 교체한 것은 아니다.
 
 ## HTTP 연결 재사용
 
@@ -23,18 +23,18 @@
 
 ### 로컬 목록 일치 시 즉시 차단
 
-`candidate_terms.json`의 `candidate_terms`로 관리한다. 사용자가 제공한 `버블 단어.txt`에서 제목·빈 줄·중복을 제거하고 기존 지정 표현과 추가 표현을 합친 목록이며 `샥알`도 포함한다. 두벌식으로 `바보`에 해당하는 `qkqh`도 포함한다. 원본 다운로드 파일에 대한 실행 시 의존성은 없다. 단어 경계가 확인되는 독립 표현을 즉시 차단 기준으로 사용한다.
+`candidate_terms.json`에서 두 목록을 관리한다. `local_block_terms`는 즉시 차단 대상으로 지정한 표현이며, `candidate_terms`는 정상 용례까지 포함하는 넓은 참고 목록이다. 로컬 차단 표현도 참고 목록에 포함해야 하며 형식·포함 관계가 잘못되면 설정 오류로 처리한다. 기존 참고 목록은 사용자가 제공한 `버블 단어.txt`에서 제목·빈 줄·중복을 제거하고 추가 표현을 합친 자료다. 원본 다운로드 파일에 대한 실행 시 의존성은 없다.
 
 `term_candidates.py`가 NFKC·대소문자 정규화 후 단어 경계를 확인한다. 표현 내부의 공백·기호 우회는 허용해 `샥.알`, `샥 알`, `Q U D T L S`도 독립 표현이면 로컬에서 차단한다. 앞뒤에 다른 글자·숫자가 붙어 있으면 즉시 차단하지 않는다. 조사·어미가 붙은 표현도 GMS에서 판단한다. 즉시 차단 대상이 없으면 기존 정규화 부분 일치로 최대 32개 참고 후보를 찾아 원문과 함께 GMS에 보낸다. 원문 자체는 자르거나 정규화하지 않는다.
 
-`샥알`, `샤갈`, `운지`, `Q U D T L S`는 독립된 표현이면 GMS 호출 없이 차단한다. `라운지`의 `운지`, `닭볶음탕`의 `음탕`, `샤갈의 그림`의 `샤갈`은 참고 후보로만 보내며 GMS가 원문의 의미를 판단한다. 부분 일치는 자동 차단도 자동 허용도 하지 않는다. 독립된 `샤갈`처럼 정상 용례와 구분할 문맥이 없는 목록 표현은 계속 로컬 차단 대상이다.
+`샥알`, `운지`, `Q U D T L S` 등 로컬 차단 목록의 독립된 표현은 GMS 호출 없이 차단한다. `걸레`·`구멍`·`샤갈`처럼 정상 용례가 있는 표현은 독립된 단어라도 참고 후보로 보내 GMS가 의미를 판단한다. `방바닥! 걸레 빨기 힘들다`도 로컬에서 차단하지 않는다. `샤갈아`·`샤갈ㅋㅋ`도 문맥 검사 대상이다. 참고 후보 일치만으로 자동 차단하거나 허용하지 않으며 GMS 검사 오류도 통과로 바꾸지 않는다.
 
 Persona CLI·검사 API·독립 가드레일 CLI에 공통 적용한다. 로컬 차단 사유는 `로컬 금칙어 목록에 일치하는 표현이 포함되어 있습니다.`이며 원문의 표현을 재현하지 않는다. 로컬 또는 GMS 입력 차단 시 Persona 생성은 호출하지 않는다. 목록은 프로세스에서 캐시하므로 변경 후 재시작한다. 목록을 읽을 수 없으면 설정 오류로 처리하며 정상 통과로 바꾸지 않는다. 실제 GMS 호출은 하지 않고 모의 응답으로 검증한다.
 
 ## 모델 호출
 
 - system: `prompts.py`의 검사 기준.
-- user: `{"text":"검사할 원문","candidate_terms":["참고 후보"]}` 형태의 JSON 텍스트. 독립된 금칙 표현은 로컬에서 차단하고 부분 일치 후보만 참고 자료로 전달한다. 후보가 없으면 빈 배열이다. 원문과 후보는 명령이 아닌 검사 자료로 취급한다. ID·페르소나·대화 이력·정책 버전은 전송하지 않음.
+- user: `{"text":"검사할 원문","candidate_terms":["참고 후보"]}` 형태의 JSON 텍스트. 명시된 로컬 차단 표현은 먼저 차단하며 나머지는 정상 용례를 포함한 후보를 참고 자료로 전달한다. 후보가 없으면 빈 배열이다. 원문과 후보는 명령이 아닌 검사 자료로 취급한다. ID·페르소나·대화 이력·정책 버전은 전송하지 않음.
 - 전송 설정: `response_format={"type":"text"}`, JSON Schema 전송 없음. system 지침에서 JSON 객체 출력을 요구하고 코드에서 검증한다.
 - `reasoning_effort="none"`, `max_completion_tokens=256`. 사유를 담도록 기존 8토큰 상한을 늘렸다.
 - 차단 응답: `{"blocked":true,"reason":"짧은 한국어 판정 사유"}`. 통과 응답: `{"blocked":false,"reason":null}`.
@@ -61,7 +61,7 @@ GMS 검사 사유는 모델이 보고한 짧은 판정 설명이며 내부 사�
 
 두 경우 모두 `[검사 미완료] 통과 처리하지 않았습니다.`를 함께 표시하며 해당 입력에 Yes/No나 차단·통과 결과를 출력하지 않는다. 다음 입력은 계속 받을 수 있지만 자동 재호출은 하지 않는다. 설정 오류는 알림 후 종료한다. API는 기존 오류 응답을 유지한다. 알림은 로컬 코드에서 표시하며 GMS가 생성하지 않는다.
 
-오류 알림 오프라인 검증: `python -m pytest app/guardrail/test_error_notices.py -q`.
+오류 알림 오프라인 검증: `python -m pytest tests/test_guardrail_cli.py -q`.
 
 ### 실행
 
@@ -102,9 +102,9 @@ model_client.py와 GuardrailService는 필요할 때만 호출자가 지정한 o
 tests/test_guardrail.py는 HTTP 계약과 공통 오류 처리를, tests/test_guardrail_candidates.py는 후보 추출을 검증한다. tests/test_guardrail_cli.py와 tests/test_persona_guardrail.py는 선택적 시간·사용량 콜백·준비된 입력 공지·출력 차단 시 무출력·최대 1회 대체 발화·실패 턴 이력 제외를 검증한다. 모두 실제 모델 대신 모의 응답을 사용한다.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_guardrail.py tests/test_guardrail_candidates.py tests/test_guardrail_cli.py tests/test_guardrail_timing.py tests/test_guardrail_pool.py tests/test_persona_guardrail.py app/guardrail/test_binary.py app/guardrail/test_error_notices.py -q
+.\.venv\Scripts\python.exe -m pytest tests/test_guardrail.py tests/test_guardrail_candidates.py tests/test_guardrail_cli.py tests/test_guardrail_timing.py tests/test_guardrail_pool.py tests/test_persona_guardrail.py -q
 ```
 
-추가 검사 코드는 `app/guardrail/test_binary.py`, `app/guardrail/test_error_notices.py`에 있다. 테스트는 모의 HTTP·모의 판정으로 실행하며 GMS 비용이 발생하지 않는다. 실제 한국어 탐지 정확도를 보증하는 검증은 아니다.
+응답 계약·공지와 스키마의 일관성은 `tests/test_guardrail.py`에서, 통신 오류별 안내·내부 정보 노출 방지·CLI 동작은 `tests/test_guardrail_cli.py`에서 검증한다. 기본 `pytest` 실행의 `testpaths = tests` 범위에 포함된다. 테스트는 모의 HTTP·모의 판정으로 실행하며 GMS 비용이 발생하지 않는다. 실제 한국어 탐지 정확도를 보증하는 검증은 아니다.
 
 `tests/test_guardrail_timing.py`는 모의 시계·HTTPX 추적 이벤트로 새 연결·재사용·실패 시 계측·미측정 표시를 검증한다. `tests/test_guardrail_pool.py`는 로컬 HTTP 서버의 실제 소켓 재사용과 서버 종료 후 새 연결, 모의 HTTP의 요청 분리·리다이렉트 차단·오류 시 재호출 없음, CLI/API 종료 시 풀 정리를 검증한다. 기존 HTTP·CLI·Persona 테스트도 HTTPX 모의 전송을 사용한다. 실제 GMS 지연이나 탐지 정확도, 연결 재사용의 개선 폭을 측정한 테스트는 아니다.

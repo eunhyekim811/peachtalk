@@ -137,7 +137,7 @@ def test_local_input_block_skips_both_gms_calls_and_history(conversation, capsys
 
 def test_reported_normal_words_reach_gms_while_standalone_terms_block(conversation, capsys):
     state = conversation
-    state["run"](["샤갈", "운지", "라운지", "닭볶음탕", "/quit"])
+    state["run"](["샥알", "운지", "라운지", "닭볶음탕", "/quit"])
     assert state["events"] == [
         ("inspect", "라운지"), ("generate", "safe-reply"), ("inspect", "safe-reply"),
         ("inspect", "닭볶음탕"), ("generate", "safe-reply"), ("inspect", "safe-reply"),
@@ -150,14 +150,14 @@ def test_reported_normal_words_reach_gms_while_standalone_terms_block(conversati
     assert capsys.readouterr().out.count("부적절한 표현 또는 요청을 감지했습니다.") == 2
 
 
-@pytest.mark.parametrize("replacement", ["new-topic", "샤갈"])
+@pytest.mark.parametrize("replacement", ["new-topic", "운지"])
 def test_local_output_block_preserves_single_checked_fallback(conversation, capsys, replacement):
     state = conversation
     state["replies"] = ["샥알", replacement, "next-reply"]
     state["run"](["hello", "next", "/quit"], stream=True)
     assert len(state["payloads"]) == 3
     assert ("inspect", "샥알") not in state["events"]
-    assert ("inspect", "샤갈") not in state["events"]
+    assert ("inspect", "운지") not in state["events"]
     assert (("inspect", replacement) in state["events"]) is (replacement == "new-topic")
     fallback = state["payloads"][1]["input"]
     assert [item["role"] for item in fallback] == ["system", "developer"]
@@ -165,7 +165,22 @@ def test_local_output_block_preserves_single_checked_fallback(conversation, caps
     history = state["payloads"][2]["input"][1:-1]
     assert history == ([{"role": "assistant", "content": "new-topic"}] if replacement == "new-topic" else [])
     output = capsys.readouterr().out
-    assert "샥알" not in output and "샤갈" not in output
+    assert "샥알" not in output and "운지" not in output
+    assert "부적절한 표현 또는 요청을 감지했습니다." not in output
+
+
+def test_cleaning_input_and_reply_both_reach_context_inspection(conversation, capsys):
+    state = conversation
+    text = "방바닥! 걸레 빨기 힘들다"
+    reply = "걸레는 씻어서 말리면 좋겠다."
+    state["replies"] = [reply, "safe-reply"]
+    state["run"]([text, "next", "/quit"])
+    assert state["events"][:3] == [("inspect", text), ("generate", reply), ("inspect", reply)]
+    assert state["payloads"][1]["input"][1:3] == [
+        {"role": "user", "content": text}, {"role": "assistant", "content": reply},
+    ]
+    output = capsys.readouterr().out
+    assert "komi: " + reply in output
     assert "부적절한 표현 또는 요청을 감지했습니다." not in output
 
 

@@ -1,4 +1,4 @@
-"""독립된 금칙 표현과 단어 내부의 참고 후보를 구분해 찾는다."""
+"""명시된 로컬 차단 목록과 문맥 검사용 참고 목록을 구분해 찾는다."""
 
 import json
 import re
@@ -17,16 +17,20 @@ def _normalize(text: str) -> str:
 
 
 @lru_cache
-def _candidate_terms() -> tuple[tuple[str, str], ...]:
+def _candidate_terms(*, local_only: bool = False) -> tuple[tuple[str, str], ...]:
     try:
         config = json.loads(_TERMS_PATH.read_text(encoding="utf-8"))
         terms = config["candidate_terms"]
-        if not isinstance(terms, list) or not terms or any(
-            not isinstance(term, str) or not _normalize(term) for term in terms
-        ):
-            raise ValueError("invalid candidate terms")
+        local_terms = config["local_block_terms"]
+        for values in (terms, local_terms):
+            if not isinstance(values, list) or not values or any(
+                not isinstance(term, str) or not _normalize(term) for term in values
+            ):
+                raise ValueError("invalid terms")
+        if not {_normalize(term) for term in local_terms} <= {_normalize(term) for term in terms}:
+            raise ValueError("local terms must also be inspection candidates")
         unique = {}
-        for term in terms:
+        for term in local_terms if local_only else terms:
             unique.setdefault(_normalize(term), term)
         # 긴 표현을 먼저 찾아 짧은 부분 일치 항목이 검출 상한을 채우지 않게 한다.
         return tuple(sorted(unique.items(), key=lambda item: (-len(item[0]), item[0])))
@@ -38,7 +42,8 @@ def find_candidate_terms(text: str, *, standalone_only: bool = False) -> list[st
     normalized = _normalize(text)
     boundary_text = unicodedata.normalize("NFKC", text).casefold()
     matches = []
-    for term, original in _candidate_terms():
+    entries = _candidate_terms(local_only=True) if standalone_only else _candidate_terms()
+    for term, original in entries:
         if term in normalized:
             if standalone_only:
                 # 문자 사이의 공백·기호 우회는 찾되 다른 단어 내부는 즉시 차단하지 않는다.
