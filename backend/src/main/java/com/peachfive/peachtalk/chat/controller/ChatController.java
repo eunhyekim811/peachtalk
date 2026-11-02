@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 채팅. GET /api/chats (대화 목록),
+ * 채팅. GET /api/chats (대화 목록), POST /api/chats/{characterId} (대화방 열기),
  * POST /api/chats/{characterId}/messages (전송), GET /api/chats/{characterId}/messages (이력),
  * GET /api/chats/{characterId}/messages/search (검색),
  * GET /api/chats/{characterId}/messages/{messageId}/context (검색 결과 주변 대화),
@@ -62,6 +62,12 @@ public class ChatController {
     @GetMapping
     public List<ChatSessionResponse> getChats(@AuthenticationPrincipal LoginMember loginMember) {
         return chatListService.getChats(resolveMemberId(loginMember));
+    }
+
+    @PostMapping("/{characterId}")
+    public ChatSessionResponse openChat(@AuthenticationPrincipal LoginMember loginMember,
+                                        @PathVariable Long characterId) {
+        return chatListService.open(resolveMemberId(loginMember), characterId);
     }
 
     @PostMapping("/{characterId}/messages")
