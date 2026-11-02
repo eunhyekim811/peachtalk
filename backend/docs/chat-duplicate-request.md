@@ -1,4 +1,4 @@
-# 메시지 전송 중복 요청 차단 설계 (S15P31C109-119)
+# 메시지 전송 중복 요청 차단 설계 (S15P31C109-119 설계. 구현은 215 잠금·216 재시도)
 
 `POST /api/chats/{characterId}/messages`에서 두 가지를 막는다.
 
@@ -30,7 +30,7 @@
 
 ## 2. 같은 메시지 재시도 (DB)
 
-`messages` 테이블에 컬럼 하나와 고유 인덱스를 추가한다 (Flyway V6).
+`messages` 테이블에 컬럼 하나와 고유 인덱스를 추가한다 (Flyway **V8 이상**. V6은 결제 테이블, V7은 메시지 감정이 이미 사용했다).
 
 ```sql
 ALTER TABLE messages ADD COLUMN client_message_id VARCHAR(100);  -- 앱이 보낸 ID. USER 메시지만 채운다
@@ -63,6 +63,7 @@ CREATE UNIQUE INDEX ux_messages_conversation_client_message
 
 ## 4. 구현 시점
 
-- 이 문서는 설계만 정한다. 코드·V6 마이그레이션은 메시지 전송 API(S15P31C109-127)가 먼저 만들어진 뒤 그 흐름에 끼운다.
-- FastAPI 호출 타임아웃 값은 127에서 확정하고, 바뀌면 위 TTL도 함께 맞춘다.
+- 이 문서는 설계만 정한다. 메시지 전송 API(S15P31C109-127)는 완성됐고, 잠금(A)은 215번, 재시도(B)는 216번에서 구현한다. 2026-11-02 기준 둘 다 코드에 없다. 지금은 재시도·동시 전송마다 사용자 메시지가 새 ID로 저장되고 FastAPI도 다시 호출된다.
+- FastAPI 호출 타임아웃은 30초로 확정됐다 (`peachtalk.ai.read-timeout`). 바뀌면 위 TTL도 함께 맞춘다.
+- 장기기억 쪽 영향: FastAPI는 `(userId, characterId, message.id)` 기준으로 기억 작업을 하나만 만든다. 재시도 때 사용자 메시지를 다시 저장하지 않고 **같은 메시지 ID로** FastAPI를 다시 불러야(위 표 넷째 줄) 같은 말이 두 번 추출되지 않는다. 답변이 시간 초과로 실패한 메시지도 FastAPI가 10분 뒤 기억에 반영하므로, 재시도가 새 ID를 쓰면 중복이 생긴다.
 - 사용량 차감(구독 기능)이 붙으면 "재시도인데 이미 처리 끝남"에서는 다시 차감하지 않는다.

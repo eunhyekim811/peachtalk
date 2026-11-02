@@ -1,7 +1,7 @@
-# [피치파이브] 프로젝트 요구명세서 (현재 기준: v2, 2026-10-19)
+# [피치파이브] 프로젝트 요구명세서 (현재 기준: v3, 2026-11-02)
 
 - 고객: 피치파이브 대표(기획자 역할). 기획 내용은 개발팀 회의로 바뀔 수 있으나, 최종 판단 기준은 대표님이 원하는 방향이다.
-- 원본 docx: `archive/spec_v2.docx` (`archive/spec_v1.docx`는 대표님이 작성한 원본)
+- 원본 docx: `archive/spec_v2.docx` (`archive/spec_v1.docx`는 대표님이 작성한 원본). 이전 Markdown 버전은 `archive/spec_v2.md`
 - 변경 이력은 문서 끝 참고.
 
 ## 프로젝트 주제
@@ -53,8 +53,8 @@
 - LLM API: 캐릭터 페르소나 기반 AI 대화 생성 및 맥락 처리
 - Vector DB / RAG: 사용자별 대화 이력 저장·검색 및 장기 기억 구현 (PostgreSQL + pgvector)
 - TTS API: 캐릭터별 음성 합성 및 감정 표현
-- Cloud Server / Database: 사용자·대화 데이터 저장, 음성 파일 저장(S3) 및 AI 서비스 운영
-- Web API / 결제 API / 푸시 알림: 서비스 기능, 구독·인앱결제 검증 및 FCM 앱 푸시 연동
+- Cloud Server / Database: 사용자·대화 데이터 저장, 음성 파일·회원 이미지 저장(S3) 및 AI 서비스 운영
+- Web API / 결제 API / 푸시 알림: 서비스 기능, 구독 결제(토스페이먼츠 빌링키 자동결제) 및 FCM 앱 푸시 연동
 
 ### 개발 언어
 
@@ -65,17 +65,19 @@
 | Backend | Java / Spring Boot |
 | AI/LLM 모듈 | Python / FastAPI |
 
-### 개발 환경 (개발팀 선정안, 2026-10-19 아키텍처 기준)
+### 개발 환경 (개발팀 선정안, 2026-11-02 아키텍처 v4 기준)
 
 | 구성 | 내용 |
 | --- | --- |
 | 사용자 앱 | React Native(Expo) 기반 Android 모바일 앱 |
 | 관리자 웹 | React 기반 관리자 웹 (nginx `/admin` 정적 배포) |
 | Backend | Spring Boot 메인 API 서버 + Spring Boot 배치 서버 (Spring Batch, 선제발화 예약·푸시 발송) |
-| AI | FastAPI AI 서비스 + LLM API + TTS API 연동 환경 |
+| AI | FastAPI AI 서비스 + LLM API(SSAFY GMS 경유) + TTS API 연동 환경 |
 | DB | PostgreSQL + pgvector (관계형 데이터와 벡터 검색 통합) |
-| 저장소·알림 | AWS S3 (음성 mp3), FCM (앱 푸시 알림) |
-| 배포 환경 | AWS EC2 + Docker Compose + nginx 리버스 프록시, Jenkins (GitLab 연동 빌드·배포) |
+| 캐시 | Redis (로그인 토큰 저장, 채팅 중복 요청 잠금 예정) |
+| 결제 | 토스페이먼츠 빌링키 자동결제. 결제 연결부를 분리해 다른 수단(인앱결제 등)으로 교체 가능 |
+| 저장소·알림 | AWS S3 (회원 프로필 이미지, 음성 mp3는 후속), FCM (앱 푸시 알림) |
+| 배포 환경 | AWS EC2 + Docker Compose + nginx 리버스 프록시, Jenkins (GitLab 연동 테스트·이미지 빌드, EC2 배포는 구성 중) |
 
 자세한 구성은 `docs/architecture/architecture_latest.md` 참고.
 
@@ -108,3 +110,4 @@
 | --- | --- | --- |
 | v1 | 2026-10 | 대표님 작성 원본. 산출물은 PC·모바일 반응형 웹, 기술 스택은 참고용 (`archive/spec_v1.docx`) |
 | v2 | 2026-10-19 | 산출물을 Android 모바일 앱으로 확정, 관리자 페이지는 React 웹. 기술 스택 선정을 개발팀에 위임하고 개발팀 선정안으로 교체. 앱 프론트 공통 골조는 우희연, 각 기능 담당자가 담당 화면 구현 (`archive/spec_v2.docx`) |
+| v3 | 2026-11-02 | 개발 환경 표를 구현 기준으로 갱신: 결제는 인앱결제 검증이 아니라 토스페이먼츠 빌링키 자동결제, Redis 추가, S3는 회원 이미지에도 사용, Jenkins는 테스트·빌드까지. 요구 기능·산출물은 그대로 (`archive/spec_v2.md`) |
