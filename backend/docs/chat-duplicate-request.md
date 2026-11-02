@@ -30,7 +30,7 @@
 
 ## 2. 같은 메시지 재시도 (DB)
 
-`messages` 테이블에 컬럼 하나와 고유 인덱스를 추가한다 (Flyway V6).
+`messages` 테이블에 컬럼 하나와 고유 인덱스를 추가한다 (Flyway V7. V6은 결제 테이블이 이미 사용했다. 구현 시점에 마지막 번호를 다시 확인한다).
 
 ```sql
 ALTER TABLE messages ADD COLUMN client_message_id VARCHAR(100);  -- 앱이 보낸 ID. USER 메시지만 채운다
@@ -63,6 +63,6 @@ CREATE UNIQUE INDEX ux_messages_conversation_client_message
 
 ## 4. 구현 시점
 
-- 이 문서는 설계만 정한다. 코드·V6 마이그레이션은 메시지 전송 API(S15P31C109-127)가 먼저 만들어진 뒤 그 흐름에 끼운다.
+- 이 문서는 설계만 정한다. 코드·V7 마이그레이션은 메시지 전송 API(S15P31C109-127)가 먼저 만들어진 뒤 그 흐름에 끼운다.
 - FastAPI 호출 타임아웃 값은 127에서 확정하고, 바뀌면 위 TTL도 함께 맞춘다.
 - 사용량 차감(구독 기능)이 붙으면 "재시도인데 이미 처리 끝남"에서는 다시 차감하지 않는다.
