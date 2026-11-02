@@ -39,16 +39,27 @@ public class Message {
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
+    // AI 답변의 캐릭터 표정 (V7). 사용자 메시지·최초 메시지는 null
+    @Enumerated(EnumType.STRING)
+    @Column(name = "emotion", length = 20)
+    private MessageEmotion emotion;
+
     protected Message() {
         // JPA가 사용하는 기본 생성자
     }
 
     public Message(Long conversationId, MessageRole role, String text) {
+        this(conversationId, role, text, null);
+    }
+
+    // 감정이 있는 AI 답변을 저장할 때
+    public Message(Long conversationId, MessageRole role, String text, MessageEmotion emotion) {
         this.conversationId = conversationId;
         this.role = role;
         this.text = text;
         this.status = MessageStatus.NORMAL;
         this.createdAt = OffsetDateTime.now();
+        this.emotion = emotion;
     }
 
     // FastAPI가 입력 검사에서 차단했을 때 (차단 판단은 FastAPI, 상태 변경은 Spring)
@@ -74,6 +85,10 @@ public class Message {
 
     public MessageStatus getStatus() {
         return status;
+    }
+
+    public MessageEmotion getEmotion() {
+        return emotion;
     }
 
     public OffsetDateTime getCreatedAt() {

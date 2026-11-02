@@ -13,6 +13,7 @@ import com.peachfive.peachtalk.chat.dto.SendMessageRequest;
 import com.peachfive.peachtalk.chat.dto.SendMessageResponse;
 import com.peachfive.peachtalk.chat.entity.Conversation;
 import com.peachfive.peachtalk.chat.entity.Message;
+import com.peachfive.peachtalk.chat.entity.MessageEmotion;
 import com.peachfive.peachtalk.chat.entity.MessageRole;
 import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
@@ -66,8 +67,8 @@ public class ChatService {
         if (!AiChatResponse.ANSWER.equals(response.result())) {
             throw new BusinessException(ErrorCode.AI_SERVICE_ERROR);
         }
-        Message aiMessage = messageRepository.save(
-                new Message(conversation.getId(), MessageRole.ASSISTANT, response.answer().text()));
+        Message aiMessage = messageRepository.save(new Message(conversation.getId(), MessageRole.ASSISTANT,
+                response.answer().text(), MessageEmotion.from(response.answer().emotion())));
         chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId()); // 정상 응답 받고 ai 메시지 저장했으면 그 메시지는 읽음 처리
 
         return new SendMessageResponse(
