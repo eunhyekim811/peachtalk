@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.memory import timing
 from app.memory.embedding import Embedder, EmbeddingError
 from app.memory.models import MemoryEvent, MemoryVersion
 from app.memory.schemas import ContextRequest, MemoryContext, MemoryFact
@@ -133,12 +134,14 @@ def prioritize(candidates: list[Candidate], today: date) -> list[MemoryFact]:
 
 
 def collect_beyond_shortcut(
-    session: Session, embedder: Embedder | None, request: ContextRequest, everything: list[Candidate]
+    session: Session, embedder: Embedder | None, request: ContextRequest, everything: list[Candidate],
+    trace: dict | None = None,
 ) -> list[Candidate]:
     """1단계 세 갈래 (활성 기억이 10건을 넘을 때). (a) 의미 검색 30건 + 하한, (b) 시간 창, (c) 보류. 3단계 통합까지.
 
     (b)·(c)는 이미 읽어 둔 전체 목록에서 고른다(사용자×캐릭터 단위라 행 수가 작다). (a)는 질문을 임베딩해 SQL로 거리를 잰다.
     의미 검색이 안 되면 전체 목록을 그대로 돌려줘 -149의 임시 정책(최근 언급순)으로 내려간다.
+    trace를 주면 어느 길로 갔는지(path: semantic|fallback) 적어 준다(-238 시간 기록용).
     """
     assert request.query is not None
     by_id = {c.fact.event_id: c for c in everything}
@@ -149,7 +152,11 @@ def collect_beyond_shortcut(
         )
     except EmbeddingError as exc:
         log.warning("의미 검색을 못 해 최근 언급순으로 내려갑니다(관련도순 아님): %s", exc.message)
+        if trace is not None:
+            trace["path"] = "fallback"
         return everything
+    if trace is not None:
+        trace["path"] = "semantic"
     chosen: dict[int, Candidate] = {}
     for hit in hits:
         known = by_id.get(hit.fact.event_id)
@@ -187,14 +194,28 @@ def get_context(
     """답변 전 기억 조회. DB 오류는 올리지 않고 status=unavailable로 돌려준다(계약 §3.1: 장애와 '기억 없음'을 구분).
 
     embedder가 None이면 의미 검색 없이 -149 경로(10건 초과 시 최근 언급순)로 동작한다.
+    소요 시간과 경로(path)는 timing.measure("context")로 남긴다(-238). 답변 전 구간이라 30초 예산을 쓴다.
     """
+    with timing.measure("context", user_id=request.user_id, character_id=request.character_id) as rec:
+        result = _get_context(session, request, now, embedder, rec)
+        rec["status"] = result.status
+        rec["facts"] = len(result.facts)
+    return result
+
+
+def _get_context(
+    session: Session, request: ContextRequest, now: datetime | None, embedder: Embedder | None, trace: dict
+) -> MemoryContext:
     today = today_in_service_tz(now)
+    trace["path"] = "proactive" if request.query is None else "shortcut"
     try:
         with _db_errors():
             candidates = load_candidates(session, request.user_id, request.character_id, today)
             if request.query is not None and len(candidates) > SHORTCUT_LIMIT:
-                candidates = collect_beyond_shortcut(session, embedder, request, candidates)
+                candidates = collect_beyond_shortcut(session, embedder, request, candidates, trace)
     except AppError as exc:
+        trace["ok"] = False
+        trace["error"] = f"{exc.code}: {exc.message}"[:200]
         return MemoryContext(
             status="unavailable", user_id=request.user_id, character_id=request.character_id, message=exc.message
         )

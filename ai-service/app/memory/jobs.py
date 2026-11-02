@@ -56,7 +56,7 @@ from sqlalchemy.orm import Session, aliased
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
-from app.memory import extraction
+from app.memory import extraction, timing
 from app.memory.embedding import Embedder, get_embedder
 from app.memory.llm import MemoryLlm, get_extract_llm, get_gate_llm
 from app.memory.models import MemoryJob
@@ -80,7 +80,18 @@ def _now() -> datetime:
 
 
 def register_job(session: Session, given: ExtractionInput, request_id: str | None = None) -> MemoryJob:
-    """입력 안전성 검사 직후 registered로 등록한다. 같은 (사용자, 캐릭터, 메시지)가 이미 있으면 그 행을 돌려준다(-119 재시도)."""
+    """입력 안전성 검사 직후 registered로 등록한다. 같은 (사용자, 캐릭터, 메시지)가 이미 있으면 그 행을 돌려준다(-119 재시도).
+
+    소요 시간은 timing.measure("register")로 남긴다(-238). 답변 전 구간이라 30초 예산을 쓴다.
+    """
+    with timing.measure("register", user_id=given.user_id, character_id=given.character_id,
+                        message_id=given.message.message_id) as rec:
+        job, existing = _register_job(session, given, request_id)
+        rec["existing"] = existing  # 같은 메시지 재등록(-119 재시도)이면 True
+    return job
+
+
+def _register_job(session: Session, given: ExtractionInput, request_id: str | None) -> tuple[MemoryJob, bool]:
     job = MemoryJob(
         request_id=request_id,
         user_id=given.user_id,
@@ -97,9 +108,9 @@ def register_job(session: Session, given: ExtractionInput, request_id: str | Non
         existing = session.scalar(select(MemoryJob).where(*_scope(given.user_id, given.character_id, given.message.message_id)))
         if existing is None:
             raise AppError("MEMORY_JOB_CONFLICT", "작업 등록이 제약에 걸렸는데 기존 행을 찾지 못했습니다.", status_code=409)
-        return existing
+        return existing, True
     session.commit()
-    return job
+    return job, False
 
 
 def mark_queued(session: Session, job_id: int) -> bool:

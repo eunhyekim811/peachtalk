@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # registered에 머문 작업을 queued로 회수하는 기준. 답변 생성 최대 대기보다 길게(전략 §5.4, 값은 미확정).
     memory_job_registered_timeout_seconds: int = 600
 
+    # 답변 전 기억 구간(작업 등록·기억 조회) 소요 시간 기록 파일(JSONL, S15P31C109-238). 비우면 로그만 남긴다.
+    # 지연 측정을 할 때만 켠다. 집계는 `python eval/memory_timing_report.py <파일>`.
+    memory_timing_file: str | None = None
+
     # API 응답의 시각을 표시할 시간대 (IANA 이름). DB에는 시간대와 함께 저장되고,
     # 응답 직전에 이 시간대로 바꿔 내보낸다. 같은 순간이라도 "05:00Z"를 LLM이
     # 새벽 5시로 읽는 실수를 막기 위해서다.
