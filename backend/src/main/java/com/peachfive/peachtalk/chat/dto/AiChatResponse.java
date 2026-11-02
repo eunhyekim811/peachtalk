@@ -13,10 +13,7 @@ public record AiChatResponse(
     public static final String ANSWER = "ANSWER";
     public static final String BLOCKED = "BLOCKED";
 
-    public static AiChatResponse answer(String text) {
-        return new AiChatResponse(ANSWER, new Answer(text, null), null);
-    }
-
+    // emotion: 캐릭터 표정 (neutral / happy / shy / worried / surprised). S15P31C109-151에서 FastAPI가 채우기 시작했다
     public record Answer(String text, String emotion) {
     }
 
