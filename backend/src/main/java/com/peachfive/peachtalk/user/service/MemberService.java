@@ -34,16 +34,19 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final AiMemberEventClient aiMemberEventClient;
+    private final MemberAccessService memberAccessService;
 
     public MemberService(MemberRepository memberRepository, SubscriptionService subscriptionService,
                          MemberImageService memberImageService, PasswordEncoder passwordEncoder,
-                         RefreshTokenService refreshTokenService, AiMemberEventClient aiMemberEventClient) {
+                         RefreshTokenService refreshTokenService, AiMemberEventClient aiMemberEventClient,
+                         MemberAccessService memberAccessService) {
         this.memberRepository = memberRepository;
         this.subscriptionService = subscriptionService;
         this.memberImageService = memberImageService;
         this.passwordEncoder = passwordEncoder;
         this.refreshTokenService = refreshTokenService;
         this.aiMemberEventClient = aiMemberEventClient;
+        this.memberAccessService = memberAccessService;
     }
 
     // AUTH-5 내 정보 조회
@@ -157,16 +160,8 @@ public class MemberService {
     }
 
     // 토큰은 유효해도 그 사이 탈퇴·이용 제한됐을 수 있다 (Access Token은 만료까지 최대 30분 유효)
-    // - 없음·탈퇴: 401 UNAUTHORIZED → 앱이 로그인 화면으로 보낸다
-    // - 이용 제한: 403 MEMBER_SUSPENDED
-    // JWT 필터가 아니라 여기서 막는 이유: 필터에서 막으면 이용 제한 회원이 로그아웃도 못 한다
+    // 판단 기준은 MemberAccessService 한 곳에 있다 (구독 등 다른 기능과 같은 기준)
     private Member findUsableMember(Long memberId) {
-        Member member = memberRepository.findById(memberId)
-                .filter(found -> found.getStatus() != MemberStatus.WITHDRAWN)
-                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
-        if (member.isSuspended()) {
-            throw new BusinessException(ErrorCode.MEMBER_SUSPENDED);
-        }
-        return member;
+        return memberAccessService.getUsableMember(memberId);
     }
 }
