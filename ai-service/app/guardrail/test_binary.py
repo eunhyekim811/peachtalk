@@ -1,6 +1,5 @@
 """차단 여부·사유 계약의 오프라인 회귀 검사. 외부 모델은 호출하지 않는다."""
 
-import csv
 import json
 
 import httpx
@@ -10,7 +9,6 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
-from app.guardrail.csv_report import get_csv_report
 from app.core.errors import AppError
 from app.guardrail import cli
 from app.guardrail.model_client import GmsModelClient, GuardrailSettings
@@ -19,7 +17,7 @@ from app.guardrail.router import router
 from app.guardrail.schemas import (
     DETECTION_NOTICE, GuardrailResult, InputInspectionRequest, ModelVerdict, OutputInspectionRequest,
 )
-from app.guardrail.service import GuardrailService, get_guardrail_service
+from app.guardrail.service import LOCAL_BLOCK_REASON, GuardrailService, get_guardrail_service
 
 ALLOWED = '{"blocked":false,"reason":null}'
 BLOCKED = '{"blocked":true,"reason":"모욕 표현으로 판정했습니다."}'
@@ -152,7 +150,6 @@ def test_cli_uses_same_decision_and_skips_blank_exit(gms, monkeypatch, capsys):
 
     def inspect(prompt, text, *, on_usage, on_timing):
         calls.append((prompt, json.loads(text)["text"]))
-        on_usage({"prompt_tokens": 100, "completion_tokens": 1, "total_tokens": 101})
         blocked = len(calls) == 1
         return ModelVerdict(blocked=blocked, reason=MODEL_REASON if blocked else None)
 
@@ -165,17 +162,15 @@ def test_cli_uses_same_decision_and_skips_blank_exit(gms, monkeypatch, capsys):
     assert state["calls"] == 0
 
 
-def test_cli_usage_is_always_saved_to_csv(gms, monkeypatch, capsys):
+def test_cli_does_not_print_model_usage(gms, monkeypatch, capsys):
     client, state = gms
     state["usage"] = {"prompt_tokens": 149, "completion_tokens": 4, "total_tokens": 153}
     entries = iter(["test", "/quit"])
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
-    assert cli.run(client, show_usage=True) == 0
+    assert cli.run(client) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[2:] == []
-    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
-        row = next(csv.DictReader(report))
-    assert row["prompt_tokens"] == "149" and row["total_tokens"] == "153"
+    assert not any("usage:" in line or "149" in line for line in lines)
     assert not any(line.startswith("{") for line in lines)
 
 
@@ -208,18 +203,17 @@ def test_raw_sentence_is_preserved_as_user_data(gms, text):
 
 @pytest.mark.parametrize("text", ["샤갈", "샤.갈!", "qudtls", "Q U D T L S", "ｑｕｄｔｌｓ", "tlqkf"])
 @pytest.mark.parametrize("request_type", [InputInspectionRequest, OutputInspectionRequest])
-def test_standalone_terms_are_candidates_and_model_can_allow(gms, text, request_type):
+def test_standalone_terms_block_without_model_call(gms, text, request_type):
     client, state = gms
     service = GuardrailService(client)
     request = request_type(text=text)
     result = service.check_input(request) if request_type is InputInspectionRequest else service.check_output(request)
-    assert result == GuardrailResult(blocked=False, reason=None)
-    assert state["calls"] == 1
-    assert json.loads(state["request"]["messages"][1]["content"])["candidate_terms"]
+    assert result == GuardrailResult(blocked=True, reason=LOCAL_BLOCK_REASON, message=DETECTION_NOTICE)
+    assert state["calls"] == 0
 
 
-def test_artist_question_is_delegated_to_model_with_candidates(gms):
+def test_artist_question_uses_gms_context_inspection(gms):
     client, state = gms
     result = GuardrailService(client).check_input(InputInspectionRequest(text="샤갈의 그림"))
-    assert result.blocked is False  # Mocked model result, not a real quality measurement.
+    assert result.blocked is False  # Mocked verdict, not a quality measurement.
     assert state["calls"] == 1

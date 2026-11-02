@@ -1,6 +1,7 @@
-"""참고 목록에서 문장에 포함된 후보만 찾는다. 차단 여부는 GMS가 판단한다."""
+"""독립된 금칙 표현과 단어 내부의 참고 후보를 구분해 찾는다."""
 
 import json
+import re
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
@@ -27,26 +28,33 @@ def _candidate_terms() -> tuple[tuple[str, str], ...]:
         unique = {}
         for term in terms:
             unique.setdefault(_normalize(term), term)
-        # 긴 표현을 먼저 보내 짧은 부분 일치 후보가 전송 상한을 채우지 않게 한다.
+        # 긴 표현을 먼저 찾아 짧은 부분 일치 항목이 검출 상한을 채우지 않게 한다.
         return tuple(sorted(unique.items(), key=lambda item: (-len(item[0]), item[0])))
     except (OSError, UnicodeError, ValueError, KeyError, TypeError):
         raise AppError("GUARDRAIL_NOT_CONFIGURED", "검사 후보 목록을 읽을 수 없습니다.", 503) from None
 
 
-def find_candidate_terms(text: str) -> list[str]:
+def find_candidate_terms(text: str, *, standalone_only: bool = False) -> list[str]:
     normalized = _normalize(text)
+    boundary_text = unicodedata.normalize("NFKC", text).casefold()
     matches = []
     for term, original in _candidate_terms():
         if term in normalized:
+            if standalone_only:
+                # 문자 사이의 공백·기호 우회는 찾되 다른 단어 내부는 즉시 차단하지 않는다.
+                # 조사·어미가 붙어 경계가 불분명한 표현은 원문과 후보를 GMS에 넘긴다.
+                pattern = r"(?<![^\W_])" + r"[\W_]*".join(map(re.escape, term)) + r"(?![^\W_])"
+                if re.search(pattern, boundary_text) is None:
+                    continue
             matches.append(original)
             if len(matches) == _MAX_CANDIDATES:
                 break
     return matches
 
 
-def build_inspection_payload(text: str) -> str:
-    """원문과 참고 후보를 데이터로 전달한다. 후보가 없어도 검사를 생략하지 않는다."""
+def build_inspection_payload(text: str, *, candidate_terms: list[str] | None = None) -> str:
+    """원문을 보존한다. 이미 찾은 후보를 받으면 목록을 다시 검색하지 않는다."""
     return json.dumps(
-        {"text": text, "candidate_terms": find_candidate_terms(text)},
+        {"text": text, "candidate_terms": find_candidate_terms(text) if candidate_terms is None else candidate_terms},
         ensure_ascii=False,
     )

@@ -4,7 +4,6 @@ import asyncio
 import json
 from contextlib import closing, suppress
 from time import perf_counter
-from uuid import uuid4
 from app.core.errors import AppError
 from app.guardrail.error_notices import print_error_notice
 from app.guardrail.model_client import get_model_client as get_guardrail_model_client
@@ -67,7 +66,7 @@ async def delayed_notice(has_text, *, started, threshold=5):
             "diagnosis": "\uB124\uD2B8\uC6CC\uD06C\u00B7\uACF5\uAE09\uC790 \uB300\uAE30\u00B7\uBAA8\uB378 \uC0DD\uC131 \uC911 \uC5B4\uB290 \uAD6C\uAC04\uC778\uC9C0\uB294 \uD655\uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4."
         }, ensure_ascii=False), flush=True)
 
-async def run(character: str, *, stream: bool = True, opening: bool = True, idle_seconds: float = 60, diagnostics: bool = True, prompt_mode: str = "current", show_metrics: bool = True, show_timing: bool = False):
+async def run(character: str, *, stream: bool = True, opening: bool = True, idle_seconds: float = 60, diagnostics: bool = True, prompt_mode: str = "current", show_metrics: bool = True):
     if prompt_mode != "current":
         raise ValueError("페르소나 대화 규칙은 항상 ON입니다. current만 사용할 수 있습니다.")
     setup_started = perf_counter()
@@ -105,7 +104,6 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
     automatic = True
 
     async def turn(*, text=None, event=None):
-        turn_id = uuid4().hex
         started = perf_counter()
         preview_started = False
         first_text_at = None
@@ -118,7 +116,7 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                 stage = "guardrail_input"
                 check_started = perf_counter()
                 inspection = await asyncio.to_thread(
-                    guardrail.check_input, InputInspectionRequest(text=text), turn_id=turn_id)
+                    guardrail.check_input, InputInspectionRequest(text=text))
                 input_check_ms = (perf_counter() - check_started) * 1000
                 if inspection.blocked:
                     print(inspection.message)
@@ -154,7 +152,7 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                 stage = "guardrail_output"
                 check_started = perf_counter()
                 inspection = await asyncio.to_thread(
-                    guardrail.check_output, OutputInspectionRequest(text=result.text), turn_id=turn_id)
+                    guardrail.check_output, OutputInspectionRequest(text=result.text))
                 output_check_ms += (perf_counter() - check_started) * 1000
                 if not inspection.blocked:
                     break
@@ -239,15 +237,13 @@ def main():
                         help="Persona rules are always ON; only current is supported.")
     parser.add_argument("--hide-metrics", action="store_true",
                         help="Hide timing/token lines for conversation screenshots.")
-    parser.add_argument("--show-timing", action="store_true",
-                        help="Guardrail timings are saved automatically to CSV; no console timing output.")
     args = parser.parse_args()
     if args.idle_seconds < 0:
         parser.error("--idle-seconds must be 0 or greater")
     raise SystemExit(asyncio.run(run(args.character, stream=not args.no_stream,
         opening=not args.no_opening, idle_seconds=args.idle_seconds,
         diagnostics=not args.no_diagnostics, prompt_mode=args.prompt_mode,
-        show_metrics=not args.hide_metrics, show_timing=args.show_timing)))
+        show_metrics=not args.hide_metrics)))
 
 if __name__ == "__main__":
     main()

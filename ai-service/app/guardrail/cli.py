@@ -11,8 +11,8 @@ from app.guardrail.service import GuardrailService
 from app.guardrail.schemas import InputInspectionRequest
 
 
-def run(client: GmsModelClient, *, show_usage: bool = False, show_timing: bool = False) -> int:
-    print("문장 검사: 시간·토큰·판정은 CSV에 자동 저장합니다.")
+def run(client: GmsModelClient) -> int:
+    print("문장 검사: 독립된 금칙 표현은 로컬 차단하고 나머지는 GMS로 검사합니다.")
     print("입력 차단 시 준비된 공지를 표시합니다. /exit 또는 /quit으로 종료")
     service = GuardrailService(client)
     try:
@@ -38,16 +38,14 @@ def run(client: GmsModelClient, *, show_usage: bool = False, show_timing: bool =
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--show-usage", action="store_true", help="호환 옵션: 토큰 사용량은 CSV에 항상 저장")
-    parser.add_argument("--show-timing", action="store_true", help="호환 옵션: 검사 시간은 CSV에 항상 저장")
-    args = parser.parse_args()
+    parser.parse_args()
     try:
         client = get_model_client()
     except AppError as exc:
         print_error_notice(exc)
         return 1
     with closing(client):
-        return run(client, show_usage=args.show_usage, show_timing=args.show_timing)
+        return run(client)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""후보 추출과 전송 데이터만 검증한다. 실제 탐지 정확도 검사가 아니다."""
+"""로컬 목록 매칭과 원문 보존을 검증한다. 실제 모델의 탐지 정확도 검사가 아니다."""
 
 import json
 
@@ -15,8 +15,9 @@ from app.guardrail import term_candidates
     ("샤갈의 그림", "샤갈"),
     ("너 Q U D T L S!", "qudtls"),
     ("ｑｕｄｔｌｓ", "qudtls"),
+    ("샥.알", "샥알"),
 ])
-def test_imported_list_finds_reference_candidates_without_changing_original(text, candidate):
+def test_imported_list_finds_matches_without_changing_original(text, candidate):
     payload = json.loads(term_candidates.build_inspection_payload(text))
     assert payload["text"] == text
     assert candidate in payload["candidate_terms"]
@@ -30,6 +31,30 @@ def test_candidate_count_is_bounded_and_longer_matches_have_priority(monkeypatch
     assert len(matches) == 32
     assert matches[0] == "가" * 40
     assert matches[-1] == "가" * 9
+
+
+@pytest.mark.parametrize("text,candidate", [
+    ("샤갈", "샤갈"), ("운지", "운지"), ("샥알", "샥알"),
+    ("너 샥.알!", "샥알"), ("샥 알", "샥알"),
+    ("너 Q U D T L S!", "qudtls"), ("ｑｕｄｔｌｓ", "qudtls"),
+])
+def test_standalone_match_accepts_separators_without_changing_word_boundaries(text, candidate):
+    assert candidate in term_candidates.find_candidate_terms(text, standalone_only=True)
+
+
+@pytest.mark.parametrize("text", ["라운지", "닭볶음탕", "오늘 닭볶음탕 먹었어", "샤갈의 그림", "샥알이야"])
+def test_partial_word_match_is_only_a_context_candidate(text):
+    assert term_candidates.find_candidate_terms(text)
+    assert term_candidates.find_candidate_terms(text, standalone_only=True) == []
+
+
+def test_partial_candidates_do_not_hide_standalone_match_after_candidate_cap(monkeypatch):
+    entries = tuple(("word" + str(number), "word" + str(number)) for number in range(40))
+    entries += (("bad", "bad"),)
+    monkeypatch.setattr(term_candidates, "_candidate_terms", lambda: entries)
+    text = " ".join("prefix" + term for term, _ in entries[:-1]) + " bad"
+    assert "bad" not in term_candidates.find_candidate_terms(text)
+    assert term_candidates.find_candidate_terms(text, standalone_only=True) == ["bad"]
 
 
 @pytest.mark.parametrize("content", ["not json", '{"candidate_terms":[]}', '{"candidate_terms":[null]}'])
