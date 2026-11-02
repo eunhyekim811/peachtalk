@@ -18,6 +18,7 @@ import com.peachfive.peachtalk.subscription.repository.PlanRepository;
 import com.peachfive.peachtalk.subscription.repository.SubscriptionRepository;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -40,6 +41,7 @@ class SubscriptionRepositoryTest {
     @Autowired private SubscriptionRepository subscriptionRepository;
     @Autowired private DailyUsageRepository dailyUsageRepository;
     @Autowired private PaymentRepository paymentRepository;
+    @Autowired private EntityManager entityManager;
 
     // 이메일·닉네임이 기존 데이터와 겹치지 않는 테스트 회원
     private Long newMemberId() {
@@ -59,6 +61,19 @@ class SubscriptionRepositoryTest {
         List<Plan> plans = planRepository.findAllByActiveTrueOrderByMonthlyPriceAsc();
 
         assertThat(plans).extracting(Plan::getCode).containsExactly("FREE", "PRO", "MAX");
+    }
+
+    @Test
+    void planOnSale_isFound_butMissingOrStoppedPlanIsNot() {
+        assertThat(planRepository.findByCodeAndActiveTrue("PRO")).get()
+                .extracting(Plan::getMonthlyPrice).isEqualTo(4900);
+        assertThat(planRepository.findByCodeAndActiveTrue("NOPE")).isEmpty();
+
+        // 판매 중지 (테스트 끝나면 롤백)
+        entityManager.createNativeQuery("UPDATE plans SET active = false WHERE code = 'MAX'").executeUpdate();
+        entityManager.clear();
+
+        assertThat(planRepository.findByCodeAndActiveTrue("MAX")).isEmpty();
     }
 
     @Test
