@@ -1,0 +1,72 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const root = path.join(__dirname, '..');
+function compile(file, requireModule) {
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
+  }).outputText;
+  new Function('require', 'module', 'exports', code)(requireModule, module, module.exports);
+  return module.exports;
+}
+const assets = compile('src/assets/cinemaCharacters.ts', file => path.resolve(root, 'src/assets', file));
+function harness() {
+  const slots = [];
+  let cursor = 0;
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState: initial => { const i = cursor++; if (!(i in slots)) slots[i] = initial;
+      return [slots[i], value => { slots[i] = value; }]; },
+    useEffect: () => {},
+  };
+  const { CinemaChatView } = compile('src/components/chat/CinemaChatView.tsx', name => {
+    if (name === 'react') return React;
+    if (name === 'react-native') return { ...Object.fromEntries(['View', 'Image', 'Pressable', 'ScrollView', 'TouchableOpacity'].map(x => [x, x])),
+      StyleSheet: { create: value => value, absoluteFill: {} } };
+    if (name === '../../assets/cinemaCharacters') return assets;
+    if (name === '../../theme/colors') return { colors: {} };
+    return new Proxy({}, { get: (_, key) => key });
+  });
+  return (messages, isLoading = false) => {
+    cursor = 0;
+    return CinemaChatView({ character: { id: '1', code: 'ayaa', name: '아야' }, user: { name: '팬' },
+      settings: {}, messages, isLoading, onRetry() {}, onLongPress() {}, onPlayAudio() {} });
+  };
+}
+function find(tree, predicate) {
+  if (!tree || typeof tree !== 'object') return undefined;
+  return predicate(tree) ? tree : tree.children?.flat(Infinity).map(child => find(child, predicate)).find(Boolean);
+}
+const portrait = tree => find(tree, node => node.type === 'CinemaCharacterPortrait').props;
+const message = (id, emotion, sender = 'ai') => ({ id, emotion, sender, text: id, voiceState: 'none', status: 'sent' });
+
+test('cinema passes each server emotion to the matching portrait and removes manual controls', () => {
+  for (const [index, emotion] of assets.CINEMA_EXPRESSION_KEYS.entries()) {
+    const tree = harness()([message('10', emotion)]);
+    assert.equal(portrait(tree).expression, index);
+    assert.equal(find(tree, node => String(node.props.accessibilityLabel).includes('표정')), undefined);
+    assert.doesNotMatch(JSON.stringify(tree), /표정 수동 선택|표정 선택/);
+  }
+});
+
+test('old-message navigation and updated metadata use the displayed message expression', () => {
+  const render = harness();
+  const messages = [message('10', 'happy'), message('11', 'worried')];
+  let tree = render(messages);
+  assert.equal(portrait(tree).expression, 3);
+  find(tree, node => node.props.accessibilityLabel === '이전 대사').props.onPress();
+  assert.equal(portrait(render(messages)).expression, 1);
+  messages[0] = message('10', 'shy');
+  assert.equal(portrait(render(messages)).expression, 2);
+});
+
+test('missing or unknown emotion, user messages and reply waiting use neutral', () => {
+  for (const emotion of [undefined, null, 'unknown']) {
+    assert.equal(portrait(harness()([message('10', emotion)])).expression, 0);
+  }
+  assert.equal(portrait(harness()([message('10', 'happy', 'user')])).expression, 0);
+  assert.equal(portrait(harness()([message('10', 'happy')], true)).expression, 0);
+});
