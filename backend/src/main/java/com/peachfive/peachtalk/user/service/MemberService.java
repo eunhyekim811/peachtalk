@@ -4,6 +4,7 @@ import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.common.storage.ImageFile;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
+import com.peachfive.peachtalk.subscription.service.SubscriptionWithdrawalService;
 import com.peachfive.peachtalk.user.dto.MemberResponse;
 import com.peachfive.peachtalk.user.dto.UpdateMemberRequest;
 import com.peachfive.peachtalk.user.dto.WithdrawMemberRequest;
@@ -35,11 +36,13 @@ public class MemberService {
     private final RefreshTokenService refreshTokenService;
     private final AiMemberEventClient aiMemberEventClient;
     private final MemberAccessService memberAccessService;
+    private final SubscriptionWithdrawalService subscriptionWithdrawalService;
 
     public MemberService(MemberRepository memberRepository, SubscriptionService subscriptionService,
                          MemberImageService memberImageService, PasswordEncoder passwordEncoder,
                          RefreshTokenService refreshTokenService, AiMemberEventClient aiMemberEventClient,
-                         MemberAccessService memberAccessService) {
+                         MemberAccessService memberAccessService,
+                         SubscriptionWithdrawalService subscriptionWithdrawalService) {
         this.memberRepository = memberRepository;
         this.subscriptionService = subscriptionService;
         this.memberImageService = memberImageService;
@@ -47,6 +50,7 @@ public class MemberService {
         this.refreshTokenService = refreshTokenService;
         this.aiMemberEventClient = aiMemberEventClient;
         this.memberAccessService = memberAccessService;
+        this.subscriptionWithdrawalService = subscriptionWithdrawalService;
     }
 
     // AUTH-5 내 정보 조회
@@ -93,8 +97,11 @@ public class MemberService {
     // 검사 순서: 회원 확인(없음·탈퇴 401) → 비밀번호(틀리면 400) → 유료 구독 확인(미확인 409)
     //  - 이용 제한 회원도 탈퇴할 수 있다
     //  - 비밀번호를 먼저 보는 이유: 본인 확인 전에는 구독 여부를 알려 주지 않는다
-    // 트랜잭션 안: 상태·탈퇴 시각·사유 저장, 이미지 키 비우기
-    // 커밋 후: 이미지 파일 삭제(MemberImageService), Refresh Token 전체 삭제, AI 서비스에 탈퇴 알림
+    // 트랜잭션 안: 자동 갱신 계약 종료(WITHDRAWN), 상태·탈퇴 시각·사유 저장, 이미지 키 비우기
+    //  - 계약 종료는 비밀번호 확인 직후, 유료 구독 확인보다 먼저 한다
+    //    회원 결제 행(payment_customers)을 잠그므로 구독 시작이 진행 중이면 끝날 때까지 기다린 뒤 구독 여부를 본다
+    //    → 방금 시작된 유료 구독도 확인(409) 대상이 된다. 409로 끝나면 계약 종료도 함께 롤백된다
+    // 커밋 후: 이미지 파일 삭제(MemberImageService), Refresh Token 전체 삭제, AI 서비스에 탈퇴 알림, 저장 카드(빌링키) 삭제
     //  - 커밋 후 작업이 실패해도 탈퇴는 되돌리지 않고 로그만 남긴다 (탈퇴 회원은 이미 로그인·재발급이 막혀 있다)
     @Transactional
     public void withdraw(Long memberId, WithdrawMemberRequest request) {
@@ -104,6 +111,7 @@ public class MemberService {
         if (!passwordEncoder.matches(request.password(), member.getPasswordHash())) {
             throw new BusinessException(ErrorCode.PASSWORD_MISMATCH);
         }
+        subscriptionWithdrawalService.endContractOnWithdrawal(memberId);
         if (subscriptionService.hasActivePaidSubscription(memberId) && !request.isActiveSubscriptionConfirmed()) {
             throw new BusinessException(ErrorCode.ACTIVE_SUBSCRIPTION_NOT_CONFIRMED);
         }
@@ -130,6 +138,12 @@ public class MemberService {
                 } catch (RuntimeException e) {
                     // 나중에 다시 보낼 수 있도록 회원 ID와 탈퇴 시각을 남긴다
                     log.warn("AI 서비스 탈퇴 알림 실패 memberId={}, withdrawnAt={}: {}", memberId, withdrawnAt, e.toString());
+                }
+                try {
+                    // 카드별 실패는 안에서 로그로 처리한다. 여기서는 예상 못 한 오류만 막는다
+                    subscriptionWithdrawalService.deleteAllCardsAfterWithdrawal(memberId);
+                } catch (RuntimeException e) {
+                    log.warn("탈퇴 회원 카드 삭제 실패 memberId={}: {}", memberId, e.toString());
                 }
             }
         });

@@ -2,6 +2,7 @@ package com.peachfive.peachtalk.subscription.service;
 
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
@@ -31,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 // SUB-4 구독 시작 (첫 결제)
 // 주문(PAY-1)에서 정한 금액을 새 카드 또는 저장 카드로 결제하고, 승인되면 계약·결제·이용 기간을 저장한다
-// 이용 제한 회원(403) 확인은 컨트롤러에서 MemberAccessChecker로 한다
+// 이용 제한 회원(403) 확인은 컨트롤러에서 MemberAccessChecker로 하고, 회원 잠금 뒤에 한 번 더 한다 (탈퇴와 동시 요청 대비)
 //
 // 같은 회원의 요청은 customerKey 행을 잠가서 한 번에 하나씩 처리한다 (버튼 연타, 다른 주문 동시 요청 모두)
 //
@@ -55,6 +56,7 @@ public class SubscriptionStartService {
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionService subscriptionService;
     private final PaymentGateway paymentGateway;
+    private final MemberAccessChecker memberAccessChecker;
     private final Clock clock;
 
     public SubscriptionStartService(PaymentCustomerRepository paymentCustomerRepository,
@@ -65,6 +67,7 @@ public class SubscriptionStartService {
                                     SubscriptionRepository subscriptionRepository,
                                     SubscriptionService subscriptionService,
                                     PaymentGateway paymentGateway,
+                                    MemberAccessChecker memberAccessChecker,
                                     Clock clock) {
         this.paymentCustomerRepository = paymentCustomerRepository;
         this.paymentRepository = paymentRepository;
@@ -74,6 +77,7 @@ public class SubscriptionStartService {
         this.subscriptionRepository = subscriptionRepository;
         this.subscriptionService = subscriptionService;
         this.paymentGateway = paymentGateway;
+        this.memberAccessChecker = memberAccessChecker;
         this.clock = clock;
     }
 
@@ -84,6 +88,10 @@ public class SubscriptionStartService {
         // 1. 회원 잠금. customerKey가 없으면 주문(PAY-1)을 한 적이 없는 회원 → 주문도 없다
         PaymentCustomer customer = paymentCustomerRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
+        // 잠근 뒤 회원 상태를 다시 본다 (컨트롤러 확인 뒤 잠금을 기다리는 사이 탈퇴가 끝났을 수 있다)
+        // 탈퇴도 같은 행을 잠그므로, 여기서 탈퇴가 안 보이면 이 요청이 끝날 때까지 탈퇴는 기다린다
+        // 확인하지 않으면 탈퇴 회원에게 결제하고 새 계약을 만든다 (S15P31C109-231)
+        memberAccessChecker.checkUsable(memberId);
 
         // 2. 주문 확인. 잠근 뒤에 읽으므로 앞선 요청이 끝낸 결과가 보인다
         Payment order = findMyFirstPaymentOrder(memberId, request.orderId());
