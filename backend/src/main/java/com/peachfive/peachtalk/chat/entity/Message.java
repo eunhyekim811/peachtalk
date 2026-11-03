@@ -44,8 +44,19 @@ public class Message {
     @Column(name = "emotion", length = 20)
     private MessageEmotion emotion;
 
+    // 앱이 보낸 메시지 ID (V9). 같은 메시지 재시도를 알아보는 데 쓴다. USER 메시지만 채우고 나머지는 null
+    @Column(name = "client_message_id", length = 100)
+    private String clientMessageId;
+
     protected Message() {
         // JPA가 사용하는 기본 생성자
+    }
+
+    // 앱에서 온 사용자 메시지
+    public static Message user(Long conversationId, String text, String clientMessageId) {
+        Message message = new Message(conversationId, MessageRole.USER, text);
+        message.clientMessageId = clientMessageId;
+        return message;
     }
 
     public Message(Long conversationId, MessageRole role, String text) {
@@ -93,5 +104,9 @@ public class Message {
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public String getClientMessageId() {
+        return clientMessageId;
     }
 }

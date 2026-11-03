@@ -4,6 +4,7 @@ import com.peachfive.peachtalk.chat.entity.Message;
 import com.peachfive.peachtalk.chat.entity.MessageRole;
 import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -35,6 +36,12 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
     List<Message> searchByText(Long conversationId, String keyword, Long cursor, int limit);
 
     boolean existsByIdAndConversationId(Long id, Long conversationId);
+
+    // 같은 메시지 재시도 확인 (216): 이 대화방에 같은 clientMessageId로 저장된 사용자 메시지
+    Optional<Message> findByConversationIdAndClientMessageId(Long conversationId, String clientMessageId);
+
+    // 기준 메시지 바로 뒤 메시지 하나 (상태 무관). 재시도 때 사용자 메시지 뒤에 AI 답변이 있는지 볼 때 쓴다
+    Optional<Message> findFirstByConversationIdAndIdGreaterThanOrderByIdAsc(Long conversationId, Long afterMessageId);
 
     // 안 읽은 수: 기준 메시지보다 뒤(id가 큰) 메시지 중 역할·상태가 맞는 것의 개수
     long countByConversationIdAndRoleAndStatusAndIdGreaterThan(
