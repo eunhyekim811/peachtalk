@@ -22,6 +22,7 @@ import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
@@ -78,10 +79,37 @@ public class ChatService {
 
     private SendMessageResponse reply(Long memberId, Character character, Conversation conversation,
                                       SendMessageRequest request) {
-        Long characterId = character.getId();
+        // 같은 clientMessageId로 다시 온 요청(재시도)은 저장된 상태를 보고 처리한다 (S15P31C109-216)
+        Optional<Message> retried = messageRepository
+                .findByConversationIdAndClientMessageId(conversation.getId(), request.clientMessageId());
+        if (retried.isPresent()) {
+            return retry(memberId, character, conversation, retried.get(), request.clientMessageId());
+        }
         Message userMessage = messageRepository.save(
-                new Message(conversation.getId(), MessageRole.USER, request.text()));
+                Message.user(conversation.getId(), request.text(), request.clientMessageId()));
+        return answer(memberId, character, conversation, userMessage, request.clientMessageId());
+    }
 
+    // 재시도 처리 (설계 문서 2절 표). 사용자 메시지는 다시 저장하지 않는다
+    // - 차단된 메시지: 다시 검사하지 않고 저장된 차단 결과로 응답
+    // - 바로 뒤에 AI 답변이 있음: FastAPI를 부르지 않고 저장된 두 메시지로 응답 (처음 성공했을 때와 같은 본문)
+    // - 답변 없음(지난번 시간 초과·오류): 같은 메시지 ID로 FastAPI만 다시 호출. ID가 같아야 기억 작업이 중복되지 않는다
+    private SendMessageResponse retry(Long memberId, Character character, Conversation conversation,
+                                      Message userMessage, String clientMessageId) {
+        if (userMessage.getStatus() == MessageStatus.BLOCKED) {
+            throw new BusinessException(ErrorCode.MESSAGE_BLOCKED);
+        }
+        Optional<Message> next = messageRepository
+                .findFirstByConversationIdAndIdGreaterThanOrderByIdAsc(conversation.getId(), userMessage.getId());
+        if (next.isPresent() && next.get().getRole() == MessageRole.ASSISTANT) {
+            return toResponse(clientMessageId, character.getId(), userMessage, next.get());
+        }
+        return answer(memberId, character, conversation, userMessage, clientMessageId);
+    }
+
+    // FastAPI에 답변을 요청하고 결과를 저장한다
+    private SendMessageResponse answer(Long memberId, Character character, Conversation conversation,
+                                       Message userMessage, String clientMessageId) {
         AiChatResponse response = aiClient.chat(toAiRequest(memberId, character, userMessage));
         if (AiChatResponse.BLOCKED.equals(response.result())) {
             handleBlocked(response.blocked(), userMessage);
@@ -93,8 +121,13 @@ public class ChatService {
                 response.answer().text(), MessageEmotion.from(response.answer().emotion())));
         chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId()); // 정상 응답 받고 ai 메시지 저장했으면 그 메시지는 읽음 처리
 
+        return toResponse(clientMessageId, character.getId(), userMessage, aiMessage);
+    }
+
+    private static SendMessageResponse toResponse(String clientMessageId, Long characterId,
+                                                  Message userMessage, Message aiMessage) {
         return new SendMessageResponse(
-                request.clientMessageId(),
+                clientMessageId,
                 ChatMessageResponse.from(userMessage, characterId),
                 ChatMessageResponse.from(aiMessage, characterId));
     }
