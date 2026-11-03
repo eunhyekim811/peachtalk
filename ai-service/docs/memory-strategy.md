@@ -2,7 +2,7 @@
 
 - 관련 Jira: [S15P31C109-120](https://ssafy.atlassian.net/browse/S15P31C109-120)
 - 담당: 윤성용
-- 상태: v1.3 (2026-10-30). 이 문서가 장기기억의 **설계 기준**이다. 기존 `memory-schema.md`(-31)·`memory-context-contract.md`(-32)·`memory-eval-guide.md`(-33)와 어긋나는 부분은 이 문서를 따르고, 세 문서의 갱신은 S15P31C109-144에서 한다.
+- 상태: v1.4 (2026-11-03). 이 문서가 장기기억의 **설계 기준**이다. 기존 `memory-schema.md`(-31)·`memory-context-contract.md`(-32)·`memory-eval-guide.md`(-33)와 어긋나는 부분은 이 문서를 따르고, 세 문서의 갱신은 S15P31C109-144에서 한다.
 - 근거: 아키텍처 v3(`docs/architecture/architecture_latest.md`, `chat-flow_latest.png`), 중복 요청 차단 설계(`backend/docs/chat-duplicate-request.md`, -119), 팀 설명용 설명서 4판, 설계대로 만든 시제품을 실제 LLM으로 돌린 검증(§9).
 - "미확정"이라고 적은 것은 담당자 확인 전이다. 확정처럼 읽지 않는다.
 - 그림(`docs/memory/`, 설명용 설계도. 구현 완료 상태가 아님):
@@ -100,7 +100,7 @@ registered ─(응답 반환)─▶ queued ─(워커 집음)─▶ running ─�
 
 - 출력 차단은 사용자 메시지가 정상이므로 작업을 유지한다. 입력 차단은 작업을 만들지 않는다.
 - "저장할 것 없음"도 `done`이다. 실패가 아니다.
-- `queued` 전환을 FastAPI가 반환 직후 스스로 하는지, Spring 신호를 받는지는 -85 미확정. 필수로 가정하지 않는다. -229 구현은 FastAPI가 응답 직후 스스로 바꾸는 쪽(`mark_queued_later`)을 기본으로 두고, 신호 방식은 `mark_queued`를 라우터에서 부르면 된다.
+- `queued` 전환은 FastAPI가 응답 직전에 스스로 한다(`mark_queued_later`, -151 구현. -85에서 확인, 2026-11-02 실제 재생 5턴 모두 응답 뒤 3~6초에 전환). Spring의 저장 완료 신호는 쓰지 않는다. 신호 방식이 필요해지면 `mark_queued`를 라우터에서 부르면 된다.
 
 ## 3. 예시 대화
 
@@ -304,7 +304,7 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 
 버전 재확인만으로는 "취소됐어"가 아직 작업에 머물러 있을 때를 못 잡는다. 그래서 둘째 조건이 있다. 확인 직후 새 메시지가 들어오는 틈은 FastAPI 혼자 못 막고, 접수·등록·발송 결정의 순서를 배치 연동 계약(오양호)으로 정한다.
 
-## 7. 아키텍처 v3·-119와의 정합, -85에 요구할 것
+## 7. 아키텍처 v3·-119와의 정합, -85 확인 결과
 
 | v3·-119 전제 | 이 설계에서 |
 | --- | --- |
@@ -314,14 +314,16 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | 입력·출력 안전성은 FastAPI, 차단 상태 변경은 Spring | 입력 차단: 작업·검색 없음. 출력 차단: 작업 유지 |
 | AI 답변 저장은 Spring | 워커는 요청에 실려 온 payload만 쓴다 |
 
--85 계약에 기억 쪽이 요구하는 것:
+-85 계약에 기억 쪽이 요구했던 것과 결론 (2026-11-03, 코드와 -241 실제 재생으로 확인. 자세한 근거는 `memory-context-contract.md` 10절):
 
-- 현재 메시지의 `message_id`(BIGINT)와 시각. 이력의 각 항목에 `message_id`·역할(user/assistant)·본문·시각. 텍스트만 오면 추출 근거를 못 남긴다.
-- `request_id`. -119의 `clientMessageId`를 그대로 쓰는 안을 제안.
-- 20턴의 정확한 정의(완료된 쌍 20개 + 현재 메시지).
-- 답변 LLM 실패·차단 메시지일 때 작업을 어떻게 둘지. `queued` 전환 시점과 주체.
-- `user_id`·`character_id` 타입(현재 가정 BIGINT).
-- 설정 화면에서의 기억 삭제 경로가 있다면 그 요청 형식. 회원 탈퇴 시 ai 스키마 정리 호출.
+| 요구 | 결론 |
+| --- | --- |
+| 현재 메시지의 `message_id`(BIGINT)와 시각, 이력 각 항목의 `message_id`·역할·본문·시각 | **확인.** -118 계약 `ChatMessage{id, role, text, createdAt}`으로 온다. `createdAt`은 시간대 포함 |
+| `request_id`(-119의 `clientMessageId`를 쓰는 안) | **비워 둔다.** -216 설계가 같은 `clientMessageId`를 메시지 한 번만 저장하고 답변이 없을 때만 같은 메시지 ID로 FastAPI를 다시 부르므로, (user, character, message) 유일 제약으로 충분하다 |
+| 20턴의 정확한 정의 | **확인.** "완료된 쌍 20개"가 아니라 **정상 메시지 40개**: 차단 제외, ID 오름차순, 대화방 첫인사(assistant) 포함, 쌍 완결 요구 없음 |
+| 답변 LLM 실패·차단 메시지일 때 작업, `queued` 전환 주체 | **확인.** 입력 차단은 작업 없음, 출력 차단은 유지 후 `queued`. LLM 실패는 `registered`로 남아 600초 뒤 회수. `queued` 전환은 FastAPI가 응답 직전 스스로(`mark_queued_later`, -151). Spring 신호 없음 |
+| `user_id`·`character_id` 타입 | **확인.** Spring `Long` → BIGINT |
+| 설정 화면의 기억 삭제 경로, 회원 탈퇴 시 ai 스키마 정리 | **미확정.** -239로 분리 |
 
 ## 8. 기존 문서의 미확정 4개
 
@@ -330,7 +332,7 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | 메시지 ID가 대화 순서를 보장하는지 | **닫힘.** 보장. 별도 순번 없음 | v3·-119: 답변 생성 중 새 메시지 거절 |
 | FastAPI가 public 메시지 테이블을 직접 읽는지 | **닫힘.** 읽지 않음 | v3 |
 | public 테이블과의 외래키 | **닫힘.** 걸지 않음 | 소유 분리, FastAPI가 public에 접근하지 않음 |
-| `source_message_id`·`user_id`·`character_id` 타입 | 메시지 ID는 BIGINT **확인**. user_id·character_id는 BIGINT **가정**, -85에서 확정 | 추측을 확정으로 쓰지 않는다 |
+| `source_message_id`·`user_id`·`character_id` 타입 | **닫힘.** 셋 다 BIGINT. Spring `AiChatRequest`의 `Long`(-85, 2026-11-02 확인) | 추측을 확정으로 쓰지 않는다 |
 
 ## 9. 검증에서 나온 보완 사항
 
@@ -377,14 +379,14 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | -79 | 추출(§4). 적용은 하지 않고 결과만 반환. 2026-10-30 구현: `app/memory/extraction.py`(규칙·게이트·후보 5건·추출·검증, `extract()`), `llm.py`(페르소나 공통 GMS 클라이언트 재사용, 단계별 모델·주소·프로토콜 설정), `prompts.py`. 디버깅용 `POST /memory/extract`. 실제 호출 1회 결과 `eval/results/extraction-sample-2026-10-30.md`(학습 예시 5개 전부 기대와 일치, 게이트 luna 평균 1.9s·추출 Sonnet 평균 4.4s). 워커 연결·보류 후보 제공 계약은 후속 |
 | -81 | 선제발화 확인(§6.4) |
 | -228 | 응답 뒤 추출·적용 최소판. 2026-10-30 구현: `app/memory/worker.py`. `/chat` 요청(-118)의 현재 메시지·이력 → `ExtractionInput`(`extraction_input_from_chat`), `run_after_reply`가 추출 → `apply_candidate`(create/correct/cancel/done/delete, 보류 delete는 건너뜀) → 로그. 실패는 삼킨다. 재처리 방지는 "그 메시지로 만든 버전·마지막 반영 표시"로. 연결은 페르소나 `/chat`(-151)에서 `background_tasks.add_task` 한 줄. 한계: 응답 뒤 서버 사망 시 유실, 순차 처리 없음(순서 검사가 안전망) |
-| -229 | 작업 테이블 `memory_jobs`·워커 루프·lease·재시도·`registered → queued` 회수·미해결 작업 조회(§2·§5.3·§5.4). -228을 대체. 2026-10-30 구현: 마이그레이션 0005, `app/memory/jobs.py`. 등록 `register_job`(같은 메시지는 한 행), `mark_queued`/`mark_queued_later`, `claim_next`(queued 또는 때가 된 retry 중, 같은 범위에 앞선 미완료 작업이 없는 것만. SKIP LOCKED), `process_job`(추출은 잠금 밖, 작업 행 잠금 → 적용 → result·payload 비움·done을 한 트랜잭션: 연결에 묶은 저장점 세션), `record_failure`(retry는 `30초 × 시도`, 3회 초과 failed), `recover_stale`(registered 600초·lease 120초 초과 → queued), `has_unfinished_jobs`(-81용), `run_once`/`run_worker_loop`. 설정 `MEMORY_WORKER_ENABLED`로 FastAPI 안에서 돌리거나 `python -m app.memory.jobs`로 별도 실행. 가정: queued 전환은 FastAPI가 응답 직후 스스로(-85 미확정), 실행 형태는 인프라 합의 전 |
+| -229 | 작업 테이블 `memory_jobs`·워커 루프·lease·재시도·`registered → queued` 회수·미해결 작업 조회(§2·§5.3·§5.4). -228을 대체. 2026-10-30 구현: 마이그레이션 0005, `app/memory/jobs.py`. 등록 `register_job`(같은 메시지는 한 행), `mark_queued`/`mark_queued_later`, `claim_next`(queued 또는 때가 된 retry 중, 같은 범위에 앞선 미완료 작업이 없는 것만. SKIP LOCKED), `process_job`(추출은 잠금 밖, 작업 행 잠금 → 적용 → result·payload 비움·done을 한 트랜잭션: 연결에 묶은 저장점 세션), `record_failure`(retry는 `30초 × 시도`, 3회 초과 failed), `recover_stale`(registered 600초·lease 120초 초과 → queued), `has_unfinished_jobs`(-81용), `run_once`/`run_worker_loop`. 설정 `MEMORY_WORKER_ENABLED`로 FastAPI 안에서 돌리거나 `python -m app.memory.jobs`로 별도 실행. queued 전환은 FastAPI가 응답 직후 스스로(-85 확인, -151 구현), 실행 형태는 인프라 합의 전(-236) |
 | 신규(미생성) | 삭제 잔존물·회원 탈퇴(§5.5), 벡터 백필 |
 
 ## 12. 미확정 항목과 담당
 
 | 항목 | 누구와 |
 | --- | --- |
-| -85 계약(§7 요구 목록), 배치 발송 순서 보장, 시각 없는 일정의 발송 시각 | 오양호 |
+| 배치 발송 순서 보장, 시각 없는 일정의 발송 시각 (-85 §7 요구 목록은 2026-11-03 확인으로 닫힘) | 오양호 |
 | MemoryFact `event_state`, `event_date`+`event_time`(시각 없는 일정의 말하기), 보류 표시, truncated 뜻, 지금 시각 전달 | 김신정 |
 | 사연 범위: 사용자 확인 사연만인지, 캐릭터 발화를 따로 기록할지 | 팀 |
 | 캐릭터 간 기억 공유 | 팀·기업 |
@@ -400,3 +402,4 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | v1.1 | 2026-10-28 | 직접 그린 플로우 차트 한 장을 기준 그림으로 추가(기존 4장은 보조). `event_at`+`time_precision`을 `event_date`+`event_time`으로. 작업 등록 때 payload에 원문을 복사하는 이유와 done 시 비움을 명시 |
 | v1.2 | 2026-10-30 | -82 결과 반영. 임베딩 모델 확정(GMS `text-embedding-3-small`), 거리 하한 0.70 제안·지름길 미적용, 분포 겹침과 놓치는 유형(상위어 간격)·대응 후보 기록(§6.1·§10·§11·§12) |
 | v1.3 | 2026-10-30 | -79 결과 반영. §4.2 후보 수집에 5건 이하 임베딩 생략, §4.3에 되풀이 값 처리·확신도 하한·같은 사건 중복 후보 규칙 추가, §11 -79 구현 내용·실제 호출 결과 링크 |
+| v1.4 | 2026-11-03 | -85 잔여 항목 확인 반영. §2 `queued` 전환 주체 확정, §7 요구 목록을 결론 표로, §8 ID 타입 닫힘, §11·§12의 -85 미확정 표기 정리. 근거는 -151 구현과 -241 실제 재생 |

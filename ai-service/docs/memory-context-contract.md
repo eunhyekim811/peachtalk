@@ -2,7 +2,7 @@
 
 - 관련 Jira: [S15P31C109-32](https://ssafy.atlassian.net/browse/S15P31C109-32) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신)
 - 제공: 윤성용(기억) / 사용: 김신정(페르소나·답변 생성)
-- 상태: v2.2 (2026-10-30). **설계 기준은 `memory-strategy.md`(v1.3)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다.
+- 상태: v2.3 (2026-11-03). **설계 기준은 `memory-strategy.md`(v1.4)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다. Spring ↔ FastAPI 연동에서 확인된 항목은 10절.
 - 코드: `app/memory/schemas.py` (`ContextRequest`, `MemoryContext`, `MemoryFact`), 조회 함수는 `app/memory/context.py`의 `get_context` (-149 기본 경로, -80에서 의미 검색·거리 하한 연결). -146에서 이 문서의 필드(`event_date`·`event_time`·`event_state`)에 맞췄다. JSON에서 `event_time`은 `"14:00"`(시:분)으로 나간다.
 
 ## 1. 호출 방식
@@ -241,6 +241,24 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 - 모델 연결 후 예산 기본값 재조정 (거리 하한은 -82에서 0.70 제안, 전략 §6.1. 페르소나 쪽 계약은 바뀌지 않는다)
 - 보류(`pending_review`)를 사용자에게 되묻는 형식
 
+## 10. Spring ↔ FastAPI 연동에서 확인된 것 (-85, 2026-11-03)
+
+-85가 열어 두었던 네 항목을 코드와 실제 재생(-241, 2026-11-02: dev + -151을 Spring `AI_CLIENT=fastapi`로 5턴)으로 확인했다. 질문이 아니라 기록이며, 담당자가 다르게 갈 계획이면 이 절을 고친다.
+
+| 항목 | 확인 내용 | 근거 |
+| --- | --- | --- |
+| 재시도 때 메시지 ID | 같은 `clientMessageId`는 사용자 메시지를 한 번만 저장하고(대화방 × clientMessageId 고유 인덱스), 답변이 이미 있으면 FastAPI를 다시 부르지 않는다. 답변이 없을 때만 **같은 메시지 ID**로 FastAPI를 다시 부른다. 기억 작업은 (user, character, message) 유일이라 두 번째 호출은 기존 행을 돌려받는다(`existing=true`). `request_id`는 비워 둔다 | -216 설계(오양호, 구현 전). `jobs.register_job` 유일 제약, `mark_queued`는 registered가 아니면 건드리지 않음 |
+| `queued` 전환 주체 | FastAPI가 응답 직전에 스스로 `BackgroundTasks`로 `mark_queued_later`를 부른다. Spring의 저장 완료 신호는 없다. 응답 뒤 3~6초에 전환됐다 | -151 `app/persona/chat_service.py`, -241 재생 5/5 턴 |
+| "최근 20턴"의 정의 | 상태가 정상(`NORMAL`)인 메시지만(차단 제외), 메시지 ID 오름차순, 최대 40개(Spring `AI_HISTORY_LIMIT` = FastAPI `MAX_HISTORY_MESSAGES`), 대화방을 열 때 Spring이 넣는 캐릭터 첫인사(assistant)를 포함. 쌍 완결은 요구하지 않는다(출력 차단 뒤 user가 연속될 수 있음). 시각은 시간대가 붙은 ISO 문자열 | Spring `ChatService.toAiRequest`, FastAPI `ChatRequest.validate_messages`, -241 요청 본문 |
+| ID 타입과 순서 | `userId`·`characterId`·메시지 `id`는 Spring `Long` → BIGINT. 이력 순서는 Spring 쿼리가 ID 기준으로 보장하고 FastAPI도 ID로만 순서를 검사한다(시각은 쓰지 않음) | Spring `AiChatRequest`, FastAPI `PositiveId` |
+
+덧붙여 확인된 동작:
+
+- 입력 차단이면 작업을 만들지 않는다(검사가 등록보다 앞). 출력 차단이면 작업을 유지하고 `queued`로 보낸다.
+- 답변 LLM이 실패하면(503·504·502) 작업은 `registered`로 남고, `recover_stale`이 600초 뒤 `queued`로 회수한다. 사용자 메시지는 Spring에 이미 저장돼 있으므로 그 기억은 남기는 쪽을 택했다.
+- 작업 등록 실패는 503 `MEMORY_JOB_UNAVAILABLE`로 대화를 막는다. 조회 실패는 `unavailable`로 내려간다. 이 비대칭의 운영 정책은 -235.
+- 회원 탈퇴 시 `ai` 스키마 정리 계약은 -239로 분리했다.
+
 ## 변경 이력
 
 | 버전 | 일자 | 내용 |
@@ -249,3 +267,4 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 | v2 | 2026-10-28 | `memory-strategy.md` v1.1에 맞춤(-144). `event_at` → `event_date`+`event_time`, `event_state`·`episode` 추가, `empty`·`truncated` 뜻, 프롬프트 지침(지금 시각, 최근 대화 우선), 선제발화용 `query=None` 조회, 비동기 반영에 따른 보장 범위 |
 | v2.1 | 2026-10-30 | -149 구현에 맞춤. 호출 예시를 `app.memory.context.get_context(session, request, now=None)`로, HTTP 쿼리 인자 명시, 임베딩 없는 임시 정책(최근 언급순) 설명 추가. 필드는 그대로 |
 | v2.2 | 2026-10-30 | -80 구현에 맞춤. `embedder` 인자, 질문 임베딩 비용 조건, 의미 검색 실패 시 동작(최근 언급순, unavailable 아님), 벡터 없는 기억의 노출 경로. 필드는 그대로 |
+| v2.3 | 2026-11-03 | -85 잔여 항목을 10절에 기록. 재시도 메시지 ID(-216 설계), `queued` 전환 주체(-151), 20턴 정의, ID 타입. 코드와 -241 실제 재생으로 확인. 필드는 그대로 |
