@@ -4,6 +4,8 @@ import {
   View,
   StyleSheet,
   ScrollView,
+  TextInput,
+  Linking,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -14,6 +16,8 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { SettingsRow } from '../../components/common/SettingsRow';
 import { SectionCard } from '../../components/common/SectionCard';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { authService } from '../../services/authService';
+import { REGISTRATION_TERMS } from '../../services/apiConfig';
 
 export const SettingsScreen: React.FC = () => {
   const { user, logout } = useApp();
@@ -21,10 +25,15 @@ export const SettingsScreen: React.FC = () => {
 
   const [isLogoutDialogVisible, setIsLogoutDialogVisible] = useState(false);
   const [isDeleteAccountDialogVisible, setIsDeleteAccountDialogVisible] = useState(false);
+  // 이 영역은 API 연결 필수 — 서버 알림 설정 API가 없어 기존 로컬 토글을 유지한다.
   const [notificationsPaused, setNotificationsPaused] = useState(false);
   const [appLockEnabled, setAppLockEnabled] = useState(false);
   const [enterToSend, setEnterToSend] = useState(false);
   const [textSize, setTextSize] = useState<'작게' | '보통' | '크게'>('보통');
+  const [withdrawPassword, setWithdrawPassword] = useState('');
+  const [confirmPaid, setConfirmPaid] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState('');
 
   const changeTextSize = () => {
     setTextSize((current) => current === '보통' ? '크게' : current === '크게' ? '작게' : '보통');
@@ -32,13 +41,22 @@ export const SettingsScreen: React.FC = () => {
 
   const handleLogout = async () => {
     setIsLogoutDialogVisible(false);
-    await logout();
+    try { await logout(); }
+    catch { alert('기기에서 로그아웃했습니다. 서버 로그아웃 요청은 완료하지 못했습니다.'); }
   };
 
   const handleDeleteAccount = async () => {
-    setIsDeleteAccountDialogVisible(false);
-    await logout();
-    alert('회원 탈퇴가 완료되었습니다. 이용해주셔서 감사합니다.');
+    if (withdrawing) return;
+    if (!withdrawPassword) { setWithdrawError('현재 비밀번호를 입력해주세요.'); return; }
+    setWithdrawing(true);
+    setWithdrawError('');
+    try {
+      await authService.withdraw({ password: withdrawPassword, confirmActiveSubscription: confirmPaid });
+      setWithdrawPassword('');
+      setIsDeleteAccountDialogVisible(false);
+    } catch (failure) {
+      setWithdrawError(failure instanceof Error ? failure.message : '회원 탈퇴를 처리하지 못했습니다.');
+    } finally { setWithdrawing(false); }
   };
 
   return (
@@ -111,7 +129,11 @@ export const SettingsScreen: React.FC = () => {
           <SettingsRow label="e-mail 계정" valueText={user.email} onPress={() => alert(user.email)} />
           <SettingsRow label="암호 잠금" hasSwitch switchValue={appLockEnabled} onSwitchChange={setAppLockEnabled} />
           <SettingsRow label="개인 정보 관리" onPress={() => navigation.navigate('ProfileEdit')} />
-          <SettingsRow label="개인정보처리방침" onPress={() => alert('정식 개인정보처리방침 연결 예정입니다.')} />
+          <SettingsRow label="개인정보처리방침" onPress={() => {
+            const url = REGISTRATION_TERMS.find((term) => term.termsType === 'PRIVACY_POLICY')?.url;
+            if (url && /^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => alert('개인정보처리방침을 열지 못했습니다.'));
+            else alert('개인정보처리방침을 준비 중입니다.');
+          }} />
           <SettingsRow label="연결된 서비스 관리" borderBottom={false} onPress={() => alert('연결된 서비스가 없습니다.')} />
         </SectionCard>
 
@@ -160,12 +182,18 @@ export const SettingsScreen: React.FC = () => {
       <ConfirmDialog
         visible={isDeleteAccountDialogVisible}
         title="회원 탈퇴"
-        message="탈퇴 시 모든 캐릭터와의 대화 내역 및 멤버십 혜택이 영구 삭제됩니다. 진행하시겠습니까?"
+        message="탈퇴하면 계정을 이용할 수 없습니다. 현재 비밀번호를 입력하고, 유료 구독 중이라면 탈퇴에 따른 이용 종료에 동의해주세요."
         confirmText="탈퇴하기"
         isDestructive
         onConfirm={handleDeleteAccount}
-        onCancel={() => setIsDeleteAccountDialogVisible(false)}
-      />
+        isLoading={withdrawing}
+        onCancel={() => { if (!withdrawing) { setIsDeleteAccountDialogVisible(false); setWithdrawPassword(''); setWithdrawError(''); } }}
+      >
+        <TextInput value={withdrawPassword} onChangeText={setWithdrawPassword} secureTextEntry placeholder="현재 비밀번호"
+          accessibilityLabel="탈퇴 확인 비밀번호" style={{ width: '100%', padding: 12 }} />
+        <SettingsRow label="유료 구독 중 탈퇴에 동의합니다" hasSwitch switchValue={confirmPaid} onSwitchChange={setConfirmPaid} />
+        {!!withdrawError && <Text accessibilityRole="alert">{withdrawError}</Text>}
+      </ConfirmDialog>
     </View>
   );
 };

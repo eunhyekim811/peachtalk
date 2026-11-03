@@ -35,25 +35,29 @@ npx.cmd expo start --tunnel
 | --- | --- |
 | 모바일 앱 | Expo SDK 57, React Native 0.86, React 19, TypeScript |
 | 화면 이동 | React Navigation 7 (Stack, Bottom Tabs) |
-| 상태·데이터 | React Context, 로컬 mock 서비스 |
+| 상태·데이터 | React Context, Spring Boot API 서비스 및 API 미구현 화면의 기존 목업 |
 | UI | lucide-react-native, react-native-svg, react-native-safe-area-context |
 | 개발·접속 | Node.js, npm, Metro, Expo Go, @expo/ngrok |
 
-현재 인증·채팅·결제·음성·알림은 mock 화면과 데이터로 동작하며 실제 서버와 연결되지 않았습니다.
+인증·프로필·캐릭터·채팅·구독·카드에는 실제 API 호출을 연결했습니다. API가 없는 개인 상세 소개·갤러리·공지·FAQ·문의·게시글·결제 내역·알림 화면은 기존 목업을 유지하며 코드에 `이 페이지는 API 연결 필수` 주석을 남깁니다. 디자인 상수와 로컬 시네마 자산은 유지합니다. 실제 서버·GMS·결제 호출 검증 결과를 뜻하지 않습니다.
+
+실행 전에 `frontend/.env.example`을 참고해 `.env`에 `EXPO_PUBLIC_API_BASE_URL`을 지정하세요. `/api`를 포함한 실제 주소가 필요합니다. 회원가입의 약관 URL·버전도 실제 게시된 값으로 지정합니다. 현재 토큰은 메모리에 보관하므로 앱을 재시작하면 다시 로그인합니다.
+
+타입 검사와 모의 회귀 검증은 `npm.cmd run typecheck`, `npm.cmd test`로 실행합니다.
 
 ## API 연동 문서
 
 | 문서 | 내용 |
 | --- | --- |
-| [API_CONTRACT.md](docs/api/API_CONTRACT.md) | 호출 구조, 앱 API 목록, 대표 요청·응답, 합의할 사항 |
-| [NAMING_CONVENTION.md](docs/api/NAMING_CONVENTION.md) | React Native 코드·API 필드 네이밍과 스택 간 변환 책임 |
-| [API_INTEGRATION_GUIDE.md](docs/api/API_INTEGRATION_GUIDE.md) | 목업과 실제 연동의 차이, 상세 필드·예시, FastAPI 내부 흐름·오류 처리 |
+| [API_CONTRACT.md](api/API_CONTRACT.md) | 실제 backend 경로·DTO, 채팅 검색·주변 대화·양방향 이력 계약 |
+| [NAMING_CONVENTION.md](api/NAMING_CONVENTION.md) | React Native 코드·API 필드 네이밍과 변환 책임 |
+| [API_INTEGRATION_GUIDE.md](api/API_INTEGRATION_GUIDE.md) | 환경 설정, 서비스 연결 지점, 유지할 목업과 검증 범위 |
 
 ## 목업 스타일 확인 (S15P31C109-35)
 
 `docs/mockup 수정/`의 참고 이미지를 기준으로 크림 핑크 배경, 네이비 본문, 핑크 버튼·배지를 적용했습니다. 공통 색상은 `src/theme/colors.ts`에서 관리합니다.
 
-배경·버튼·글자 색상 코드, 간격과 화면별 예외는 [목업 기본 스타일 규칙](docs/MOCKUP_STYLE_GUIDE.md)을 참고하세요.
+배경·버튼·글자 색상 코드, 간격과 화면별 예외는 [목업 기본 스타일 규칙](MOCKUP_STYLE_GUIDE.md)을 참고하세요.
 
 - 하단 메뉴: 캐릭터·채팅·더보기 3개 탭
 - 그룹 화면: 각 캐릭터 프로필의 **채널 바로가기**에서 피치걸스 공식 채널로 진입하며 하단 메뉴를 유지

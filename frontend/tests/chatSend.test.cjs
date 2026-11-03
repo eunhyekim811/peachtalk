@@ -71,6 +71,8 @@ async function main() {
   const refreshPending = new Promise(resolve => { resolveRefresh = resolve; });
   const reply = { id: 'ai-1', characterId: 'komi', sender: 'ai', text: '안녕!', status: 'sent' };
   let refreshed = [reply];
+  const pageQueries = [], contextQueries = [];
+  const historical = id => ({ ...reply, id, text: '이전 대화 ' + id });
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
     'react-native': native,
@@ -80,7 +82,19 @@ async function main() {
     '../../state/AppContext': { useApp: () => ({ characters: [{ id: 'komi', name: '코미' }],
       user: { name: '신' }, chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }), useNavigation: () => ({}) },
-    '../../services/chatService': { chatService: { sendMessage: () => { calls++; return sending; }, getMessages: async () => { if (waitForRefresh) await refreshPending; if (failRefresh) throw new Error('synthetic refresh failure'); return refreshed; } } },
+    '../../services/chatService': { chatService: {
+      sendMessage: () => { calls++; return sending; },
+      getMessagePage: async (_id, options) => {
+        if (options) { pageQueries.push(options); return { items: [historical(options.cursor ? '198' : '202')], nextCursor: null }; }
+        if (waitForRefresh) await refreshPending;
+        if (failRefresh) throw new Error('synthetic refresh failure');
+        return { items: refreshed, nextCursor: null };
+      },
+      getMessageContext: async (_id, messageId) => {
+        contextQueries.push(messageId);
+        return { items: ['199', '200', '201'].map(historical), previousCursor: '199', nextCursor: '201' };
+      },
+    } },
   }, '\nexports.testContent = ChatRoomContent;').testContent;
   slots[2] = false;
   const renderScreen = () => { cursor = 0; return screen({}); };
@@ -95,7 +109,7 @@ async function main() {
   const waitingKey = waitingList.props.keyExtractor(waitingMessage);
   const waitingRow = waitingList.props.renderItem({ item: waitingMessage, index: 0 });
   assert.equal(find(waitingRow, 'MessageBubble').props.isPending, true);
-  assert.equal(waitingList.props.ListFooterComponent, undefined);
+  assert.equal(Boolean(waitingList.props.ListFooterComponent), false);
   assert.equal(find(renderScreen(), 'SlideDownNotice').props.visible, true);
   resolveSend(reply); await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(renderScreen(), 'ChatInput').props.isLoading, false);
@@ -155,6 +169,21 @@ async function main() {
   assert.equal(inputDuringRefresh.isLoading, false);
   resolveRefresh();
   await new Promise(resolve => setImmediate(resolve));
+
+  // 불러오지 않은 검색 결과는 context로 교체하고, 양쪽 이력을 각각 cursor/after로 연결한다.
+  await find(renderScreen(), 'ChatSearchModal').props.onSelect(historical('200'));
+  assert.deepEqual(contextQueries, ['200']);
+  assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(x => x.id), ['201', '200', '199']);
+  find(renderScreen(), 'FlatList').props.ListFooterComponent.props.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(pageQueries[0], { cursor: '199' });
+  assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(x => x.id), ['201', '200', '199', '198']);
+  find(renderScreen(), 'FlatList').props.ListHeaderComponent.props.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(pageQueries[1], { after: '201' });
+  assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(x => x.id), ['202', '201', '200', '199', '198']);
+  await find(renderScreen(), 'ChatSearchModal').props.onSelect(historical('200'));
+  assert.equal(contextQueries.length, 1); // 이미 불러온 메시지는 추가 context 요청 없이 이동한다.
   const bubble = load('src/components/common/MessageBubble.tsx', { 'react-native': native }).MessageBubble;
   const pendingBubble = bubble({ message: waitingMessage, character: { id: 'komi', name: '코미' }, isPending: true });
   assert.ok(find(pendingBubble, 'Avatar'));

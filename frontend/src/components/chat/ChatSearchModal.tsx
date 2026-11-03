@@ -1,19 +1,20 @@
 import { Text } from '../common/AppText';
 import { KeyboardScreen } from '../common/KeyboardScreen';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FlatList, Keyboard, Modal, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ChatMessage } from '../../types/chat';
 import { colors } from '../../theme/colors';
 import { AppHeader } from '../common/AppHeader';
 import { Icon } from '../common/Icon';
+import { chatService } from '../../services/chatService';
 
 interface ChatSearchModalProps {
   visible: boolean;
   roomName: string;
   characterName: string;
   userName: string;
-  messages: ChatMessage[];
+  characterId: string;
   onSelect: (message: ChatMessage) => void;
   onClose: () => void;
 }
@@ -33,13 +34,56 @@ const SearchPreview: React.FC<{ text: string; query: string }> = ({ text, query 
   );
 };
 
-export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomName, characterName, userName, messages, onSelect, onClose }) => {
+export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomName, characterName, userName, characterId, onSelect, onClose }) => {
   const [query, setQuery] = useState('');
+  const [results, setResults] = useState<ChatMessage[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const revision = useRef(0);
+  const moreLock = useRef(false);
   const inputRef = useRef<TextInput>(null);
   const keyword = query.trim().normalize('NFC');
-  const results = useMemo(() => keyword
-    ? messages.filter((message) => message.text.normalize('NFC').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())).reverse()
-    : [], [messages, keyword]);
+
+  useEffect(() => {
+    const request = ++revision.current;
+    const controller = new AbortController();
+    moreLock.current = false;
+    setResults([]);
+    setNextCursor(null);
+    setError(null);
+    setLoading(visible && !!keyword);
+    if (!visible || !keyword) return;
+    const timer = setTimeout(() => {
+      void chatService.searchMessages(characterId, keyword, { signal: controller.signal }).then((page) => {
+        if (request !== revision.current || controller.signal.aborted) return;
+        setResults(page.items);
+        setNextCursor(page.nextCursor);
+      }).catch((failure) => {
+        if (request === revision.current && !controller.signal.aborted) setError(failure instanceof Error ? failure.message : '검색하지 못했습니다.');
+      }).finally(() => { if (request === revision.current && !controller.signal.aborted) setLoading(false); });
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); revision.current++; };
+  }, [visible, characterId, keyword, retry]);
+
+  const loadMore = async () => {
+    if (!nextCursor || loading || moreLock.current) return;
+    moreLock.current = true;
+    const request = revision.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await chatService.searchMessages(characterId, keyword, { cursor: nextCursor });
+      if (request !== revision.current) return;
+      setResults((previous) => [...previous, ...page.items.filter((item) => !previous.some(({ id }) => id === item.id))]);
+      setNextCursor(page.nextCursor);
+    } catch (failure) {
+      if (request === revision.current) setError(failure instanceof Error ? failure.message : '검색하지 못했습니다.');
+    } finally {
+      if (request === revision.current) { moreLock.current = false; setLoading(false); }
+    }
+  };
 
   if (!visible) return null;
 
@@ -70,7 +114,10 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
               </TouchableOpacity>
             )}
           </View>
-          <Text style={styles.resultCount} accessibilityLiveRegion="polite">{keyword ? `검색 결과 ${results.length}건` : '이 대화방에서 주고받은 메시지를 찾아보세요.'}</Text>
+          <Text style={styles.resultCount} accessibilityLiveRegion="polite">{keyword ? `불러온 검색 결과 ${results.length}건` : '이 대화방에서 주고받은 메시지를 찾아보세요.'}</Text>
+          {error && <TouchableOpacity onPress={() => results.length ? void loadMore() : setRetry((value) => value + 1)} accessibilityRole="button">
+            <Text style={styles.emptyText}>{error} · 다시 시도</Text>
+          </TouchableOpacity>}
           <FlatList
             data={results}
             keyExtractor={(message) => message.id}
@@ -78,6 +125,10 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
             contentContainerStyle={styles.results}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
+            onEndReached={() => { if (!error) void loadMore(); }}
+            ListFooterComponent={loading ? <Text style={styles.emptyText}>검색 중…</Text> : nextCursor ? (
+              <TouchableOpacity onPress={() => { void loadMore(); }}><Text style={styles.emptyText}>검색 결과 더 보기</Text></TouchableOpacity>
+            ) : null}
             renderItem={({ item }) => (
               <TouchableOpacity
                 style={styles.result}
@@ -97,7 +148,7 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
             ListEmptyComponent={
               <View style={styles.empty}>
                 <Icon name="search" size={34} color={colors.peachBorder} />
-                <Text style={styles.emptyText}>{keyword ? '검색 결과가 없어요. 다른 단어로 검색해 보세요.' : '찾고 싶은 단어나 문장을 입력해 주세요.'}</Text>
+                <Text style={styles.emptyText}>{loading ? '검색 중…' : error ? '검색 결과를 불러오지 못했어요.' : keyword ? '검색 결과가 없어요. 다른 단어로 검색해 보세요.' : '찾고 싶은 단어나 문장을 입력해 주세요.'}</Text>
               </View>
             }
           />

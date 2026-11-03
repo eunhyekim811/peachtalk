@@ -1,3 +1,4 @@
+// 이 페이지는 API 연결 필수 — 실제 신고 API 추가 전까지 모의 접수 UI를 유지한다.
 import { Text } from './AppText';
 import { KeyboardScreen } from './KeyboardScreen';
 import React, { useState } from 'react';

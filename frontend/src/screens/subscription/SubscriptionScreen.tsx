@@ -1,12 +1,12 @@
 import { Text } from '../../components/common/AppText';
-import React, { useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import { PlanTier, SubscriptionPlan } from '../../types/subscription';
+import { SavedCard, SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { subscriptionService } from '../../services/subscriptionService';
@@ -25,9 +25,15 @@ export const SubscriptionScreen: React.FC = () => {
   const [selectedPlanForCheckout, setSelectedPlanForCheckout] = useState<SubscriptionPlan | null>(null);
   const [isConfirmVisible, setIsConfirmVisible] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [cards, setCards] = useState<SavedCard[]>([]);
+  const [selectedCard, setSelectedCard] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const paymentLock = useRef(false);
 
   useEffect(() => {
-    subscriptionService.getPlans().then(setPlans);
+    Promise.all([subscriptionService.getPlans(), subscriptionService.getMySubscription(), subscriptionService.getCards()])
+      .then(([list, current, savedCards]) => { setPlans(list); setCurrentPlan(current.planCode); setCards(savedCards); })
+      .catch((failure) => setLoadError(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.'));
   }, []);
 
   const handleSelectPlan = (plan: SubscriptionPlan) => {
@@ -35,24 +41,25 @@ export const SubscriptionScreen: React.FC = () => {
       alert('현재 이용 중인 멤버십 플랜입니다.');
       return;
     }
+    if (plan.id !== 'FREE' && !selectedCard) { alert('결제할 카드를 선택해주세요. 새 카드 등록은 준비 중입니다.'); return; }
     setSelectedPlanForCheckout(plan);
     setIsConfirmVisible(true);
   };
 
   const handleConfirmSubscribe = async () => {
-    if (!selectedPlanForCheckout) return;
+    if (!selectedPlanForCheckout || (selectedPlanForCheckout.id !== 'FREE' && !selectedCard) || paymentLock.current) return;
+    paymentLock.current = true;
     setIsProcessing(true);
 
     try {
-      const res = await subscriptionService.requestSubscribe(selectedPlanForCheckout.id);
-      setCurrentPlan(selectedPlanForCheckout.id);
-      const updated = await subscriptionService.getPlans();
-      setPlans(updated);
+      const res = await subscriptionService.requestSubscribe(selectedPlanForCheckout.id, selectedCard || undefined);
+      setCurrentPlan(res.subscription.planCode);
       setIsConfirmVisible(false);
       alert(res.message);
     } catch (err: any) {
       alert(err?.message || '결제 처리에 실패했습니다.');
     } finally {
+      paymentLock.current = false;
       setIsProcessing(false);
     }
   };
@@ -72,6 +79,13 @@ export const SubscriptionScreen: React.FC = () => {
             원하는 멤버십을 선택하여 피치걸스와의 특별한 대화 및 음성 혜택을 누려보세요.
           </Text>
         </View>
+
+        {loadError && <Text accessibilityRole="alert">{loadError}</Text>}
+        {cards.map((card) => <TouchableOpacity key={card.cardId} onPress={() => setSelectedCard(card.cardId)} accessibilityRole="radio"
+          accessibilityState={{ selected: selectedCard === card.cardId }} style={styles.planCard}>
+          <Text>{selectedCard === card.cardId ? '●' : '○'} {card.company} {card.maskedNumber}</Text>
+        </TouchableOpacity>)}
+        {!cards.length && <Text>새 카드 등록은 준비 중입니다. 등록된 카드가 있으면 선택 후 구독할 수 있습니다.</Text>}
 
         {/* 플랜 카드 목록 (Free, Pro, Max) */}
         {plans.map((plan) => {
@@ -126,15 +140,17 @@ export const SubscriptionScreen: React.FC = () => {
         })}
       </ScrollView>
 
-      {/* 결제 확인 Mock 다이얼로그 */}
       <ConfirmDialog
         visible={isConfirmVisible}
         title="멤버십 변경 확인"
-        message={`${selectedPlanForCheckout?.name} (${selectedPlanForCheckout?.priceText})으로 구독을 진행하시겠습니까?\n\n* 실제 인앱결제 연동 전의 Mock 테스트 결제입니다.`}
+        message={selectedPlanForCheckout?.id === 'FREE'
+          ? '자동 갱신을 해지하시겠습니까? 남은 유료 이용 기간에는 기존 플랜이 유지됩니다.'
+          : `${selectedPlanForCheckout?.name} (${selectedPlanForCheckout?.priceText})을 선택한 카드로 결제하고 자동 갱신 구독을 시작하시겠습니까?`}
         confirmText="구독 진행"
         cancelText="취소"
         onConfirm={handleConfirmSubscribe}
-        onCancel={() => setIsConfirmVisible(false)}
+        isLoading={isProcessing}
+        onCancel={() => { if (!isProcessing) setIsConfirmVisible(false); }}
       />
     </View>
   );

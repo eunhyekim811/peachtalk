@@ -19,32 +19,26 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { ChatListItem } from '../../components/common/ChatListItem';
 
 export const ChatListScreen: React.FC = () => {
-  const { characters, markCharacterRead, chatRoomSettings, hiddenChatIds } = useApp();
+  const { characters, chatRoomSettings, hiddenChatIds } = useApp();
   const navigation = useNavigation();
 
   const [lastMessages, setLastMessages] = useState<Record<string, ChatMessage>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
 
   const loadLatestMessages = async () => {
-    const results: Record<string, ChatMessage> = {};
-    for (const char of characters) {
-      const msgs = await chatService.getMessages(char.id);
-      if (msgs.length > 0) {
-        results[char.id] = msgs[msgs.length - 1];
-      }
-    }
-    setLastMessages(results);
+    const sessions = await chatService.getChats();
+    setLastMessages(Object.fromEntries(sessions.filter(({ lastMessage }) => lastMessage).map((session) => [session.characterId, session.lastMessage!])));
+    setUnreadCounts(Object.fromEntries(sessions.map((session) => [session.characterId, session.unreadCount])));
   };
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    Promise.all(characters.map(async (character) => {
-      const messages = await chatService.getMessages(character.id);
-      return [character.id, messages[messages.length - 1]] as const;
-    })).then((entries) => {
+    chatService.getChats().then((sessions) => {
       if (active) {
-        setLastMessages(Object.fromEntries(entries.filter((entry) => entry[1])));
+        setLastMessages(Object.fromEntries(sessions.filter(({ lastMessage }) => lastMessage).map((session) => [session.characterId, session.lastMessage!])));
+        setUnreadCounts(Object.fromEntries(sessions.map((session) => [session.characterId, session.unreadCount])));
         setLoadError(null);
       }
     }).catch(() => {
@@ -66,7 +60,6 @@ export const ChatListScreen: React.FC = () => {
   };
 
   const handleOpenChat = (charId: CharacterId) => {
-    markCharacterRead(charId);
     navigation.navigate('ChatRoom', { characterId: charId });
   };
 
@@ -93,7 +86,7 @@ export const ChatListScreen: React.FC = () => {
               character={char}
               roomName={chatRoomSettings[char.id].roomName}
               lastMessage={lastMessages[char.id]}
-              unreadCount={char.unreadCount}
+              unreadCount={unreadCounts[char.id] || 0}
               onPress={() => handleOpenChat(char.id)}
               onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: char.id })}
             />

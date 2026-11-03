@@ -1,215 +1,103 @@
-# 피치톡 React Native API 연동 목록
+# 피치톡 앱 API 계약
 
-작성 기준: 2026-10-19, React Native + TypeScript + Expo 기반 Android/iOS 모바일 목업.
+기준: 2026-11-03, 저장소의 Spring Boot 컨트롤러·DTO, 사용자 제공 Notion API 목록 CSV, S15P31C109-129 채팅 검색·주변 대화 명세.
+CSV는 경로·메서드 목록이며 본문 DTO를 포함하지 않는다. CSV의 인증 여부 및 AUTH-6 경로가 코드와 다른 부분은 현재 컨트롤러·SecurityConfig를 따른다. 실행 서버에서의 동작 검증이나 Jira 완료 상태를 뜻하지 않는다.
 
-검색·주변 대화·이력 규격 갱신: 2026-11-02, 사용자 제공 backend `dev` 명세 (`S15P31C109-129`) 기준.
+## 공통
 
-이 문서는 연동 협의 초안이며, 3.3의 검색·주변 대화·이력 API는 위 backend 명세를 반영했다. 문서 반영은 프론트 연동·서버 실행 검증·Jira 완료 상태를 의미하지 않는다. 그 외 API는 각 행의 근거를 따른다.
+- 앱은 Spring Boot만 호출한다. Base URL은 `EXPO_PUBLIC_API_BASE_URL`이며 `/api`를 포함한다.
+- 아래 경로는 `/api`를 제외한 상대 경로다. `/api/api`로 중복 연결하지 않는다.
+- 공개 요청: `GET /health`, `POST /auth/signup`, `/auth/login`, `/auth/reissue`. 나머지 경로는 현재 SecurityConfig상 Bearer 인증이 필요하다.
+- 일반 본문은 JSON. 회원가입·프로필 수정은 multipart이며 `request` 파트의 Content-Type은 application/json이다. 전체 multipart Content-Type과 boundary는 fetch에 맡긴다.
+- 응답에 공통 data 래퍼는 없다. 플랜은 `{plans: [...]}`, 카드는 `{cards: [...]}`이며 캐릭터·대화 목록은 배열이다.
+- 오류 본문은 `{code, message}`. `ApiError`가 HTTP status와 code·message를 보존한다. 네트워크·시간 초과·취소·설정 누락은 별도 code로 구분한다.
+- Access/Refresh Token은 현재 메모리에만 보관한다. 앱 재시작 시 다시 로그인한다. 영구 저장은 이번 구현에 포함하지 않는다.
+- `401 ACCESS_TOKEN_EXPIRED`일 때만 refreshToken으로 1회 갱신하고 원래 요청을 다시 보낸다. 동시에 만료된 요청은 한 번의 갱신을 공유하며 두 토큰을 교체한다. 생성 실패·타임아웃·5xx에 자동 재전송하지 않는다.
+- characterId·messageId·cursor는 서버 숫자 ID의 문자열 표현이다. memberId·cardId의 안전한 숫자 값도 화면 모델에서는 문자열로 바꾼다.
+- 캐릭터의 `id`는 API 식별자, `code`는 로컬 시네마 자산 연결용 식별자다. 다른 캐릭터의 자산을 기본값으로 빌려 쓰지 않는다.
 
-| 문서 | 확인할 내용 |
+## 회원·인증
+
+| 메서드 | 경로 | 요청 | 서버 응답 / 프론트 처리 |
+| --- | --- | --- | --- |
+| POST | `/auth/signup` | multipart request: email, password, nickname, birthday, agreements | `{member, tokens}` → AuthSession |
+| POST | `/auth/login` | email, password | `{member, tokens}`. member는 요약이므로 `/members/me`로 전체 프로필 조회 |
+| POST | `/auth/reissue` | refreshToken | accessToken·refreshToken 및 만료 정보. 공통 클라이언트에서 처리 |
+| POST | `/auth/logout` | refreshToken + Bearer | 204. 서버 요청 결과와 관계없이 기기 세션 제거 |
+| GET | `/members/me` | Bearer | MemberResponse → UserProfile |
+| PATCH | `/members/me` | multipart request(선택), profileImage/backgroundImage(선택) | 수정된 MemberResponse |
+| POST | `/members/me/withdrawal` | password, confirmActiveSubscription(선택), reason(선택) | 204 후 세션 제거 |
+
+`tokens`의 accessToken·refreshToken을 보관한다. MemberResponse의 memberId→id, nickname→name, profileImageUrl→avatarImageUri, planCode→membershipTier로 변환한다.
+비밀번호는 영문·숫자를 포함한 공백 없는 8~64자, 닉네임은 2~12자다. 생일은 오늘 이전 날짜이며 가입 후 수정하지 않는다.
+약관은 TERMS_OF_SERVICE·PRIVACY_POLICY에 각각 실제 게시된 version과 사용자가 선택한 agreed 값을 보낸다. 본문 URL과 버전은 환경변수로 제공하며 값이 없으면 가입 완료를 만들지 않는다.
+프로필 수정의 nickname·statusMessage는 생략하면 유지한다. 상태 메시지의 빈 문자열은 삭제다. 사진 삭제는 removeProfileImage/removeBackgroundImage=true이며 기기의 사진 URI를 서버 JSON에 저장하지 않는다.
+
+## 캐릭터
+
+| 메서드 | 경로 | 응답 |
+| --- | --- | --- |
+| GET | `/characters` | CharacterResponse 배열 |
+| GET | `/characters/{characterId}` | CharacterResponse |
+
+현재 응답 필드: id, code, name, englishName, shortBio, bio, initialMessage, channelPreviewText, themeColor, avatarBg, profileImageUrl.
+role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면 역할 문구·미니 사진·소개를 임의로 만들지 않는다. 대표 이미지 URL은 화면에서 사용하고 이미지가 없거나 실패하면 이름 첫 글자를 표시한다.
+시네마 이미지·표정·애니메이션과 디자인 상수는 로컬에 유지하며 서버 code로 연결한다. 상세 소개 본문·갤러리·미니 이미지는 대응 API가 없어 기존 로컬 콘텐츠를 유지하며 코드에 API 연결 필수 주석을 남긴다. 숫자 id 대신 code로 해당 로컬 콘텐츠를 선택한다.
+
+## 채팅·검색·주변 대화
+
+| 메서드 | 경로 | 요청 / 응답 |
+| --- | --- | --- |
+| GET | `/chats` | ChatSession 배열 |
+| POST | `/chats/{characterId}` | 대화방 열기 → ChatSession |
+| POST | `/chats/{characterId}/messages` | `{text, clientMessageId}` → `{clientMessageId, userMessage, aiMessage}` |
+| GET | `/chats/{characterId}/messages` | cursor 또는 after, limit → `{items, nextCursor}` |
+| GET | `/chats/{characterId}/messages/search` | q, cursor, limit → `{items, nextCursor}` |
+| GET | `/chats/{characterId}/messages/{messageId}/context` | limit(앞뒤 각각, 기본 10, 최대 50) → `{items, previousCursor, nextCursor}` |
+| PATCH | `/chats/{characterId}/read` | `{lastReadMessageId}` → `{unreadCount}` |
+
+- ChatMessage: id, characterId, sender(user/ai), text, createdAt, status(sent), voiceState(none), emotion(선택·null 가능).
+- emotion은 neutral/happy/shy/worried/surprised이며 실제 DTO의 추가 필드를 보존한다.
+- 전송 text는 최대 500자, clientMessageId는 필수·최대 100자다. 명시적 재시도에도 원래 clientMessageId와 본문을 재사용한다.
+- 현재 전송 응답에는 remainingQuota가 없다. 고정 잔여량을 표시하지 않는다.
+- 검색은 본문 부분 일치·영문 대소문자 무시이며 서버가 앞뒤 공백을 제거한다. 결과는 최신순을 유지한다. 공백 검색어는 INVALID_REQUEST이며 방이 없으면 빈 items다.
+- 검색·이력 limit은 기본 20, 최대 50이다. nextCursor가 null이면 해당 방향의 끝이다.
+- 이력은 최신 구간을 조회해도 items가 오래된 순이다. cursor는 이전 구간, after는 이후 구간이며 동시에 보내지 않는다.
+- context는 선택한 메시지와 앞뒤 limit개를 오래된 순으로 반환한다. 앞·뒤 개수를 따로 보내지 않는다. 다른 회원·차단 메시지·없는 방은 NOT_FOUND다.
+- context.previousCursor는 이력의 cursor로, context.nextCursor는 이력의 after로 전달한다. after 조회의 nextCursor는 다시 after로 사용한다.
+- 차단 메시지는 모든 목록에서 제외된다. 입력 차단은 MESSAGE_BLOCKED, 출력 차단은 AI_REPLY_BLOCKED 등 백엔드 오류 코드로 처리하며 앱이 임의의 AI 답변을 생성하지 않는다.
+
+ChatSearchModal은 서버 검색을 사용한다. 검색어가 바뀌면 이전 요청을 취소하고 늦게 도착한 결과를 무시한다. 이미 불러온 결과는 스크롤만 하고, 없는 결과는 context로 메시지 창을 교체한다. 이전·이후 페이지는 중복 ID를 제거해 앞·뒤에 붙인다.
+
+## 플랜·구독·결제·카드
+
+| 메서드 | 경로 | 요청 / 응답 |
+| --- | --- | --- |
+| GET | `/plans` | `{plans: [{planCode, name, monthlyPrice, limits}]}` |
+| GET | `/subscriptions/me` | planCode, status, startedAt, expiresAt, autoRenew, nextBillingAt, card |
+| POST | `/payments/orders` | `{planCode}` → orderId, orderName, planCode, amount, customerKey |
+| POST | `/subscriptions` | 저장 카드: `{orderId, cardId}` / 새 카드: `{orderId, customerKey, authKey}` |
+| POST | `/subscriptions/me/cancel` | 본문 없음 → 현재 구독 상태 |
+| GET | `/cards` | `{cards: [{cardId, company, maskedNumber, inUse}]}` |
+| DELETE | `/cards/{cardId}` | 204 |
+
+플랜 가격·한도는 서버 응답에서 화면 문구로 변환한다. 존재하지 않는 혜택이나 잔여량을 추가하지 않는다.
+구독 화면은 사용자가 선택한 저장 카드로 명시적 결제 확인 후 주문 생성·구독 시작을 호출한다. 새 카드의 토스 등록창은 아직 연결하지 않았지만 startSubscription은 실제 authKey·customerKey를 받는 계약을 지원한다. 인증값을 임의로 만들지 않는다.
+해지는 자동 갱신을 취소하며 남은 유료 기간의 planCode를 FREE로 덮어쓰지 않는다. 실제 반환된 상태를 따른다. 카드 inUse=true이면 삭제 제한이 있을 수 있으며 서버 오류를 그대로 표시한다.
+
+## 공통 및 아직 없는 앱 API
+
+`GET /health`는 healthService.check()에서 인증 없이 호출한다.
+사용자 지침: API가 있는 기능은 실제 HTTP로 연결한다. API가 없는 화면은 기존 하드코딩·목업 동작을 유지하고 `이 페이지는 API 연결 필수` 주석을 남긴다. 목업 결과는 실제 서버 저장·결제·신고가 아니며 임의의 API 경로를 호출하지 않는다.
+
+| 항목 | 처리 |
 | --- | --- |
-| 이 문서 | 호출 구조, 공통 규격, 앱 API 목록, 대표 전송 예시, 합의 항목 |
-| [NAMING_CONVENTION.md](NAMING_CONVENTION.md) | 코드·통신 필드 네이밍, React Native 적용 기준, 변환 책임 |
-| [API_INTEGRATION_GUIDE.md](API_INTEGRATION_GUIDE.md) | 목업 한계, 서비스 연결 지점, 상세 필드·예시, FastAPI 내부 흐름, 오류 처리 |
+| 오늘 사용량 `/subscriptions/me/usage` | 현재 구현 없음. 고정 잔여량 제거 |
+| 결제 이력 `GET /payments` | 현재 컨트롤러 없음. 기존 목업 내역 유지·API 연결 필수 주석 |
+| 메시지 신고 | API 없음. 기존 모의 신고 화면 유지·API 연결 필수 주석. 실제 접수 아님 |
+| TTS·대화 초기화 | 현재 채팅 API에 해당 경로 없음. 실제 서버 동작을 추가하지 않음 |
+| 공지·FAQ·1:1 문의·공식 채널 게시글 | 기존 하드코딩 화면과 데이터 유지·API 연결 필수 주석 |
+| 서버 알림 선호도·FCM 기기 등록 | 알림 설정은 기존 로컬 시연 동작 유지·API 연결 필수 주석. 실제 서버 저장·푸시 등록 아님 |
+| 기억 관리·FastAPI `/chat`, `/memory/*` | 서버 내부 API. 앱에서 직접 호출하지 않음 |
 
-## 1. 호출 구조
-
-```mermaid
-flowchart LR
-    App[React Native 앱] -->|HTTPS /api| Main[Spring Boot 메인 API]
-    Main -->|서버 내부 요청| AI[FastAPI AI 서비스]
-    AI --> Model[LLM / TTS]
-    AI --> Storage[S3 음성 저장]
-    App -->|전달받은 URL 재생| Storage
-    Batch[Spring Boot 배치] -->|선제발화 생성·검사| AI
-    Batch --> FCM[FCM]
-    FCM -->|기기 알림| App
-```
-
-앱의 기본 연결 대상은 Spring Boot다. 역할 분담과 개발 중 직접 연결의 조건은 [상세 가이드](API_INTEGRATION_GUIDE.md#1-담당-범위와-호출-책임)를 참고한다.
-
-## 2. 공통 규격
-
-이하 앱 API 표의 경로는 **`/api`를 제외한 상대 경로**다. `POST /auth/login`의 전체 경로는 `/api/auth/login`이다.
-
-| 항목 | 현재 코드 및 협의할 규칙 |
-| --- | --- |
-| Base URL | `EXPO_PUBLIC_API_BASE_URL`. 현재 기본 예시는 `https://api.example.com/api`이며 실제 배포 주소가 아님 |
-| 일반 요청 | `Content-Type: application/json`, `Accept: application/json` |
-| 필드 네이밍 | 앱 요청·응답 JSON, 쿼리, multipart 필드명은 `camelCase`. 서버 내부 통신과 변환 책임은 [네이밍 컨벤션](NAMING_CONVENTION.md) 참고 |
-| 인증 | `getHeaders()`는 토큰이 있으면 `Authorization: Bearer <access-token>` 추가. 서버의 토큰 형식·만료·갱신 정책은 미확정 |
-| 사용자 범위 | 로그인 사용자에 종속된 데이터는 서버가 인증 정보로 사용자를 식별. 앱이 보낸 임의의 `userId`를 권한 근거로 사용하지 않음 |
-| ID | JSON에서 문자열로 취급. 채팅 검색·주변 대화·이력의 `characterId`, `messageId`, 커서는 서버 숫자 ID이며 응답에서는 `"42"` 같은 문자열로 받음. `ayaa`, `komi`, `niah`는 목업 ID이므로 실제 서버 ID와 매핑 필요 |
-| 날짜 | 메시지 시각은 시간대가 포함된 ISO 8601, 생일은 `YYYY-MM-DD` 제안. 날짜만인 값과 시각을 구분 |
-| 성공 응답 | 우선 아래 데이터 객체를 직접 반환하는 예시를 사용. 공통 `data` 래퍼 사용 여부는 백엔드와 합의 후 서비스에서 변환 |
-| 오류 응답 | JSON 최상위에 `{ "code": "...", "message": "..." }` 반환. Spring Boot 명세에 맞춘 공통 형식 (`S15P31C109-105`, 2026-10-20 변경) |
-| 요청 추적 | `X-Request-ID` 등 추적 ID 전달·반환 방식 협의. 현재 앱의 공통 HTTP 처리로 구현되어 있지는 않음 |
-| 시간 제한 | 캐릭터 목록 HTTP 요청은 `timeoutMs: 8000`에 따라 중단. 나머지 목업 서비스는 실제 HTTP 타임아웃 구현이 없음. 생성·TTS 시간과 맞춰 동기 응답 또는 작업 조회 방식 결정 |
-
-사진 업로드가 `multipart/form-data`이면 JSON용 `getHeaders()`의 `Content-Type`을 그대로 사용하지 않고 boundary를 포함해 전송되도록 별도 처리한다.
-
-캐릭터 목록은 `API_CONFIG.useMock=false`일 때 실제 HTTP 요청을 수행한다. 나머지 서비스는 목업이며 이 설정만으로 앱 전체가 연동되지는 않는다. [서비스별 연결 지점](API_INTEGRATION_GUIDE.md#2-현재-목업과-실제-연동의-차이)에서 HTTP 구현 대상을 확인한다.
-
-## 3. 앱 → Spring Boot API 목록
-
-`backend dev 명세`는 사용자 제공 서버 규격을 반영한 항목이다. `코드 예시`는 프론트 서비스 주석에도 있는 경로, `신규 제안`은 화면 요구를 바탕으로 추가한 경로다. 이 문서에서 서버 실행을 검증하지는 않았다. `후속 협의` 항목은 정책과 데이터 구성을 먼저 정한다.
-
-### 3.1 회원·인증·프로필
-
-| 메서드 | 상대 경로 | 용도·현재 연결 함수 | 주요 요청 | 응답 데이터 | 근거 |
-| --- | --- | --- | --- | --- | --- |
-| POST | `/auth/login` | 로그인 / `authService.login` | `email`, `password` | `AuthSession` | 코드 예시 |
-| POST | `/auth/register` | 회원가입 / `authService.register` | `email`, `password`, `name` | `AuthSession` | 신규 제안 |
-| POST | `/auth/logout` | 로그아웃 / `authService.logout` | 인증 토큰. 서버 세션 종료 정책에 따른 추가 정보 | 204, 본문 없음 | 신규 제안 |
-| GET | `/users/profile` | 내 정보 / `getProfile`, `getCurrentUser` | 인증 토큰 | `UserProfile` | 코드 예시 |
-| PATCH | `/users/profile` | 프로필 편집 / `updateProfile` | 수정할 필드만. `name`, `statusMessage`, `birthday`, 이미지 URL 등 | 갱신된 `UserProfile` | 신규 제안 |
-| POST | `/users/profile/images` | 프로필·배경 사진 업로드 | multipart: `file`, `kind: avatar/background` | `{ "url": "https://..." }` | 신규 제안 |
-| DELETE | `/users/account` | 회원 탈퇴 | 재인증 여부·구독 처리 정책 협의 | 204, 본문 없음 | 후속 협의 |
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#31-회원인증프로필)
-
-### 3.2 캐릭터·채널
-
-| 메서드 | 상대 경로 | 용도·현재 연결 지점 | 요청 | 응답 데이터 | 근거 |
-| --- | --- | --- | --- | --- | --- |
-| GET | `/characters` | 목록 / `getCharacters` | 필요한 경우 그룹 필터 | `Character`의 공개 필드 목록 | 코드 예시 |
-| GET | `/characters/{characterId}` | 개별 조회가 필요한 경우의 후속 후보. 현재 화면과 `getCharacterById`는 목록 데이터를 사용 | 캐릭터 ID | 캐릭터 공개 정보·소개·이미지 | 후속 협의 |
-| GET | `/groups/{groupId}/channel` | 피치걸스 공식 채널 / `PeachGirlsScreen` | 그룹 ID | 그룹 소개, 멤버 ID 목록, 공식 링크, 대표 영상, 게시글 | 신규 제안 |
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#32-캐릭터채널)
-
-캐릭터 색상은 서버의 `themeColor`(공식 색상의 `#RRGGBB`)를 사용한다. 공식 색상 계열은 아야 라벤더·코미 핑크·니아 민트이며 정확한 HEX는 서버 데이터로 확정한다.
-
-이미지는 API 연결 전까지 로컬 대표·미니 사진을 사용한다. URL 수신·검증·표시 코드는 주석 처리했으며, 임시 데이터와 이미지 매핑에는 `API 연결 시 삭제 필요` 시작·끝 주석을 표시했다. API 연결 시 서버 캐릭터 데이터의 `profileImageUrl`(대표 사진)과 `miniImageUrl`(미니 사진)을 사용하도록 주석을 복원한다. 의상별 이미지 슬롯은 추가하지 않는다.
-
-### 3.3 대화 목록·메시지·검색·음성
-
-| 메서드 | 상대 경로 | 용도·현재 연결 지점 | 주요 요청 | 응답 데이터 | 근거 |
-| --- | --- | --- | --- | --- | --- |
-| GET | `/chats` | 대화 목록 / 현재 캐릭터별 `getMessages`로 최근 메시지 조합 | 선택: `cursor`, `limit` | `ChatSession` 목록 | 신규 제안 |
-| GET | `/chats/{characterId}/messages` | 이력 / 현재 `getMessages`의 페이지 응답 연결 필요 | 선택: `cursor` 또는 `after` (동시 사용 불가), `limit` (기본 20, 최대 50) | `{ items: ChatMessage[], nextCursor: string \| null }`, `items` 오래된 순 | backend dev 명세 (`S15P31C109-129`) |
-| POST | `/chats/{characterId}/messages` | 전송·답변 생성 / `sendMessage` | `text`, `clientMessageId` | 사용자 메시지·검사된 AI 메시지·잔여량 | 신규 제안 |
-| GET | `/chats/{characterId}/messages/search` | 대화 검색 / `ChatSearchModal`의 서버 검색 연결 필요 | `q`, 선택: `cursor`, `limit` (기본 20, 최대 50) | `{ items: ChatMessage[], nextCursor: string \| null }`, `items` 최신순 | backend dev 명세 (`S15P31C109-129`) |
-| GET | `/chats/{characterId}/messages/{messageId}/context` | 검색 결과 주변 대화 로딩 | 선택: `limit` (앞뒤 각각, 기본 10, 최대 50). 앞·뒤 별도 파라미터 없음 | `{ items: ChatMessage[], previousCursor: string \| null, nextCursor: string \| null }`, `items` 오래된 순 | backend dev 명세 (`S15P31C109-129`) |
-| PATCH | `/chats/{characterId}/read` | 읽음 / `markCharacterRead` | `lastReadMessageId` | 갱신된 `unreadCount` | 신규 제안 |
-| POST | `/chats/{characterId}/messages/{messageId}/audio` | 음성 생성·조회 요청 / `requestAudioUrl` | AI 메시지 ID | `{ state, url?, audioDurationSec?, expiresAt? }` | 신규 제안 |
-| GET | `/chats/{characterId}/messages/{messageId}/audio` | 음성 생성 상태 재조회 | AI 메시지 ID | 위와 같은 음성 상태 | 비동기 TTS를 사용할 경우 협의 |
-| GET | `/users/usage` | 남은 메시지·음성 사용량 | 인증 토큰 | 플랜, 잔여량, 초기화 시각 | 신규 제안 |
-
-검색·주변 대화·이력 공통 규칙:
-
-- Base URL은 `/api`를 포함한 `API_CONFIG.baseUrl`이며 인증은 `Authorization: Bearer {accessToken}`이다. 위 상대 경로 앞에 `/api`를 중복해서 붙이지 않는다.
-- 검색은 사용자·AI 메시지 본문 부분 일치이며 영문 대소문자를 무시한다. 서버가 `q` 앞뒤 공백을 제거하고, 빈 문자열·공백만 입력하면 `400 INVALID_REQUEST`다. 대화방이 없으면 검색 결과는 빈 `items`다.
-- 검색의 `nextCursor`는 검색 API의 `cursor`로 넘긴다. 검색 결과는 최신순 그대로 표시하며 `null`이면 다음 페이지가 없다.
-- 주변 대화는 선택 메시지와 그 앞 `limit`개·뒤 `limit`개다. `previousCursor`는 이력의 `cursor`, `nextCursor`는 이력의 `after`로 넘긴다. 다른 회원의 메시지·차단된 메시지·대화방 없음은 `404 NOT_FOUND`다.
-- 이력에서 `cursor`는 해당 ID보다 오래된 메시지, `after`는 해당 ID보다 최신 메시지를 조회한다. 이력 응답의 `nextCursor`는 조회 방향을 유지해 다음 요청의 `cursor` 또는 `after`로 넘긴다. 둘 다 없으면 최신 범위의 이력을 받되 `items`는 오래된 순이다. 둘을 함께 보내면 `400 INVALID_REQUEST`다.
-- 세 API 모두 `BLOCKED` 메시지를 결과에서 제외한다. 메시지 필드는 `id`, `characterId`, `sender` (`user` 또는 `ai`), `text`, `createdAt`, `status: "sent"`, `voiceState: "none"`이다. 오류 본문은 `{ "code": "...", "message": "..." }`다.
-
-검색 결과 이동·양방향 페이지 로딩의 권장 흐름은 [상세 가이드](API_INTEGRATION_GUIDE.md#33-대화-목록메시지검색음성)를 따른다. 현재 프론트 검색은 로컬 배열 필터링이며 이번 갱신은 문서에만 적용했다.
-
-전송 요청 예시:
-
-```json
-{
-  "text": "오늘 하루는 어땠어요?",
-  "clientMessageId": "client-message-001"
-}
-```
-
-전송 응답 예시 — 서버 계약 제안:
-
-```json
-{
-  "clientMessageId": "client-message-001",
-  "userMessage": {
-    "id": "100",
-    "characterId": "42",
-    "sender": "user",
-    "text": "오늘 하루는 어땠어요?",
-    "createdAt": "2026-10-19T06:00:00Z",
-    "status": "sent",
-    "voiceState": "none"
-  },
-  "aiMessage": {
-    "id": "101",
-    "characterId": "42",
-    "sender": "ai",
-    "text": "오늘도 연습하고 왔어요. 당신의 하루도 궁금해요!",
-    "createdAt": "2026-10-19T06:00:02Z",
-    "status": "sent",
-    "voiceState": "generating"
-  },
-  "remainingQuota": 29
-}
-```
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#33-대화-목록메시지검색음성)
-
-### 3.4 채팅방 설정·숨김
-
-| 메서드 | 상대 경로 | 용도 | 요청/응답 | 근거 |
-| --- | --- | --- | --- | --- |
-| GET | `/chats/{characterId}/settings` | 채팅방 설정 조회 | `ChatRoomSettings` | 신규 제안 |
-| PATCH | `/chats/{characterId}/settings` | 방 이름·애칭·배경 변경 | 변경 필드 → 갱신된 `ChatRoomSettings` | 신규 제안 |
-| PATCH | `/chats/{characterId}/visibility` | 목록에서 나가기·다시 열기 | `{ hidden: true/false }` → 적용 상태 | 기기 간 동기화가 필요하면 추가 |
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#34-채팅방-설정숨김)
-
-### 3.5 신고
-
-| 메서드 | 상대 경로 | 현재 연결 함수 | 요청 | 응답 |
-| --- | --- | --- | --- | --- |
-| POST | `/reports/message` | `reportMessage` | `ReportMessagePayload` | `ReportResult` |
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#35-신고)
-
-### 3.6 구독·결제
-
-| 메서드 | 상대 경로 | 용도·현재 연결 함수 | 요청 | 응답 데이터 | 근거 |
-| --- | --- | --- | --- | --- | --- |
-| GET | `/subscriptions/plans` | 플랜 표시 / `getPlans` | 없음 | `SubscriptionPlan[]` | 신규 제안 |
-| GET | `/subscriptions/current` | 현재 구독 상태 | 인증 토큰 | 플랜·유효 상태·만료 시각 | 신규 제안 |
-| GET | `/payments` | 결제 내역 / `getPaymentHistory` | 선택: `cursor`, `limit` | 결제 이력 목록 | 신규 제안 |
-| POST | `/subscriptions/verify` | 인앱결제 검증 / `requestSubscribe` 연결부 교체 | 플랫폼·상품 ID·스토어 구매 증빙 | 검증된 구독 상태 | 후속 협의 |
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#36-구독결제)
-
-### 3.7 알림·선제발화·기기 등록
-
-| 메서드 | 상대 경로 | 용도 | 요청/응답 | 근거 |
-| --- | --- | --- | --- | --- |
-| GET | `/users/notification-settings` | 알림 선호도 조회 | 알림 설정 객체 | 신규 제안 |
-| PATCH | `/users/notification-settings` | 알림 선호도 변경 | 변경 필드 → 갱신된 설정 | 신규 제안 |
-| POST | `/devices` | FCM 기기 토큰 등록·갱신 | `installationId`, `platform`, `token` → `deviceId` | 실제 푸시 연결 시 추가 |
-| DELETE | `/devices/{deviceId}` | 기기 등록 해제 | 로그인 사용자에게 속한 기기 ID | 실제 푸시 연결 시 추가 |
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#37-알림선제발화기기-등록)
-
-### 3.8 공지·고객센터·기억 관리
-
-| 메서드 | 상대 경로 | 용도 | 주요 데이터 | 근거 |
-| --- | --- | --- | --- | --- |
-| GET | `/notices` | 공지사항 | `id`, `title`, `date`, `content`, `important` | 현재 로컬 데이터, 경로 신규 제안 |
-| GET | `/faqs` | 자주 묻는 질문 | `id`, `category`, `question`, `answer` | 현재 로컬 데이터, 경로 신규 제안 |
-| POST | `/inquiries` | 1:1 문의 접수 | `content` → 접수 ID·접수 시각 | 현재 안내만 표시, 경로 신규 제안 |
-| GET | `/chats/{characterId}/memories` | 사용자에게 공개할 기억 목록 | 공개 가능한 기억 ID·내용·수정 시각 등 | 더보기의 안내만 존재. 후속 협의 |
-| PATCH | `/chats/{characterId}/memories/{memoryId}` | 기억 정정 | 정정할 내용 → 갱신 결과 | 화면·스키마·내부 연동 후속 협의 |
-| DELETE | `/chats/{characterId}/memories/{memoryId}` | 기억 삭제 | 기억 ID → 처리 결과 | 화면·삭제 정책 후속 협의 |
-
-[필드·동작 상세](API_INTEGRATION_GUIDE.md#38-공지고객센터기억-관리)
-
-## 4. 연동 전에 확정할 사항
-
-- [ ] 앱 Base URL, 개발용 주소, 실제 기기에서 서버에 접속할 방법
-- [ ] [네이밍 컨벤션](NAMING_CONVENTION.md) 반영: 앱 JSON `camelCase`, 내부 AI JSON `snake_case`, Spring Boot 변환 담당 및 예외 명시
-- [ ] 중첩 DTO·배열·쿼리·multipart·푸시 데이터와 실제 직렬화 예시의 네이밍 일치
-- [ ] 인증 응답 필드·토큰 저장·만료·갱신·로그아웃 정책
-- [ ] 캐릭터 ID·그룹 ID·대화방 ID·메시지 ID와 프론트 타입의 매핑
-- [ ] `S15P31C109-129` 검색·주변 대화·이력 규격의 프론트 연동 및 서버 실행 검증. 다른 목록 API의 페이지 규격은 별도 협의
-- [ ] 전송 응답 형식, 같은 `clientMessageId`의 재시도·중복 처리
-- [ ] LLM·TTS 처리 시간에 맞는 HTTP 타임아웃 또는 비동기 작업 규격
-- [ ] FastAPI 내부 경로, 사용자 범위, 검사·생성·기억·TTS 호출 책임
-- [ ] 검사 판정·실패 시 원문 차단·재생성 한도·대체 응답
-- [ ] 사진 업로드·음성 URL 만료·공개 캐릭터 이미지 URL 제공 방식
-- [ ] 구독 상품·스토어 증빙 검증·사용량·FCM 기기 등록과 알림 재진입
-- [ ] 서버에 저장할 설정과 기기에만 둘 설정, 대화/기억 초기화의 의미
+공식 채널의 기존 정적 브랜드 소개·공식 SNS 링크·영상은 API 응답을 가장하는 목업 데이터와 구분해 유지한다.

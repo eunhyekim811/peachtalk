@@ -1,0 +1,279 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { createServices, response } = require('./helpers/loadServices.cjs');
+
+const member = { memberId: 17, email: 'fan@example.test', nickname: '팬', birthday: '2000-01-02',
+  profileImageUrl: null, backgroundImageUrl: null, statusMessage: '', planCode: 'FREE', createdAt: '2026-11-03T10:00:00+09:00' };
+const message = (id, sender = 'ai') => ({ id, characterId: '42', sender, text: '안녕',
+  createdAt: '2026-11-03T10:00:00+09:00', status: 'sent', voiceState: 'none', emotion: sender === 'ai' ? 'happy' : null });
+const current = { planCode: 'PRO', status: 'ACTIVE', startedAt: '2026-11-03T10:00:00+09:00',
+  expiresAt: null, autoRenew: true, nextBillingAt: null, card: { cardId: 3, company: '카드', maskedNumber: '1234-****' } };
+
+test('login maps member/tokens, fetches full profile and logout handles 204', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/auth/login')) return response({ member: { memberId: 17, nickname: '팬' },
+      tokens: { accessToken: 'new-access', refreshToken: 'new-refresh' } });
+    if (url.endsWith('/members/me')) return response(member);
+    if (url.endsWith('/auth/logout')) return response(null, 204);
+    assert.fail(url);
+  });
+  const auth = h.load('src/services/authService.ts').authService;
+  const session = await auth.login({ email: member.email, password: 'test-only' });
+  assert.equal(session.user.name, member.nickname);
+  assert.equal(session.user.id, '17');
+  assert.equal(session.user.membershipTier, 'FREE');
+  assert.equal(calls[0].options.headers.Authorization, undefined);
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer new-access');
+  await auth.logout();
+  assert.deepEqual(JSON.parse(calls[2].options.body), { refreshToken: 'new-refresh' });
+  assert.equal(h.config.API_CONFIG.authToken, null);
+});
+
+test('signup sends JSON request part with birthday and explicit agreements, never fabricates consent', async () => {
+  let calls = 0;
+  const h = createServices(async (url, options) => {
+    calls++;
+    assert.ok(url.endsWith('/auth/signup'));
+    assert.equal(options.headers['Content-Type'], undefined);
+    assert.equal(options.headers.Authorization, undefined);
+    const part = options.body.get('request');
+    assert.equal(part.type, 'application/json');
+    const payload = JSON.parse(await part.text());
+    assert.equal(payload.nickname, '팬');
+    assert.equal(payload.birthday, '2000-01-02');
+    assert.deepEqual(payload.agreements.map(x => x.agreed), [true, true]);
+    assert.equal('name' in payload, false);
+    return response({ member, tokens: { accessToken: 'joined-access', refreshToken: 'joined-refresh' } });
+  });
+  const auth = h.load('src/services/authService.ts').authService;
+  const input = { email: member.email, password: 'test-only', name: '팬', birthday: '2000-01-02', agreements: [
+    { termsType: 'TERMS_OF_SERVICE', version: 'test-version', agreed: true },
+    { termsType: 'PRIVACY_POLICY', version: 'test-version', agreed: true },
+  ] };
+  await assert.rejects(auth.register({ ...input, agreements: [] }), error => error.code === 'INVALID_REQUEST');
+  assert.equal(calls, 0);
+  assert.equal((await auth.register(input)).user.id, '17');
+  assert.equal(calls, 1);
+});
+
+test('an older login response cannot replace a newer account session', async () => {
+  let finish;
+  const h = createServices(async (url) => {
+    assert.ok(url.endsWith('/auth/login'));
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const auth = h.load('src/services/authService.ts').authService;
+  const pending = auth.login({ email: member.email, password: 'test-only' });
+  h.config.setSessionTokens({ accessToken: 'other-account', refreshToken: 'other-refresh' });
+  finish(response({ member, tokens: { accessToken: 'stale-access', refreshToken: 'stale-refresh' } }));
+  await assert.rejects(pending, error => error.code === 'SESSION_CHANGED');
+  assert.equal(h.config.API_CONFIG.authToken, 'other-account');
+});
+
+test('logout uses the rotated refresh token after access expiry', async () => {
+  const logoutBodies = [];
+  const h = createServices(async (url, options) => {
+    if (url.endsWith('/auth/reissue')) return response({ accessToken: 'rotated-access', refreshToken: 'rotated-refresh' });
+    assert.ok(url.endsWith('/auth/logout'));
+    logoutBodies.push(JSON.parse(options.body));
+    return logoutBodies.length === 1 ? response({ code: 'ACCESS_TOKEN_EXPIRED', message: 'Expired' }, 401) : response(null, 204);
+  });
+  await h.load('src/services/authService.ts').authService.logout();
+  assert.deepEqual(logoutBodies, [{ refreshToken: 'test-refresh' }, { refreshToken: 'rotated-refresh' }]);
+  assert.equal(h.config.API_CONFIG.authToken, null);
+});
+
+test('native multipart preserves Korean JSON and images without writing credentials to a file', async () => {
+  const previous = global.FormData;
+  class NativeForm { constructor() { this.parts = []; } append(...part) { this.parts.push(part); } }
+  global.FormData = NativeForm;
+  try {
+    const h = createServices(undefined, 'android');
+    const { multipartRequest } = h.load('src/services/multipart.ts');
+    const input = { nickname: '희연🍑', password: 'not-a-real-password' };
+    const form = await multipartRequest(input, { profileImage: 'file:///photo.png' });
+    const json = form.parts[0][1];
+    assert.equal(json.type, 'application/json');
+    assert.deepEqual(JSON.parse(Buffer.from(json.uri.split(',')[1], 'base64').toString('utf8')), input);
+    assert.deepEqual(form.parts[1], ['profileImage', { uri: 'file:///photo.png', name: 'profileImage.png', type: 'image/png' }]);
+  } finally { global.FormData = previous; }
+});
+
+test('concurrent expired requests share one refresh and both use rotated access token', async () => {
+  let refreshes = 0;
+  const h = createServices(async (url, options) => {
+    if (url.endsWith('/auth/reissue')) {
+      refreshes++;
+      assert.equal(options.headers.Authorization, undefined);
+      assert.deepEqual(JSON.parse(options.body), { refreshToken: 'test-refresh' });
+      await new Promise(resolve => setImmediate(resolve));
+      return response({ accessToken: 'rotated-access', refreshToken: 'rotated-refresh' });
+    }
+    return options.headers.Authorization === 'Bearer rotated-access' ? response({ ok: true })
+      : response({ code: 'ACCESS_TOKEN_EXPIRED', message: 'Expired' }, 401);
+  });
+  const { apiRequest } = h.load('src/services/apiClient.ts');
+  assert.deepEqual(await Promise.all([apiRequest('/first'), apiRequest('/second')]), [{ ok: true }, { ok: true }]);
+  assert.equal(refreshes, 1);
+  assert.equal(h.config.getRefreshToken(), 'rotated-refresh');
+});
+
+test('failed refresh clears session but an older refresh cannot overwrite a new login', async () => {
+  const h = createServices(async (url) => url.endsWith('/auth/reissue')
+    ? response({ code: 'INVALID_REFRESH_TOKEN', message: 'Log in again' }, 401)
+    : response({ code: 'ACCESS_TOKEN_EXPIRED', message: 'Expired' }, 401));
+  const { apiRequest } = h.load('src/services/apiClient.ts');
+  await assert.rejects(apiRequest('/members/me'), error => error.code === 'INVALID_REFRESH_TOKEN');
+  assert.equal(h.config.API_CONFIG.authToken, null);
+  let finishRefresh;
+  const other = createServices(async (url) => url.endsWith('/auth/reissue')
+    ? new Promise(resolve => { finishRefresh = resolve; })
+    : response({ code: 'ACCESS_TOKEN_EXPIRED', message: 'Expired' }, 401));
+  const pending = other.load('src/services/apiClient.ts').apiRequest('/members/me');
+  await new Promise(resolve => setImmediate(resolve));
+  other.config.setSessionTokens({ accessToken: 'other-account', refreshToken: 'other-refresh' });
+  finishRefresh(response({ accessToken: 'stale-access', refreshToken: 'stale-refresh' }));
+  await assert.rejects(pending, error => error.code === 'SESSION_CHANGED');
+  assert.equal(other.config.API_CONFIG.authToken, 'other-account');
+});
+
+test('HTTP errors retain code/status; generation failures and timeouts never trigger automatic POST retries', async () => {
+  let calls = 0;
+  const h = createServices(async () => { calls++; return response({ code: 'AI_TIMEOUT', message: '잠시 후 다시 시도해주세요.' }, 504); });
+  const { apiRequest } = h.load('src/services/apiClient.ts');
+  await assert.rejects(apiRequest('/chats/42/messages', { method: 'POST', json: {} }), error =>
+    error.code === 'AI_TIMEOUT' && error.status === 504 && error.message === '잠시 후 다시 시도해주세요.');
+  assert.equal(calls, 1);
+  h.setFetch((_url, options) => new Promise((_resolve, reject) => {
+    calls++;
+    options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+  }));
+  await assert.rejects(apiRequest('/slow', { timeoutMs: 5 }), error => error.code === 'REQUEST_TIMEOUT');
+  assert.equal(calls, 2);
+});
+
+test('invalid base URL is rejected before fetch and caller cancellation is distinguished', async () => {
+  const h = createServices();
+  const { apiRequest } = h.load('src/services/apiClient.ts');
+  h.config.API_CONFIG.baseUrl = '';
+  await assert.rejects(apiRequest('/health'), error => error.code === 'API_NOT_CONFIGURED');
+  h.config.API_CONFIG.baseUrl = 'https://api.example.test/api';
+  h.setFetch((_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener('abort', () => reject(new Error('cancelled')));
+  }));
+  const controller = new AbortController();
+  const request = apiRequest('/slow', { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(request, error => error.code === 'REQUEST_CANCELLED');
+});
+
+test('search keeps newest order; context and history use distinct cursor and after directions', async () => {
+  const urls = [];
+  const h = createServices(async (url) => {
+    urls.push(url);
+    if (url.includes('/search?')) return response({ items: [message('30'), message('20')], nextCursor: '20' });
+    if (url.includes('/context')) return response({ items: [message('19'), message('20'), message('21')], previousCursor: '19', nextCursor: '21' });
+    return response({ items: [message('22')], nextCursor: null });
+  });
+  const chat = h.load('src/services/chatService.ts').chatService;
+  const search = await chat.searchMessages('42', '  안녕 & hi  ', { cursor: '31', limit: 20 });
+  assert.deepEqual(search.items.map(x => x.id), ['30', '20']);
+  assert.ok(urls[0].endsWith('/chats/42/messages/search?q=' + encodeURIComponent('안녕 & hi') + '&cursor=31&limit=20'));
+  const context = await chat.getMessageContext('42', '20', 10);
+  assert.deepEqual(context.items.map(x => x.id), ['19', '20', '21']);
+  await chat.getMessagePage('42', { cursor: context.previousCursor });
+  await chat.getMessagePage('42', { after: context.nextCursor });
+  assert.ok(urls[2].endsWith('/messages?cursor=19'));
+  assert.ok(urls[3].endsWith('/messages?after=21'));
+  const before = urls.length;
+  await assert.rejects(chat.getMessagePage('42', { cursor: '19', after: '21' }));
+  await assert.rejects(chat.searchMessages('42', '  '));
+  await assert.rejects(chat.getMessagePage('42', { limit: 51 }));
+  assert.equal(urls.length, before);
+});
+
+test('send request preserves clientMessageId, returns both server messages and retains AI emotion', async () => {
+  const h = createServices(async (url, options) => {
+    assert.ok(url.endsWith('/chats/42/messages'));
+    assert.deepEqual(JSON.parse(options.body), { text: '안녕', clientMessageId: 'client-17' });
+    return response({ clientMessageId: 'client-17', userMessage: message('100', 'user'), aiMessage: message('101') });
+  });
+  const result = await h.load('src/services/chatService.ts').chatService.sendMessageResult({ characterId: '42', text: '안녕', clientMessageId: 'client-17' });
+  assert.equal(result.userMessage.id, '100');
+  assert.equal(result.aiMessage.emotion, 'happy');
+});
+
+test('explicit message retry reuses the original ID and is unavailable after session change', async () => {
+  const sent = [];
+  const h = createServices(async (_url, options) => {
+    sent.push(JSON.parse(options.body));
+    if (sent.length === 1) return response({ code: 'AI_SERVICE_ERROR', message: 'Unavailable' }, 502);
+    return response({ clientMessageId: 'same-id', userMessage: message('100', 'user'), aiMessage: message('101') });
+  });
+  const chat = h.load('src/services/chatService.ts').chatService;
+  await assert.rejects(chat.sendMessage({ characterId: '42', text: '안녕', clientMessageId: 'same-id' }));
+  assert.equal(sent.length, 1);
+  await chat.retryMessage('42', 'same-id');
+  assert.deepEqual(sent[0], sent[1]);
+  h.config.setSessionTokens(null);
+  await assert.rejects(chat.retryMessage('42', 'same-id'));
+  assert.equal(sent.length, 2);
+});
+
+test('profile patch uses nickname/removal flags and leaves birthday immutable', async () => {
+  let calls = 0;
+  const h = createServices(async (url, options) => {
+    calls++;
+    assert.ok(url.endsWith('/members/me'));
+    assert.equal(options.method, 'PATCH');
+    assert.equal(options.headers['Content-Type'], undefined);
+    const json = JSON.parse(await options.body.get('request').text());
+    assert.deepEqual(json, { nickname: '새 이름', statusMessage: '', removeProfileImage: true });
+    assert.equal(options.body.get('backgroundImage'), null);
+    return response({ ...member, nickname: '새 이름' });
+  });
+  const profile = h.load('src/services/profileService.ts').profileService;
+  await assert.rejects(profile.updateProfile({ birthday: '2001-01-01' }));
+  assert.equal(calls, 0);
+  assert.equal((await profile.updateProfile({ name: '새 이름', statusMessage: '', avatarImageUri: null, backgroundImageUri: 'https://images.example.test/existing.jpg' })).name, '새 이름');
+});
+
+test('subscription wrappers use actual routes and require explicit billing authorization', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/plans')) return response({ plans: [{ planCode: 'PRO', name: 'Pro', monthlyPrice: 9900, limits: { chatDaily: 100 } }] });
+    if (url.endsWith('/cards') && options.method === 'GET') return response({ cards: [{ cardId: 3, company: '카드', maskedNumber: '1234-****', inUse: false, billingKey: 'discard' }] });
+    if (url.endsWith('/cards/3')) return response(null, 204);
+    if (url.endsWith('/payments/orders')) return response({ orderId: 'order-1', orderName: 'Pro', planCode: 'PRO', amount: 9900, customerKey: 'customer-test' });
+    return response(current);
+  });
+  const sub = h.load('src/services/subscriptionService.ts').subscriptionService;
+  assert.equal((await sub.getPlans())[0].priceText, '9,900원 / 월');
+  assert.equal('billingKey' in (await sub.getCards())[0], false);
+  await assert.rejects(sub.requestSubscribe('PRO'));
+  assert.equal(calls.length, 2);
+  assert.equal((await sub.requestSubscribe('PRO', '3')).subscription.planCode, 'PRO');
+  assert.deepEqual(JSON.parse(calls[3].options.body), { orderId: 'order-1', cardId: '3' });
+  await sub.getMySubscription();
+  await sub.cancelSubscription();
+  await sub.deleteCard('3');
+  assert.ok(calls[5].url.endsWith('/subscriptions/me/cancel'));
+  assert.equal(calls[6].options.method, 'DELETE');
+  const cancelled = await sub.requestSubscribe('FREE');
+  assert.ok(calls[7].url.endsWith('/subscriptions/me/cancel'));
+  assert.equal(cancelled.subscription.planCode, 'PRO'); // 남은 유료 기간을 임의로 FREE로 바꾸지 않는다.
+});
+
+test('unimplemented pages keep mock data without calling a fabricated endpoint', async () => {
+  const h = createServices();
+  const report = await h.load('src/services/reportService.ts').reportService.reportMessage({ messageId: 'mock-message' });
+  assert.equal(report.success, true); // 화면 시연용 모의 접수이며 실제 서버 결과가 아니다.
+  const history = await h.load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory();
+  assert.ok(history.length > 0);
+  const chat = h.load('src/services/chatService.ts').chatService;
+  await assert.rejects(chat.requestAudioUrl('42', '100'));
+  assert.throws(() => chat.resetChat('42'));
+});

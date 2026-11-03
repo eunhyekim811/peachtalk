@@ -17,8 +17,6 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { AuthCopyright, AuthLogo } from '../../components/auth/AuthBrand';
-import { API_CONFIG } from '../../services/apiConfig';
-import { DEFAULT_USER_PROFILE } from '../../mocks/user';
 
 export const LoginScreen: React.FC = () => {
   const { login } = useApp();
@@ -58,11 +56,6 @@ export const LoginScreen: React.FC = () => {
       return;
     }
     await submitLogin(email.trim(), password);
-  };
-
-  const handlePreview = async () => {
-    if (!API_CONFIG.useMock) return;
-    await submitLogin(DEFAULT_USER_PROFILE.email, 'mock-preview');
   };
 
   return (
@@ -167,15 +160,6 @@ export const LoginScreen: React.FC = () => {
                 <Text style={styles.signupLinkText}>회원가입</Text>
               </TouchableOpacity>
             </View>
-            {API_CONFIG.useMock && (
-              <PrimaryButton
-                title="목업 바로 보기"
-                onPress={handlePreview}
-                variant="outline"
-                disabled={isLoading}
-                style={styles.previewButton}
-              />
-            )}
           </View>
         </View>
 

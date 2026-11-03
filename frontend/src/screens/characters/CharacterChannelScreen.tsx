@@ -1,17 +1,17 @@
+// 이 페이지는 API 연결 필수 — 기본 정보는 캐릭터 API, 상세 소개·갤러리는 기존 로컬 콘텐츠를 유지한다.
 import { Text } from '../../components/common/AppText';
 import React, { useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Megaphone } from 'lucide-react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-// API 연결 시 삭제 필요: 시작 — 갤러리 API 연결 시 서버 사진 목록으로 교체한다.
-import { getCharacterGallery } from '../../assets/characterGallery';
-// API 연결 시 삭제 필요: 끝
 import { CharacterImage } from '../../components/common/CharacterImage';
 import { Icon } from '../../components/common/Icon';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
 import type { CharacterId, CharacterIntroductionSection } from '../../types/character';
 import { colors } from '../../theme/colors';
+import { MOCK_CHARACTER_INTRODUCTIONS } from '../../mocks/characterIntroductions';
+import { getCharacterGallery } from '../../assets/characterGallery';
 
 export const CharacterChannelScreen: React.FC = () => {
   const { characters } = useApp();
@@ -39,15 +39,17 @@ export const CharacterChannelScreen: React.FC = () => {
     );
   }
 
-  const introduction = character.introduction;
-  // API 연결 시 삭제 필요: 시작
-  const photos = getCharacterGallery(character.id);
-  // API 연결 시 삭제 필요: 끝
+  const contentCode = character.code || character.id;
+  const localIntroduction = Object.prototype.hasOwnProperty.call(MOCK_CHARACTER_INTRODUCTIONS, contentCode)
+    ? MOCK_CHARACTER_INTRODUCTIONS[contentCode] : undefined;
+  const introduction = character.introduction || localIntroduction;
+  const localPhotos = getCharacterGallery(contentCode);
+  const photos = localPhotos.length ? localPhotos
+    : character.profileImageUrl ? [{ id: 'profile', label: '대표', source: { uri: character.profileImageUrl } }] : [];
   const photo = photos.find((item) => photoChoice.characterId === character.id && item.id === photoChoice.id) || photos[0];
   const photoKey = photo ? `${character.id}:${photo.id}` : '';
   const photoSize = photo ? Image.resolveAssetSource(photo.source) : undefined;
-  const photoAspectRatio = photoSize && photoSize.width > 0 && photoSize.height > 0
-    ? photoSize.width / photoSize.height : 3 / 4;
+  const photoAspectRatio = photoSize && photoSize.width > 0 && photoSize.height > 0 ? photoSize.width / photoSize.height : 3 / 4;
   const sections: CharacterIntroductionSection[] = introduction?.sections?.length ? introduction.sections : [
     {
       id: 'introduction', title: '소개',

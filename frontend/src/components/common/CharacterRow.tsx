@@ -7,9 +7,6 @@ import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
-// API 연결 시 삭제 필요: 시작
-import { characterImages } from '../../assets/characterImages';
-// API 연결 시 삭제 필요: 끝
 
 interface CharacterRowProps {
   character: Character;
@@ -31,10 +28,7 @@ export const CharacterRow: React.FC<CharacterRowProps> = ({
       <Avatar
         size={64}
         name={character.name}
-        // API 연결 시 복원: imageUrl={character.profileImageUrl}
-        // API 연결 시 삭제 필요: 시작
-        imageSource={characterImages[character.id]}
-        // API 연결 시 삭제 필요: 끝
+        imageUrl={character.profileImageUrl}
         backgroundColor={colors.backgroundTertiary}
         textColor={character.themeColor}
       />

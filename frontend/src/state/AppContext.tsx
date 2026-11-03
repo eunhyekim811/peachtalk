@@ -1,21 +1,18 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
-import { UserProfile } from '../types/user';
+import { EMPTY_USER_PROFILE, type RegistrationDetails, type UserProfile } from '../types/user';
 import { Character, CharacterId } from '../types/character';
 import { ChatRoomSettings, ChatRoomSettingsMap } from '../types/chatRoomSettings';
 import { PlanTier } from '../types/subscription';
 import { authService } from '../services/authService';
 import { characterService } from '../services/characterService';
 import { profileService, UpdateProfileParams } from '../services/profileService';
-import { DEFAULT_USER_PROFILE } from '../mocks/user';
+import { API_CONFIG, getSessionVersion, subscribeSession } from '../services/apiConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 import { colors } from '../theme/colors';
+import { chatService } from '../services/chatService';
 
-const backgroundStorageKey = (characterId: CharacterId) => `chat-background-${characterId}`;
-const LEGACY_BACKGROUND_STORAGE_KEYS: Partial<Record<CharacterId, string>> = {
-  ayaa: 'chat-background-aya',
-  niah: 'chat-background-nia',
-};
+const backgroundStorageKey = (memberId: string, characterId: CharacterId) => `chat-background-${memberId}-${characterId}`;
 
 interface AppContextType {
   user: UserProfile;
@@ -27,11 +24,11 @@ interface AppContextType {
   chatRoomSettings: ChatRoomSettingsMap;
   hiddenChatIds: CharacterId[];
   login: (email: string, pass: string) => Promise<void>;
-  register: (email: string, pass: string, name: string) => Promise<void>;
+  register: (email: string, pass: string, name: string, details: RegistrationDetails) => Promise<void>;
   logout: () => Promise<void>;
   updateUserProfile: (params: UpdateProfileParams) => Promise<void>;
   setCurrentPlan: (plan: PlanTier) => void;
-  markCharacterRead: (characterId: CharacterId) => void;
+  markCharacterRead: (characterId: CharacterId, messageId?: string) => void;
   refreshCharacters: () => Promise<void>;
   updateChatRoomSettings: (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => void;
   leaveChatRoom: (characterId: CharacterId) => void;
@@ -41,12 +38,12 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserProfile>(DEFAULT_USER_PROFILE);
+  const [user, setUser] = useState<UserProfile>(EMPTY_USER_PROFILE);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [characters, setCharacters] = useState<Character[]>([]);
   const [charactersLoading, setCharactersLoading] = useState(true);
   const [charactersError, setCharactersError] = useState(false);
-  const [currentPlan, setCurrentPlan] = useState<PlanTier>('PRO');
+  const [currentPlan, setCurrentPlan] = useState<PlanTier>('FREE');
   const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({});
   const [hiddenChatIds, setHiddenChatIds] = useState<CharacterId[]>([]);
   const charactersRequest = useRef(0);
@@ -74,9 +71,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   useEffect(() => {
-    // 초기 프로필 및 캐릭터 로드
-    void loadCharacters();
-    profileService.getProfile().then(setUser);
+    setCharactersLoading(false);
+    return subscribeSession(() => {
+      if (!API_CONFIG.authToken) {
+        charactersRequest.current++;
+        setIsAuthenticated(false);
+        setUser(EMPTY_USER_PROFILE);
+        setCurrentPlan('FREE');
+        setCharacters([]);
+        setChatRoomSettings({});
+        setHiddenChatIds([]);
+      }
+    });
   }, []);
 
   const characterIdsKey = JSON.stringify(characters.map(({ id }) => id));
@@ -84,18 +90,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     let active = true;
     const characterIds: CharacterId[] = JSON.parse(characterIdsKey);
     Promise.all(characterIds.map(async (id) => {
-      const key = backgroundStorageKey(id);
-      let uri = await AsyncStorage.getItem(key);
-      // 이전 캐릭터 코드로 저장한 배경 사진은 새 저장 키로 한 번 이관한다.
-      const legacyKey = LEGACY_BACKGROUND_STORAGE_KEYS[id];
-      if (legacyKey && uri === null) {
-        const legacyUri = await AsyncStorage.getItem(legacyKey);
-        if (legacyUri) {
-          await AsyncStorage.setItem(key, legacyUri);
-          await AsyncStorage.removeItem(legacyKey);
-          uri = legacyUri;
-        }
-      }
+      const key = backgroundStorageKey(user.id, id);
+      const uri = await AsyncStorage.getItem(key);
       return [id, uri && new File(uri).exists ? uri : null] as const;
     })).then((saved) => {
       if (!active) return;
@@ -108,36 +104,50 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       });
     }).catch(() => {});
     return () => { active = false; };
-  }, [characterIdsKey]);
+  }, [characterIdsKey, user.id]);
 
   const login = async (email: string, pass: string) => {
     const session = await authService.login({ email, password: pass });
     if (session.user) setUser(session.user);
+    setCurrentPlan(session.user?.membershipTier || 'FREE');
     setIsAuthenticated(true);
     void loadCharacters();
   };
 
-  const register = async (email: string, pass: string, name: string) => {
-    const session = await authService.register({ email, password: pass, name });
+  const register = async (email: string, pass: string, name: string, details: RegistrationDetails) => {
+    const session = await authService.register({ email, password: pass, name, ...details });
     if (session.user) setUser(session.user);
+    setCurrentPlan(session.user?.membershipTier || 'FREE');
     setIsAuthenticated(true);
     void loadCharacters();
   };
 
   const logout = async () => {
-    await authService.logout();
-    setIsAuthenticated(false);
+    try { await authService.logout(); }
+    finally {
+      charactersRequest.current++;
+      setIsAuthenticated(false);
+      setUser(EMPTY_USER_PROFILE);
+      setCurrentPlan('FREE');
+      setCharacters([]);
+      setChatRoomSettings({});
+      setHiddenChatIds([]);
+    }
   };
 
   const updateUserProfile = async (params: UpdateProfileParams) => {
+    const version = getSessionVersion();
     const updated = await profileService.updateProfile(params);
-    setUser(updated);
+    if (version === getSessionVersion()) setUser(updated);
   };
 
-  const markCharacterRead = (characterId: CharacterId) => {
-    setCharacters((prev) =>
-      prev.map((c) => (c.id === characterId ? { ...c, unreadCount: 0 } : c))
-    );
+  const markCharacterRead = (characterId: CharacterId, messageId?: string) => {
+    if (!messageId) return;
+    const version = getSessionVersion();
+    void chatService.markRead(characterId, messageId).then((unreadCount) => {
+      if (version === getSessionVersion()) setCharacters((previous) => previous.map((character) =>
+        character.id === characterId ? { ...character, unreadCount } : character));
+    }).catch(() => {});
   };
 
   const refreshCharacters = async () => {
@@ -146,7 +156,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const updateChatRoomSettings = (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => {
     if (patch.backgroundImageUri !== undefined) {
-      const key = backgroundStorageKey(characterId);
+      const key = backgroundStorageKey(user.id, characterId);
       const save = patch.backgroundImageUri
         ? AsyncStorage.setItem(key, patch.backgroundImageUri)
         : AsyncStorage.removeItem(key);

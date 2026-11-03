@@ -1,3 +1,4 @@
+// 이 데이터는 API 연결 필수 — 해당 화면의 기존 임시 콘텐츠를 유지한다.
 export interface NoticeItem {
   id: string;
   title: string;

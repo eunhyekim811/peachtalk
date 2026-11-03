@@ -1,94 +1,62 @@
-import { UserProfile, AuthSession } from '../types/user';
-import { DEFAULT_USER_PROFILE } from '../mocks/user';
-import { API_CONFIG, setAuthToken } from './apiConfig';
+import type { AuthSession, RegistrationDetails, UserProfile } from '../types/user';
+import { API_CONFIG, getRefreshToken, getSessionVersion, setSessionTokens } from './apiConfig';
+import { ApiError, apiRequest, parseTokens } from './apiClient';
+import { record } from './apiValidation';
+import { multipartRequest } from './multipart';
+import { parseMember, profileService } from './profileService';
 
-export interface LoginParams {
-  email: string;
-  password: string;
-}
+export interface LoginParams { email: string; password: string }
+export interface RegisterParams extends LoginParams, RegistrationDetails { name: string }
+export interface WithdrawParams { password: string; confirmActiveSubscription?: boolean; reason?: string }
 
-export interface RegisterParams {
-  email: string;
-  password: string;
-  name: string;
-}
-
-export interface AuthService {
-  login(params: LoginParams): Promise<AuthSession>;
-  register(params: RegisterParams): Promise<AuthSession>;
-  logout(): Promise<void>;
-  getCurrentUser(): Promise<UserProfile | null>;
-}
-
-class MockAuthService implements AuthService {
-  private currentUser: UserProfile | null = null;
-  private token: string | null = null;
-
+export const authService = {
   async login(params: LoginParams): Promise<AuthSession> {
-    if (!API_CONFIG.useMock) {
-      // [Spring Boot 연동 시]
-      // const res = await fetch(`${API_CONFIG.baseUrl}/auth/login`, { ... });
-      // return await res.json();
+    const startingVersion = getSessionVersion();
+    const data = record(await apiRequest('/auth/login', { method: 'POST', auth: false, json: params }));
+    if (getSessionVersion() !== startingVersion) throw new ApiError('SESSION_CHANGED', '로그인 상태가 변경되었습니다.');
+    const tokens = parseTokens(data.tokens);
+    setSessionTokens(tokens);
+    const version = getSessionVersion();
+    try {
+      // 로그인 member는 요약 DTO이므로 전체 프로필은 AUTH-5로 조회한다.
+      const user = await profileService.getProfile();
+      if (getSessionVersion() !== version) throw new ApiError('SESSION_CHANGED', '로그인 상태가 변경되었습니다.');
+      return { token: API_CONFIG.authToken, isAuthenticated: true, user };
+    } catch (error) {
+      if (getSessionVersion() === version) setSessionTokens(null);
+      throw error;
     }
-
-    // 간단한 Mock 인증 처리
-    await new Promise((res) => setTimeout(res, 500));
-
-    if (!params.email || !params.password) {
-      throw new Error('이메일과 비밀번호를 모두 입력해주세요.');
-    }
-
-    this.token = `mock-token-${Date.now()}`;
-    setAuthToken(this.token);
-
-    this.currentUser = {
-      ...DEFAULT_USER_PROFILE,
-      email: params.email,
-    };
-
-    return {
-      token: this.token,
-      isAuthenticated: true,
-      user: this.currentUser,
-    };
-  }
-
+  },
   async register(params: RegisterParams): Promise<AuthSession> {
-    await new Promise((res) => setTimeout(res, 600));
-
-    if (!params.email.includes('@')) {
-      throw new Error('올바른 이메일 형식을 입력해주세요.');
+    const startingVersion = getSessionVersion();
+    if (!params.birthday || !params.agreements
+      || !['TERMS_OF_SERVICE', 'PRIVACY_POLICY'].every((type) =>
+        params.agreements.some((agreement) => agreement.termsType === type && agreement.agreed && agreement.version.trim()))) {
+      throw new ApiError('INVALID_REQUEST', '생일을 입력하고 필수 약관을 확인해주세요.');
     }
-    if (params.password.length < 6) {
-      throw new Error('비밀번호는 최소 6자 이상이어야 합니다.');
-    }
-
-    this.token = `mock-token-${Date.now()}`;
-    setAuthToken(this.token);
-
-    this.currentUser = {
-      ...DEFAULT_USER_PROFILE,
-      name: params.name || 'USER',
-      email: params.email,
-    };
-
-    return {
-      token: this.token,
-      isAuthenticated: true,
-      user: this.currentUser,
-    };
-  }
-
+    const body = await multipartRequest({ email: params.email, password: params.password, nickname: params.name,
+      birthday: params.birthday, agreements: params.agreements });
+    const data = record(await apiRequest('/auth/signup', { method: 'POST', auth: false, body }));
+    if (getSessionVersion() !== startingVersion) throw new ApiError('SESSION_CHANGED', '로그인 상태가 변경되었습니다.');
+    const tokens = parseTokens(data.tokens);
+    const user = parseMember(data.member);
+    setSessionTokens(tokens);
+    return { token: tokens.accessToken, isAuthenticated: true, user };
+  },
   async logout(): Promise<void> {
-    await new Promise((res) => setTimeout(res, 300));
-    this.token = null;
-    this.currentUser = null;
-    setAuthToken(null);
-  }
-
+    const token = getRefreshToken();
+    const version = getSessionVersion();
+    try {
+      if (token) await apiRequest('/auth/logout', { method: 'POST', json: () => ({ refreshToken: getRefreshToken() }) });
+    } finally {
+      if (getSessionVersion() === version) setSessionTokens(null);
+    }
+  },
   async getCurrentUser(): Promise<UserProfile | null> {
-    return this.currentUser;
-  }
-}
-
-export const authService: AuthService = new MockAuthService();
+    return API_CONFIG.authToken ? profileService.getProfile() : null;
+  },
+  async withdraw(params: WithdrawParams): Promise<void> {
+    await apiRequest('/members/me/withdrawal', { method: 'POST', json: params });
+    setSessionTokens(null);
+  },
+};

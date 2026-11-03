@@ -1,12 +1,13 @@
 import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   TextInput,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  Linking,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -16,6 +17,7 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { AppHeader } from '../../components/common/AppHeader';
+import { REGISTRATION_TERMS } from '../../services/apiConfig';
 
 export const RegisterScreen: React.FC = () => {
   const { register } = useApp();
@@ -25,10 +27,15 @@ export const RegisterScreen: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [birthday, setBirthday] = useState('');
+  const [agreements, setAgreements] = useState([false, false]);
+  const submitting = useRef(false);
+  const termsReady = REGISTRATION_TERMS.every((term) => /^https?:\/\//i.test(term.url) && !!term.version.trim() && term.version.length <= 20);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   const handleRegister = async () => {
+    if (submitting.current) return;
     if (!name.trim() || !email.trim() || !password.trim()) {
       setErrorMessage('모든 항목을 입력해주세요.');
       return;
@@ -37,23 +44,42 @@ export const RegisterScreen: React.FC = () => {
       setErrorMessage('올바른 이메일 주소를 입력해주세요.');
       return;
     }
-    if (password.length < 6) {
-      setErrorMessage('비밀번호는 최소 6자 이상이어야 합니다.');
+    if (name.trim().length < 2 || name.trim().length > 12) {
+      setErrorMessage('닉네임은 2~12자로 입력해주세요.');
+      return;
+    }
+    if (!/^(?=.*[A-Za-z])(?=.*\d)\S{8,64}$/.test(password)) {
+      setErrorMessage('비밀번호는 영문과 숫자를 포함한 8~64자로 입력해주세요.');
       return;
     }
     if (password !== passwordConfirm) {
       setErrorMessage('비밀번호 확인이 일치하지 않습니다.');
       return;
     }
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday);
+    const birth = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (!birth || birth.toISOString().slice(0, 10) !== birthday || birthday >= today) {
+      setErrorMessage('생일을 오늘 이전의 실제 날짜로 입력해주세요. (YYYY-MM-DD)');
+      return;
+    }
+    if (!termsReady || !agreements.every(Boolean)) {
+      setErrorMessage(termsReady ? '필수 약관을 확인하고 동의해주세요.' : '회원가입 약관을 준비하고 있습니다.');
+      return;
+    }
 
     setErrorMessage('');
     setIsLoading(true);
+    submitting.current = true;
 
     try {
-      await register(email.trim(), password, name.trim());
+      await register(email.trim(), password, name.trim(), { birthday,
+        agreements: REGISTRATION_TERMS.map((term, index) => ({ termsType: term.termsType, version: term.version, agreed: agreements[index] })) });
     } catch (err: any) {
       setErrorMessage(err?.message || '회원가입에 실패했습니다.');
     } finally {
+      submitting.current = false;
       setIsLoading(false);
     }
   };
@@ -103,7 +129,7 @@ export const RegisterScreen: React.FC = () => {
             />
           </View>
 
-          <Text style={styles.inputLabel}>비밀번호 (6자 이상)</Text>
+          <Text style={styles.inputLabel}>비밀번호 (영문·숫자 포함 8~64자)</Text>
           <View style={styles.inputWrapper}>
             <Icon name="lock" size={18} color={colors.textSecondary} />
             <TextInput
@@ -129,6 +155,22 @@ export const RegisterScreen: React.FC = () => {
             />
           </View>
 
+          <Text style={styles.inputLabel}>생일</Text>
+          <TextInput value={birthday} onChangeText={setBirthday} placeholder="YYYY-MM-DD" maxLength={10}
+            keyboardType="numbers-and-punctuation" accessibilityLabel="생일 입력" style={styles.textInput} />
+          {REGISTRATION_TERMS.map((term, index) => (
+            <View key={term.termsType} style={styles.inputWrapper}>
+              <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: agreements[index] }}
+                accessibilityLabel={`${term.label} 필수 동의`} disabled={!termsReady || isLoading}
+                onPress={() => setAgreements((previous) => previous.map((value, i) => i === index ? !value : value))}>
+                <Text>{agreements[index] ? '☑' : '☐'} {term.label} 동의 (필수)</Text>
+              </TouchableOpacity>
+              <TouchableOpacity disabled={!termsReady} onPress={() => { void Linking.openURL(term.url).catch(() => setErrorMessage('약관을 열지 못했습니다.')); }}>
+                <Text>내용 보기</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+          {!termsReady && <Text style={styles.errorText}>회원가입 약관을 준비하고 있습니다.</Text>}
           {errorMessage ? (
             <View style={styles.errorContainer}>
               <Icon name="alert" size={14} color={colors.error} />
@@ -140,6 +182,7 @@ export const RegisterScreen: React.FC = () => {
             title="회원가입 완료"
             onPress={handleRegister}
             isLoading={isLoading}
+            disabled={!termsReady}
             size="lg"
             style={styles.submitBtn}
           />

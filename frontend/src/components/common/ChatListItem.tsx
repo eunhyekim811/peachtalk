@@ -7,9 +7,6 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Avatar } from './Avatar';
-// API 연결 시 삭제 필요: 시작
-import { characterImages } from '../../assets/characterImages';
-// API 연결 시 삭제 필요: 끝
 
 interface ChatListItemProps {
   character: Character;
@@ -54,10 +51,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         <Avatar
           size={60}
           name={character.name}
-          // API 연결 시 복원: imageUrl={character.profileImageUrl}
-          // API 연결 시 삭제 필요: 시작
-          imageSource={characterImages[character.id]}
-          // API 연결 시 삭제 필요: 끝
+          imageUrl={character.profileImageUrl}
           backgroundColor={colors.backgroundTertiary}
           textColor={character.themeColor}
         />

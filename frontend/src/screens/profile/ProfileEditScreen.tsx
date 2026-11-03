@@ -20,22 +20,11 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { Avatar } from '../../components/common/Avatar';
 import { Icon } from '../../components/common/Icon';
 
-const isValidBirthday = (value: string) => {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!parts) return false;
-  const year = Number(parts[1]);
-  const month = Number(parts[2]);
-  const day = Number(parts[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-};
-
 export const ProfileEditScreen: React.FC = () => {
   const { user, updateUserProfile } = useApp();
   const navigation = useNavigation();
   const [name, setName] = useState(user.name);
   const [statusMessage, setStatusMessage] = useState(user.statusMessage);
-  const [birthday, setBirthday] = useState(user.birthday || '');
   const [avatarImageUri, setAvatarImageUri] = useState(user.avatarImageUri || null);
   const [backgroundImageUri, setBackgroundImageUri] = useState(user.backgroundImageUri || null);
   const [isSaving, setIsSaving] = useState(false);
@@ -52,13 +41,8 @@ export const ProfileEditScreen: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (!name.trim()) {
-      alert('닉네임을 1자 이상 입력해주세요.');
-      return;
-    }
-    const birthdayValue = birthday.trim();
-    if (birthdayValue && !isValidBirthday(birthdayValue)) {
-      alert('생일을 YYYY-MM-DD 형식의 실제 날짜로 입력해주세요.');
+    if (name.trim().length < 2 || name.trim().length > 12) {
+      alert('닉네임은 2~12자로 입력해주세요.');
       return;
     }
     setIsSaving(true);
@@ -66,7 +50,6 @@ export const ProfileEditScreen: React.FC = () => {
       await updateUserProfile({
         name: name.trim(),
         statusMessage: statusMessage.trim(),
-        birthday: birthdayValue,
         avatarImageUri,
         backgroundImageUri,
       });
@@ -134,7 +117,7 @@ export const ProfileEditScreen: React.FC = () => {
                 onChangeText={setName}
                 placeholder="닉네임을 입력해주세요."
                 placeholderTextColor={colors.textMuted}
-                maxLength={20}
+                maxLength={12}
                 accessibilityLabel="닉네임 입력"
               />
             </View>
@@ -146,7 +129,7 @@ export const ProfileEditScreen: React.FC = () => {
                 onChangeText={setStatusMessage}
                 placeholder="상태 메시지를 입력해주세요."
                 placeholderTextColor={colors.textMuted}
-                maxLength={40}
+                maxLength={60}
                 accessibilityLabel="상태 메시지 입력"
               />
             </View>
@@ -155,18 +138,18 @@ export const ProfileEditScreen: React.FC = () => {
               <Text style={styles.fieldValue}>{user.email}</Text>
             </View>
             <View style={styles.fieldRow}>
-              <Text style={styles.fieldLabel}>생일 (선택)</Text>
+              <Text style={styles.fieldLabel}>생일</Text>
               <TextInput
                 style={styles.fieldInput}
-                value={birthday}
-                onChangeText={setBirthday}
+                value={user.birthday || ''}
+                editable={false}
                 placeholder="YYYY-MM-DD"
                 placeholderTextColor={colors.textMuted}
                 keyboardType="numbers-and-punctuation"
                 maxLength={10}
-                accessibilityLabel="생일 입력"
+                accessibilityLabel="가입 시 등록한 생일"
               />
-              <Text style={styles.fieldHint}>생일을 입력하면 추후 개인화 대화에 활용할 수 있습니다.</Text>
+              <Text style={styles.fieldHint}>생일은 가입 시 등록한 정보이며 변경할 수 없습니다.</Text>
             </View>
           </View>
         </View>

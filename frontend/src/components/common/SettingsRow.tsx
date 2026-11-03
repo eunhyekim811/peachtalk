@@ -18,6 +18,7 @@ interface SettingsRowProps {
   onSwitchChange?: (val: boolean) => void;
   isDestructive?: boolean;
   borderBottom?: boolean;
+  disabled?: boolean;
 }
 
 export const SettingsRow: React.FC<SettingsRowProps> = ({
@@ -32,6 +33,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   onSwitchChange,
   isDestructive = false,
   borderBottom = true,
+  disabled = false,
 }) => {
   const content = (
     <View style={[styles.container, borderBottom && styles.borderBottom]}>
@@ -65,6 +67,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
           <Switch
             value={switchValue}
             onValueChange={onSwitchChange}
+            disabled={disabled}
             trackColor={{ false: colors.borderMedium, true: colors.peachPrimary }}
             thumbColor={'#FFFFFF'}
           />
@@ -79,6 +82,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
     return (
       <TouchableOpacity
         onPress={onPress}
+        disabled={disabled}
         activeOpacity={0.65}
         accessibilityRole="button"
         accessibilityLabel={label}

@@ -1,5 +1,5 @@
+// 이 페이지는 API 연결 필수 — ReportModal용 모의 접수이며 실제 신고는 저장하지 않는다.
 import { ReportMessagePayload, ReportResult } from '../types/report';
-import { API_CONFIG } from './apiConfig';
 
 export interface ReportService {
   reportMessage(payload: ReportMessagePayload): Promise<ReportResult>;
@@ -9,15 +9,7 @@ class MockReportService implements ReportService {
   private reportedMessageIds = new Set<string>();
 
   async reportMessage(payload: ReportMessagePayload): Promise<ReportResult> {
-    if (!API_CONFIG.useMock) {
-      // [Spring Boot 연동 시]
-      // const res = await fetch(`${API_CONFIG.baseUrl}/reports/message`, {
-      //   method: 'POST',
-      //   headers: getHeaders(),
-      //   body: JSON.stringify(payload),
-      // });
-      // return await res.json();
-    }
+
 
     await new Promise((res) => setTimeout(res, 500));
 

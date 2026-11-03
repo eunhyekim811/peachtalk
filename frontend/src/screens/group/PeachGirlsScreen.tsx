@@ -1,3 +1,4 @@
+// 이 페이지는 API 연결 필수 — 그룹 소개·게시글은 기존 정적 콘텐츠이며 멤버 기본 정보만 API로 받는다.
 import { Text } from '../../components/common/AppText';
 import React, { useState } from 'react';
 import { useNavigation as useStackNavigation } from '@react-navigation/native';
@@ -11,9 +12,6 @@ import { Icon } from '../../components/common/Icon';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
-// API 연결 시 삭제 필요: 시작
-import { characterImages } from '../../assets/characterImages';
-// API 연결 시 삭제 필요: 끝
 
 const SOCIAL_LINKS = [
   { label: 'YouTube', url: 'https://youtube.com/@peach_girls?si=1sHGXSREb-FbnSJd' },
@@ -108,10 +106,7 @@ export const PeachGirlsScreen: React.FC = () => {
                 <Avatar
                   size={72}
                   name={character.name}
-                  // API 연결 시 복원: imageUrl={character.profileImageUrl}
-                  // API 연결 시 삭제 필요: 시작
-                  imageSource={characterImages[character.id]}
-                  // API 연결 시 삭제 필요: 끝
+                  imageUrl={character.profileImageUrl}
                   textColor={character.themeColor}
                 />
                 <Text style={[styles.memberName, { color: character.themeColor }]}>{character.name}</Text>
