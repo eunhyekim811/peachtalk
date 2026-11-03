@@ -13,9 +13,11 @@ import { StartupScreen } from './screens/auth/StartupScreen';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function AppContent() {
-  const { isAuthenticated, characters, charactersLoading, charactersError, refreshCharacters } = useApp();
-  const [isStarting, setIsStarting] = useState(true);
-  const finishStartup = useCallback(() => setIsStarting(false), []);
+  const { isAuthenticated, isRestoringSession, characters, charactersLoading, charactersError, refreshCharacters } = useApp();
+  const [isSplashDone, setIsSplashDone] = useState(false);
+  const finishStartup = useCallback(() => setIsSplashDone(true), []);
+  // 시작 화면은 로고 표시가 끝나고 자동 로그인 확인도 끝나야 넘어간다 (로그인 화면이 잠깐 보였다 사라지지 않게).
+  const isStarting = !isSplashDone || isRestoringSession;
   const showAuthBackground = isStarting || !isAuthenticated;
 
   return (

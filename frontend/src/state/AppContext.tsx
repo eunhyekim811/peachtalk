@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
-import { EMPTY_USER_PROFILE, type RegistrationDetails, type UserProfile } from '../types/user';
+import { EMPTY_USER_PROFILE, type AuthSession, type RegistrationDetails, type UserProfile } from '../types/user';
 import { Character, CharacterId } from '../types/character';
 import { ChatRoomSettings, ChatRoomSettingsMap } from '../types/chatRoomSettings';
 import { PlanTier } from '../types/subscription';
@@ -17,6 +17,8 @@ const backgroundStorageKey = (memberId: string, characterId: CharacterId) => `ch
 interface AppContextType {
   user: UserProfile;
   isAuthenticated: boolean;
+  /** 앱 시작 시 저장된 로그인을 복원하는 중이면 true. 시작 화면이 이 값을 기다린다. */
+  isRestoringSession: boolean;
   characters: Character[];
   charactersLoading: boolean;
   charactersError: boolean;
@@ -40,6 +42,7 @@ const AppContext = createContext<AppContextType | null>(null);
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile>(EMPTY_USER_PROFILE);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [characters, setCharacters] = useState<Character[]>([]);
   const [charactersLoading, setCharactersLoading] = useState(true);
   const [charactersError, setCharactersError] = useState(false);
@@ -106,20 +109,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return () => { active = false; };
   }, [characterIdsKey, user.id]);
 
-  const login = async (email: string, pass: string) => {
-    const session = await authService.login({ email, password: pass });
+  const applySession = (session: AuthSession) => {
     if (session.user) setUser(session.user);
     setCurrentPlan(session.user?.membershipTier || 'FREE');
     setIsAuthenticated(true);
     void loadCharacters();
   };
 
+  // 자동 로그인: 기기에 저장된 Refresh Token이 있으면 로그인 화면 없이 바로 들어간다.
+  useEffect(() => {
+    let active = true;
+    authService.restoreSession()
+      .then((session) => { if (active && session) applySession(session); })
+      .catch(() => {})
+      .finally(() => { if (active) setIsRestoringSession(false); });
+    return () => { active = false; };
+  }, []); // 앱을 켤 때 한 번만 실행한다.
+
+  const login = async (email: string, pass: string) => {
+    applySession(await authService.login({ email, password: pass }));
+  };
+
   const register = async (email: string, pass: string, name: string, details: RegistrationDetails) => {
-    const session = await authService.register({ email, password: pass, name, ...details });
-    if (session.user) setUser(session.user);
-    setCurrentPlan(session.user?.membershipTier || 'FREE');
-    setIsAuthenticated(true);
-    void loadCharacters();
+    applySession(await authService.register({ email, password: pass, name, ...details }));
   };
 
   const logout = async () => {
@@ -181,6 +193,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       value={{
         user,
         isAuthenticated,
+        isRestoringSession,
         characters,
         charactersLoading,
         charactersError,
