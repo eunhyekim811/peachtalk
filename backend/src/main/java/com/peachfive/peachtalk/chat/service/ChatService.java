@@ -19,6 +19,8 @@ import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.user.entity.Member;
+import com.peachfive.peachtalk.user.repository.MemberRepository;
 import java.util.List;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -37,17 +39,20 @@ public class ChatService {
     private final CharacterRepository characterRepository;
     private final CharacterGroupRepository characterGroupRepository;
     private final MessageRepository messageRepository;
+    private final MemberRepository memberRepository;
     private final ConversationService conversationService;
     private final ChatReadService chatReadService;
     private final ChatReplyLock chatReplyLock;
     private final AiClient aiClient;
 
     public ChatService(CharacterRepository characterRepository, CharacterGroupRepository characterGroupRepository,
-                       MessageRepository messageRepository, ConversationService conversationService,
-                       ChatReadService chatReadService, ChatReplyLock chatReplyLock, AiClient aiClient) {
+                       MessageRepository messageRepository, MemberRepository memberRepository,
+                       ConversationService conversationService, ChatReadService chatReadService,
+                       ChatReplyLock chatReplyLock, AiClient aiClient) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
         this.messageRepository = messageRepository;
+        this.memberRepository = memberRepository;
         this.conversationService = conversationService;
         this.chatReadService = chatReadService;
         this.chatReplyLock = chatReplyLock;
@@ -115,13 +120,18 @@ public class ChatService {
                 .map(AiMessage::from)
                 .toList();
         return new AiChatRequest(memberId, character.getId(), AiMessage.from(userMessage), history,
-                toPersona(character));
+                toPersona(character, memberId));
     }
 
-    private Persona toPersona(Character character) {
+    // profile = 그룹 세계관(context) + 캐릭터 프로필 + 대화 상대(사용자 닉네임)
+    // FastAPI는 profile을 프롬프트에 그대로 넣으므로, 계약(118)을 바꾸지 않고 사용자 정보를 단락으로 붙인다 (272)
+    private Persona toPersona(Character character, Long memberId) {
         CharacterGroup group = characterGroupRepository.findById(character.getGroupId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
-        String profile = group.getContext() + "\n\n" + character.getPersonaProfile();
+        Member member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
+        String profile = group.getContext() + "\n\n" + character.getPersonaProfile()
+                + "\n\n[대화 상대]\n닉네임: " + member.getNickname();
         return new Persona(character.getName(), profile, character.getPersonaVersion());
     }
 }
