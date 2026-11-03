@@ -26,7 +26,9 @@
           "backgroundColor": "#FFF0F5",
           "imageWidth": 240
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker",
+      "expo-secure-store"
     ]
   }
 }

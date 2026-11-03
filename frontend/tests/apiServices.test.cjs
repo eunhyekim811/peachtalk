@@ -94,10 +94,19 @@ test('native multipart preserves Korean JSON and images without writing credenti
     const { multipartRequest } = h.load('src/services/multipart.ts');
     const input = { nickname: '희연🍑', password: 'not-a-real-password' };
     const form = await multipartRequest(input, { profileImage: 'file:///photo.png' });
-    const json = form.parts[0][1];
+    // expo/fetch는 { uri } 파트를 지원하지 않으므로 bytes()로 내용을 주는 파트여야 한다.
+    const [jsonName, json] = form.parts[0];
+    assert.equal(jsonName, 'request');
+    assert.equal('uri' in json, false);
+    assert.equal(json.name, 'request.json');
     assert.equal(json.type, 'application/json');
-    assert.deepEqual(JSON.parse(Buffer.from(json.uri.split(',')[1], 'base64').toString('utf8')), input);
-    assert.deepEqual(form.parts[1], ['profileImage', { uri: 'file:///photo.png', name: 'profileImage.png', type: 'image/png' }]);
+    assert.deepEqual(JSON.parse(Buffer.from(await json.bytes()).toString('utf8')), input);
+    const [imageName, image] = form.parts[1];
+    assert.equal(imageName, 'profileImage');
+    assert.equal('uri' in image, false);
+    assert.equal(image.name, 'profileImage.png');
+    assert.equal(image.type, 'image/png');
+    assert.equal(typeof image.bytes, 'function');
   } finally { global.FormData = previous; }
 });
 

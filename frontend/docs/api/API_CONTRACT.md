@@ -11,7 +11,8 @@ CSV는 경로·메서드 목록이며 본문 DTO를 포함하지 않는다. CSV�
 - 일반 본문은 JSON. 회원가입·프로필 수정은 multipart이며 `request` 파트의 Content-Type은 application/json이다. 전체 multipart Content-Type과 boundary는 fetch에 맡긴다.
 - 응답에 공통 data 래퍼는 없다. 플랜은 `{plans: [...]}`, 카드는 `{cards: [...]}`이며 캐릭터·대화 목록은 배열이다.
 - 오류 본문은 `{code, message}`. `ApiError`가 HTTP status와 code·message를 보존한다. 네트워크·시간 초과·취소·설정 누락은 별도 code로 구분한다.
-- Access/Refresh Token은 현재 메모리에만 보관한다. 앱 재시작 시 다시 로그인한다. 영구 저장은 이번 구현에 포함하지 않는다.
+- Access Token은 메모리에만 보관한다. Refresh Token은 기기 암호화 저장소(expo-secure-store)에도 저장해 자동 로그인에 쓴다. 로그인·가입·재발급(회전) 때 덮어쓰고, 로그아웃·탈퇴·재발급 거절(401) 때 지운다. 웹은 저장하지 않는다.
+- 앱 시작 시 저장된 Refresh Token이 있으면 시작 화면에서 `/auth/reissue` → `/members/me`(각 8초 제한)로 로그인 상태를 복원한다. 토큰이 거절되면 저장값을 지우고 로그인 화면으로, 네트워크 오류면 저장값을 남겨 두고 로그인 화면으로 간다.
 - `401 ACCESS_TOKEN_EXPIRED`일 때만 refreshToken으로 1회 갱신하고 원래 요청을 다시 보낸다. 동시에 만료된 요청은 한 번의 갱신을 공유하며 두 토큰을 교체한다. 생성 실패·타임아웃·5xx에 자동 재전송하지 않는다.
 - characterId·messageId·cursor는 서버 숫자 ID의 문자열 표현이다. memberId·cardId의 안전한 숫자 값도 화면 모델에서는 문자열로 바꾼다.
 - 캐릭터의 `id`는 API 식별자, `code`는 로컬 시네마 자산 연결용 식별자다. 다른 캐릭터의 자산을 기본값으로 빌려 쓰지 않는다.

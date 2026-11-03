@@ -6,6 +6,13 @@ const ts = require('typescript');
 // 실제 fetch 대신 주어진 모의 전송만 사용한다. 각 harness의 모듈·세션 상태는 격리한다.
 function createServices(fetcher = () => assert.fail('Unexpected network request'), platform = 'web') {
   const cache = new Map();
+  // 기기 암호화 저장소(expo-secure-store) 대역. harness마다 비어 있는 상태로 시작한다.
+  const secureStore = new Map();
+  const secureStoreModule = {
+    getItemAsync: async (key) => secureStore.get(key) ?? null,
+    setItemAsync: async (key, value) => { secureStore.set(key, value); },
+    deleteItemAsync: async (key) => { secureStore.delete(key); },
+  };
   const root = path.resolve(__dirname, '../..');
   function load(relative) {
     const file = path.resolve(root, relative);
@@ -19,6 +26,7 @@ function createServices(fetcher = () => assert.fail('Unexpected network request'
     new Function('require', 'module', 'exports', 'fetch', js)((name) => {
       if (name === 'react-native') return { Platform: { OS: platform } };
       if (name === 'expo-file-system') return {};
+      if (name === 'expo-secure-store') return secureStoreModule;
       if (!name.startsWith('.')) throw new Error(`Unexpected import ${name}`);
       const target = path.resolve(path.dirname(file), name);
       return load(path.relative(root, fs.existsSync(target + '.ts') ? target + '.ts' : target + '.tsx'));
@@ -29,7 +37,7 @@ function createServices(fetcher = () => assert.fail('Unexpected network request'
   config.API_CONFIG.baseUrl = 'https://api.example.test/api';
   config.API_CONFIG.timeoutMs = 100;
   config.setSessionTokens({ accessToken: 'test-access', refreshToken: 'test-refresh' });
-  return { load, config, setFetch: (next) => { fetcher = next; } };
+  return { load, config, secureStore, setFetch: (next) => { fetcher = next; } };
 }
 const response = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json' },

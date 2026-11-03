@@ -32,11 +32,19 @@ let refreshToken: string | null = null;
 let sessionVersion = 0;
 const sessionListeners = new Set<() => void>();
 
-// 토큰은 메모리에만 보관한다. 앱 재시작 시 다시 로그인한다.
-export const setSessionTokens = (tokens: SessionTokens | null) => {
+// Access Token은 메모리에만 둔다. 자동 로그인용 Refresh Token은 기기 저장소에도 남긴다.
+// 저장 방법은 tokenStorage가 등록한다 (이 파일은 기기 API에 의존하지 않는다).
+let persistRefreshToken: (token: string | null) => void = () => {};
+export const setRefreshTokenPersister = (persist: (token: string | null) => void) => {
+  persistRefreshToken = persist;
+};
+
+// persist=false는 기기에 저장된 토큰은 두고 메모리 세션만 바꿀 때 쓴다 (자동 로그인 중 일시적 실패).
+export const setSessionTokens = (tokens: SessionTokens | null, { persist = true } = {}) => {
   sessionVersion++;
   setAuthToken(tokens?.accessToken ?? null);
   refreshToken = tokens?.refreshToken ?? null;
+  if (persist) persistRefreshToken(refreshToken);
   sessionListeners.forEach((listener) => listener());
 };
 export const getRefreshToken = () => refreshToken;
@@ -45,6 +53,8 @@ export const replaceRefreshedTokens = (tokens: SessionTokens, expected: string) 
   if (refreshToken !== expected) return false;
   setAuthToken(tokens.accessToken);
   refreshToken = tokens.refreshToken;
+  // Refresh Token은 회전된다. 기기 값도 바꾸지 않으면 다음 실행 때 이미 쓴 토큰을 보내 401이 난다.
+  persistRefreshToken(refreshToken);
   return true;
 };
 export const subscribeSession = (listener: () => void) => {

@@ -8,7 +8,9 @@ import {
   TouchableOpacity,
   ScrollView,
   Linking,
+  Platform,
 } from 'react-native';
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { colors } from '../../theme/colors';
@@ -19,6 +21,18 @@ import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { AppHeader } from '../../components/common/AppHeader';
 import { REGISTRATION_TERMS } from '../../services/apiConfig';
 
+// 달력이 돌려주는 Date는 기기 시간대 기준이므로 연·월·일도 기기 시간대로 꺼낸다.
+const toDateString = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const fromDateString = (value: string) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+};
+
+const BIRTHDAY_MIN = new Date(1900, 0, 1);
+const BIRTHDAY_DEFAULT = new Date(2000, 0, 1);
+
 export const RegisterScreen: React.FC = () => {
   const { register } = useApp();
   const navigation = useNavigation();
@@ -28,11 +42,26 @@ export const RegisterScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [birthday, setBirthday] = useState('');
+  const [showBirthdayPicker, setShowBirthdayPicker] = useState(false);
   const [agreements, setAgreements] = useState([false, false]);
   const submitting = useRef(false);
   const termsReady = REGISTRATION_TERMS.every((term) => /^https?:\/\//i.test(term.url) && !!term.version.trim() && term.version.length <= 20);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  // 생일은 오늘 이전 날짜만 고를 수 있다 (서버 규칙과 같음).
+  const now = new Date();
+  const birthdayMax = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const selectedBirthday = fromDateString(birthday);
+
+  const handleBirthdayChange = (event: DateTimePickerEvent, date?: Date) => {
+    // Android 달력은 날짜를 고르거나 닫으면 바로 사라지는 대화상자라 상태도 함께 닫는다.
+    if (Platform.OS === 'android') setShowBirthdayPicker(false);
+    if (event.type === 'set' && date) setBirthday(toDateString(date));
+  };
+
+  const toggleAgreement = (index: number) =>
+    setAgreements((previous) => previous.map((value, i) => i === index ? !value : value));
 
   const handleRegister = async () => {
     if (submitting.current) return;
@@ -56,12 +85,12 @@ export const RegisterScreen: React.FC = () => {
       setErrorMessage('비밀번호 확인이 일치하지 않습니다.');
       return;
     }
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday);
-    const birth = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null;
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    if (!birth || birth.toISOString().slice(0, 10) !== birthday || birthday >= today) {
-      setErrorMessage('생일을 오늘 이전의 실제 날짜로 입력해주세요. (YYYY-MM-DD)');
+    if (!birthday) {
+      setErrorMessage('생일을 선택해주세요.');
+      return;
+    }
+    if (birthday >= toDateString(new Date())) {
+      setErrorMessage('생일은 오늘 이전 날짜로 선택해주세요.');
       return;
     }
     if (!termsReady || !agreements.every(Boolean)) {
@@ -156,20 +185,72 @@ export const RegisterScreen: React.FC = () => {
           </View>
 
           <Text style={styles.inputLabel}>생일</Text>
-          <TextInput value={birthday} onChangeText={setBirthday} placeholder="YYYY-MM-DD" maxLength={10}
-            keyboardType="numbers-and-punctuation" accessibilityLabel="생일 입력" style={styles.textInput} />
-          {REGISTRATION_TERMS.map((term, index) => (
-            <View key={term.termsType} style={styles.inputWrapper}>
-              <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: agreements[index] }}
-                accessibilityLabel={`${term.label} 필수 동의`} disabled={!termsReady || isLoading}
-                onPress={() => setAgreements((previous) => previous.map((value, i) => i === index ? !value : value))}>
-                <Text>{agreements[index] ? '☑' : '☐'} {term.label} 동의 (필수)</Text>
-              </TouchableOpacity>
-              <TouchableOpacity disabled={!termsReady} onPress={() => { void Linking.openURL(term.url).catch(() => setErrorMessage('약관을 열지 못했습니다.')); }}>
-                <Text>내용 보기</Text>
-              </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.inputWrapper}
+            accessibilityRole="button"
+            accessibilityLabel={selectedBirthday ? `생일 ${birthday}, 눌러서 변경` : '생일 선택'}
+            disabled={isLoading}
+            onPress={() => setShowBirthdayPicker((open) => Platform.OS === 'ios' ? !open : true)}
+          >
+            <Icon name="calendar" size={18} color={colors.textSecondary} />
+            <Text style={[styles.dateText, !selectedBirthday && styles.datePlaceholder]}>
+              {selectedBirthday
+                ? `${selectedBirthday.getFullYear()}년 ${selectedBirthday.getMonth() + 1}월 ${selectedBirthday.getDate()}일`
+                : '생일을 선택해주세요'}
+            </Text>
+            <Icon name="chevron-down" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+          {showBirthdayPicker && (
+            <View style={Platform.OS === 'ios' ? styles.iosPickerContainer : undefined}>
+              <DateTimePicker
+                mode="date"
+                display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
+                value={selectedBirthday ?? BIRTHDAY_DEFAULT}
+                minimumDate={BIRTHDAY_MIN}
+                maximumDate={birthdayMax}
+                locale="ko-KR"
+                accentColor={colors.peachPrimary}
+                onChange={handleBirthdayChange}
+              />
+              {Platform.OS === 'ios' && (
+                <TouchableOpacity style={styles.iosPickerDone} onPress={() => setShowBirthdayPicker(false)}>
+                  <Text style={styles.termsLink}>완료</Text>
+                </TouchableOpacity>
+              )}
             </View>
-          ))}
+          )}
+
+          <Text style={styles.inputLabel}>약관 동의</Text>
+          {REGISTRATION_TERMS.map((term, index) => {
+            const checked = agreements[index];
+            return (
+              <View key={term.termsType} style={styles.termsRow}>
+                <TouchableOpacity
+                  style={styles.termsCheck}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked, disabled: !termsReady || isLoading }}
+                  accessibilityLabel={`${term.label} 필수 동의`}
+                  disabled={!termsReady || isLoading}
+                  hitSlop={{ top: 8, bottom: 8 }}
+                  onPress={() => toggleAgreement(index)}
+                >
+                  <View style={[styles.checkbox, checked && styles.checkboxChecked, !termsReady && styles.checkboxDisabled]}>
+                    {checked && <Icon name="check" size={14} color={colors.white} strokeWidth={3} />}
+                  </View>
+                  <Text style={styles.termsLabel}>
+                    {term.label} 동의 <Text style={styles.termsRequired}>(필수)</Text>
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={!termsReady}
+                  hitSlop={{ top: 8, bottom: 8, left: 8 }}
+                  onPress={() => { void Linking.openURL(term.url).catch(() => setErrorMessage('약관을 열지 못했습니다.')); }}
+                >
+                  <Text style={styles.termsLink}>내용 보기</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
           {!termsReady && <Text style={styles.errorText}>회원가입 약관을 준비하고 있습니다.</Text>}
           {errorMessage ? (
             <View style={styles.errorContainer}>
@@ -244,6 +325,71 @@ const styles = StyleSheet.create({
     fontSize: fontSize.base,
     color: colors.textPrimary,
     marginLeft: spacing.sm,
+  },
+  dateText: {
+    flex: 1,
+    fontSize: fontSize.base,
+    color: colors.textPrimary,
+    marginLeft: spacing.sm,
+  },
+  datePlaceholder: {
+    color: colors.textMuted,
+  },
+  iosPickerContainer: {
+    marginTop: spacing.sm,
+    backgroundColor: colors.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    paddingBottom: spacing.sm,
+  },
+  iosPickerDone: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.sm,
+  },
+  termsCheck: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: colors.borderDark,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: {
+    backgroundColor: colors.peachPrimary,
+    borderColor: colors.peachPrimary,
+  },
+  checkboxDisabled: {
+    backgroundColor: colors.backgroundTertiary,
+    borderColor: colors.borderMedium,
+  },
+  termsLabel: {
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    marginLeft: spacing.sm,
+  },
+  termsRequired: {
+    color: colors.peachPrimary,
+    fontWeight: fontWeight.semibold,
+  },
+  termsLink: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    textDecorationLine: 'underline',
   },
   errorContainer: {
     flexDirection: 'row',
