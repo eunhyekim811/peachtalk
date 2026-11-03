@@ -1,6 +1,7 @@
 import type { ChatMessage, ChatSession, MessageContext, MessagePage, SendMessagePayload, SendMessageResult } from '../types/chat';
 import { ApiError, apiRequest } from './apiClient';
 import { cursor, id, invalidResponse, record, string } from './apiValidation';
+import { assistantText } from '../utils/assistantText';
 
 const roomPath = (characterId: string) => `/chats/${id(characterId)}`;
 
@@ -8,10 +9,11 @@ export function parseMessage(value: unknown): ChatMessage {
   const data = record(value);
   if (!['user', 'ai'].includes(string(data.sender)) || data.status !== 'sent' || data.voiceState !== 'none') return invalidResponse();
   const emotion = data.emotion;
+  const display = data.sender === 'ai' ? assistantText(string(data.text)) : { text: string(data.text) };
   if (emotion != null && !['neutral', 'happy', 'shy', 'worried', 'surprised'].includes(string(emotion))) return invalidResponse();
   return {
     id: id(data.id), characterId: id(data.characterId), sender: data.sender as ChatMessage['sender'],
-    text: string(data.text), createdAt: string(data.createdAt), status: 'sent', voiceState: 'none',
+    text: display.text, createdAt: string(data.createdAt), status: 'sent', voiceState: 'none',
     emotion: emotion as ChatMessage['emotion'],
   };
 }

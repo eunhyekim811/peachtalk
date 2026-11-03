@@ -22,6 +22,8 @@ from app.persona.gms_errors import GmsResponseError, ModelNotConfiguredError
 from app.persona.schemas import ChatRequest
 from main import app
 
+REAL_OWNED_LOOKUP = chat_service._register_and_lookup_owned
+
 
 @pytest.fixture
 def body():
@@ -95,6 +97,8 @@ def harness(monkeypatch):
     monkeypatch.setattr(chat_service.jobs, "register_job", register)
     monkeypatch.setattr(chat_service.jobs, "mark_queued_later", lambda id: state.queued.append(id))
     monkeypatch.setattr(chat_service, "get_context", lookup)
+    monkeypatch.setattr(chat_service, '_register_and_lookup_owned',
+                        lambda body, embedder, now: chat_service._register_and_lookup(Session(), body, embedder, now))
     app.dependency_overrides[get_session] = lambda: Session()
     app.dependency_overrides[get_guardrail_service] = Guardrail
     app.dependency_overrides[chat_service.get_chat_generator] = Generator
@@ -459,3 +463,148 @@ def test_fenced_json_is_unwrapped_and_emoji_cleanup_still_applies(body, harness)
     response = client.post('/chat', json=body)
     assert response.json()['answer'] == {'text': '반가워', 'emotion': 'happy'}
     assert state.output_text == '반가워 😊'
+
+
+@pytest.mark.parametrize('format', ['plain', 'fenced', 'emotion_first'])
+def test_duplicate_dialogue_and_json_is_unwrapped_before_output_inspection(body, harness, format):
+    import json
+    state, client = harness
+    text = '따끈한 밥 한 공기 차려주고 싶네.'
+    envelope = json.dumps({'emotion': 'happy', 'text': text} if format == 'emotion_first'
+                          else {'text': text, 'emotion': 'happy'}, ensure_ascii=False)
+    if format == 'fenced':
+        envelope = '```json\n' + envelope + '\n```'
+    state.text = text + '\n\n' + envelope
+    response = client.post('/chat', json=body)
+    assert response.status_code == 200
+    assert response.json()['answer'] == {'text': text, 'emotion': 'happy'}
+    assert state.output_text == text
+
+@pytest.mark.parametrize('raw', [
+    '반가워\n{"text":"다른 대사","emotion":"happy"}',
+    '반가워\n{"text":"반가워","emotion":',
+    '{"text":"{\\"text\\":\\"반가워\\",\\"emotion\\":\\"happy\\"}","emotion":"happy"}',
+])
+def test_ambiguous_or_broken_envelope_is_not_stored_as_dialogue(body, harness, raw):
+    state, client = harness
+    state.text = raw
+    response = client.post('/chat', json=body)
+    assert response.status_code == 502
+    assert 'answer' not in response.json()
+    assert 'output' not in state.events
+
+
+@pytest.mark.parametrize('stage', ['input', 'memory', 'generation', 'output'])
+def test_whole_request_timeout_stops_pipeline_and_returns_504(body, harness, monkeypatch, stage):
+    import asyncio
+    import time as clock
+    from threading import Event
+
+    state, client = harness
+    generator_type = app.dependency_overrides[chat_service.get_chat_generator]
+    generator_type.settings.chat_timeout_seconds = 0.03
+    completed = Event()
+    if stage == 'generation':
+        async def slow(self, messages):
+            try:
+                await asyncio.sleep(1)
+            finally:
+                completed.set()
+            return ModelResult(text=state.text, model='fake')
+        monkeypatch.setattr(generator_type, 'generate_result', slow)
+    elif stage == 'memory':
+        original = chat_service._register_and_lookup_owned
+        def slow(*args):
+            try:
+                clock.sleep(0.15)
+                return original(*args)
+            finally:
+                completed.set()
+        monkeypatch.setattr(chat_service, '_register_and_lookup_owned', slow)
+    else:
+        guard = app.dependency_overrides[get_guardrail_service]
+        name = 'check_input' if stage == 'input' else 'check_output'
+        original = getattr(guard, name)
+        def slow(self, request):
+            try:
+                clock.sleep(0.15)
+                return original(self, request)
+            finally:
+                completed.set()
+        monkeypatch.setattr(guard, name, slow)
+    response = client.post('/chat', json=body)
+    assert response.status_code == 504
+    assert response.json()['code'] == 'PERSONA_TIMEOUT'
+    assert 'answer' not in response.json() and state.queued == []
+    assert completed.wait(1)
+    # 동기 호출이 늦게 마무리되어도 다음 단계·답변·정상 큐 전환은 실행되지 않는다.
+    if stage in ('input', 'memory'):
+        assert 'generate' not in state.events
+    if stage == 'generation':
+        assert 'output' not in state.events
+    assert state.queued == []
+
+
+def test_deadline_is_total_budget_not_reset_between_steps(body, harness, monkeypatch):
+    import time as clock
+    state, client = harness
+    generator_type = app.dependency_overrides[chat_service.get_chat_generator]
+    generator_type.settings.chat_timeout_seconds = 0.05
+    guard = app.dependency_overrides[get_guardrail_service]
+    original_input = guard.check_input
+    original_memory = chat_service._register_and_lookup_owned
+    def slow_input(self, request):
+        clock.sleep(0.035)
+        return original_input(self, request)
+    def slow_memory(*args):
+        clock.sleep(0.035)
+        return original_memory(*args)
+    monkeypatch.setattr(guard, 'check_input', slow_input)
+    monkeypatch.setattr(chat_service, '_register_and_lookup_owned', slow_memory)
+    response = client.post('/chat', json=body)
+    assert response.status_code == 504
+    assert 'generate' not in state.events
+
+
+def test_memory_session_is_owned_by_worker_until_late_call_finishes(body, harness, monkeypatch):
+    from threading import Event, get_ident
+    state, client = harness
+    generator_type = app.dependency_overrides[chat_service.get_chat_generator]
+    generator_type.settings.chat_timeout_seconds = 0.03
+    release, closed = Event(), Event()
+    events = []
+    class OwnedSession:
+        def __init__(self, engine):
+            events.append(('open', get_ident()))
+        def __enter__(self): return self
+        def __exit__(self, *args):
+            events.append(('close', get_ident()))
+            closed.set()
+    monkeypatch.setattr(chat_service, 'Session', OwnedSession)
+    monkeypatch.setattr(chat_service, 'get_engine', lambda: object())
+    def lookup(session, given, embedder, now):
+        events.append(('lookup', get_ident()))
+        release.wait(1)
+        return 50, state.context
+    monkeypatch.setattr(chat_service, '_register_and_lookup', lookup)
+    monkeypatch.setattr(chat_service, '_register_and_lookup_owned', REAL_OWNED_LOOKUP)
+    try:
+        response = client.post('/chat', json=body)
+        assert response.status_code == 504
+        assert [name for name, _ in events] == ['open', 'lookup']
+        assert not closed.is_set()
+    finally:
+        release.set()
+    assert closed.wait(1)
+    assert [name for name, _ in events] == ['open', 'lookup', 'close']
+    assert len({ident for _, ident in events}) == 1
+    assert events[0][1] != get_ident()
+    assert 'generate' not in state.events
+
+
+@pytest.mark.parametrize('seconds', [0, -1, 26, float('inf'), float('nan')])
+def test_invalid_chat_timeout_cannot_exceed_spring_budget(seconds):
+    from pydantic import ValidationError
+    from app.persona.runtime import PersonaRuntime
+    with pytest.raises(ValidationError):
+        PersonaRuntime(_env_file=None, chat_timeout_seconds=seconds)
