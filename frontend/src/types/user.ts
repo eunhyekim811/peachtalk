@@ -17,3 +17,19 @@ export interface AuthSession {
   isAuthenticated: boolean;
   user: UserProfile | null;
 }
+
+export interface TermsAgreement {
+  termsType: 'TERMS_OF_SERVICE' | 'PRIVACY_POLICY';
+  version: string;
+  agreed: boolean;
+}
+
+export interface RegistrationDetails {
+  birthday: string;
+  agreements: TermsAgreement[];
+}
+
+export const EMPTY_USER_PROFILE: UserProfile = {
+  id: '', name: '', email: '', statusMessage: '', avatarPlaceholderColor: '#F7D1E3',
+  membershipTier: 'FREE', joinedAt: '',
+};

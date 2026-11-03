@@ -34,6 +34,7 @@ export const colors = {
   borderDark: '#CFB9CC',
 
   // Chat Bubble specifics (matching reference images)
+  chatTitle: '#000000',
   bubbleAiBg: 'rgba(255, 253, 254, 0.96)',
   bubbleAiText: '#102440',
   bubbleUserBg: '#FFDCEB',

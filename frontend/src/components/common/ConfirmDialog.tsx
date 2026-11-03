@@ -15,6 +15,8 @@ interface ConfirmDialogProps {
   isDestructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  children?: React.ReactNode;
+  isLoading?: boolean;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -26,6 +28,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   isDestructive = false,
   onConfirm,
   onCancel,
+  children,
+  isLoading = false,
 }) => {
   if (!visible) return null;
 
@@ -40,6 +44,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         <View style={styles.dialog}>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
+          {children}
 
           <View style={styles.btnRow}>
             <PrimaryButton
@@ -47,6 +52,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               variant="secondary"
               size="sm"
               onPress={onCancel}
+              disabled={isLoading}
               style={{ flex: 1, marginRight: spacing.sm }}
             />
             <PrimaryButton
@@ -54,6 +60,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               variant={isDestructive ? 'danger' : 'primary'}
               size="sm"
               onPress={onConfirm}
+              isLoading={isLoading}
               style={{ flex: 1 }}
             />
           </View>

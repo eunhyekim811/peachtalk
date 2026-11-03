@@ -15,9 +15,6 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { ReplyPendingIndicator } from '../chat/ReplyPendingIndicator';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
-// API 연결 시 삭제 필요: 시작
-import { characterImages } from '../../assets/characterImages';
-// API 연결 시 삭제 필요: 끝
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -81,10 +78,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           <Avatar
             size={42}
             name={character.name}
-            // API 연결 시 복원: imageUrl={character.profileImageUrl}
-            // API 연결 시 삭제 필요: 시작
-            imageSource={characterImages[character.id]}
-            // API 연결 시 삭제 필요: 끝
+            imageUrl={character.profileImageUrl}
             backgroundColor={colors.backgroundTertiary}
             textColor={character.themeColor}
           />
@@ -94,7 +88,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       {/* 메시지 영역 */}
       <View style={[styles.bubbleWrapper, { maxWidth: wrapperMaxWidth }, isAi ? styles.bubbleWrapperAi : styles.bubbleWrapperUser]}>
         {isAi && (
-          <Text style={[styles.aiSenderName, { color: character.themeColor }]}>
+          <Text style={styles.aiSenderName}>
             {character.name}
           </Text>
         )}
@@ -227,7 +221,7 @@ const styles = StyleSheet.create({
   },
   aiSenderName: {
     fontSize: fontSize.sm,
-    color: colors.textPrimary,
+    color: colors.chatTitle,
     marginBottom: spacing.xs,
     fontWeight: fontWeight.semibold,
   },

@@ -12,10 +12,11 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ErrorState, LoadingState } from '../../components/common/FeedbackStates';
-import { ChatMessage } from '../../types/chat';
+import { ChatMessage, SendMessageResult } from '../../types/chat';
 import { useApp } from '../../state/AppContext';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { chatService } from '../../services/chatService';
+import { ApiError } from '../../services/apiClient';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -24,14 +25,14 @@ import { MessageBubble } from '../../components/common/MessageBubble';
 import { SlideDownNotice } from '../../components/common/SlideDownNotice';
 import { ChatInput } from '../../components/common/ChatInput';
 import type { ActionSheetOption } from '../../components/common/ActionSheet';
-import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Avatar } from '../../components/common/Avatar';
+import { Icon } from '../../components/common/Icon';
 import { PopupMenu } from '../../components/common/PopupMenu';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
-// API 연결 시 삭제 필요: 시작
-import { characterImages } from '../../assets/characterImages';
-// API 연결 시 삭제 필요: 끝
+
+// 차단 공지는 화면에서만 표시하며 서버의 실제 AI 답변과 구분한다.
+type RoomMessage = ChatMessage & { isBlockedNotice?: true };
 
 // A route change starts a separate screen state, so a delayed response from the
 // previous character cannot replace this room's messages.
@@ -41,7 +42,7 @@ export const ChatRoomScreen: React.FC = () => {
 };
 
 const ChatRoomContent: React.FC = () => {
-  const { characters, user, chatRoomSettings, reopenChatRoom } = useApp();
+  const { characters, user, chatRoomSettings, reopenChatRoom, markCharacterRead } = useApp();
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const route = useRoute<{ characterId: string }>();
@@ -50,7 +51,7 @@ const ChatRoomContent: React.FC = () => {
   const character = characters.find((c) => c.id === characterId) || characters[0];
   const roomSettings = chatRoomSettings[character.id];
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -86,7 +87,6 @@ const ChatRoomContent: React.FC = () => {
   const isCinema = viewMode === 'cinema';
 
   // 모달 및 메뉴 상태
-  const [isResetConfirmVisible, setIsResetConfirmVisible] = useState(false);
   const [isRoomMenuVisible, setIsRoomMenuVisible] = useState(false);
   const [isSearchVisible, setIsSearchVisible] = useState(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -104,6 +104,17 @@ const ChatRoomContent: React.FC = () => {
   const followComposer = useRef(false);
   const composeScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const displayedMessages = isLoading && pendingReply ? [...messages, pendingReply] : messages;
+  const previousCursor = useRef<string | null>(null);
+  const nextCursor = useRef<string | null>(null);
+  const historyWindow = useRef(0);
+  const pagingLock = useRef(false);
+  const [paging, setPaging] = useState(false);
+  const contextRequest = useRef(0);
+
+  useEffect(() => {
+    const latest = messages[messages.length - 1];
+    if (latest && /^\d+$/.test(latest.id) && nextCursor.current === null && atBottom.current) markCharacterRead(character.id, latest.id);
+  }, [messages]);
 
   const handleComposerActivity = () => {
     followComposer.current = true;
@@ -137,10 +148,29 @@ const ChatRoomContent: React.FC = () => {
     };
   }, [viewMode, highlightedMessageId, messages, isSearchVisible]);
 
-  const selectSearchResult = (message: ChatMessage) => {
+  const selectSearchResult = async (message: ChatMessage) => {
+    if (sendLock.current || refreshLock.current) { setShowSendNotice(true); return; }
+    const request = ++contextRequest.current;
+    setIsSearchVisible(false);
+    setHistoryError(null);
+    if (!messages.some(({ id }) => id === message.id)) {
+      setIsHistoryLoading(true);
+      try {
+        const context = await chatService.getMessageContext(character.id, message.id);
+        if (request !== contextRequest.current) return;
+        historyWindow.current++;
+        previousCursor.current = context.previousCursor;
+        nextCursor.current = context.nextCursor;
+        setMessages(context.items);
+      } catch (failure) {
+        if (request === contextRequest.current) setRefreshError(failure instanceof Error ? failure.message : '주변 대화를 불러오지 못했어요.');
+        return;
+      } finally { if (request === contextRequest.current) setIsHistoryLoading(false); }
+    } else setIsHistoryLoading(false);
+    atBottom.current = false;
+    followComposer.current = false;
     pendingSearch.current = { id: message.id, attempts: 0 };
     setHighlightedMessageId(message.id);
-    setIsSearchVisible(false);
     setViewMode('chat');
   };
 
@@ -158,8 +188,37 @@ const ChatRoomContent: React.FC = () => {
 
   // 메시지 로드
   const loadMessages = async () => {
-    const list = await chatService.getMessages(character.id);
-    setMessages(list);
+    const request = ++historyWindow.current;
+    const page = await chatService.getMessagePage(character.id);
+    if (request !== historyWindow.current) return;
+    previousCursor.current = page.nextCursor;
+    nextCursor.current = null;
+    setMessages((previous) => {
+      const notices = previous.filter((message) => message.isBlockedNotice);
+      return notices.length ? [...page.items, ...notices].sort((a, b) =>
+        Date.parse(a.createdAt) - Date.parse(b.createdAt)) : page.items;
+    });
+  };
+
+  const loadHistoryPage = async (direction: 'older' | 'newer') => {
+    const cursor = direction === 'older' ? previousCursor.current : nextCursor.current;
+    if (!cursor || pagingLock.current || sendLock.current || isHistoryLoading || refreshLock.current) return;
+    pagingLock.current = true;
+    setPaging(true);
+    const request = historyWindow.current;
+    try {
+      const page = await chatService.getMessagePage(character.id, direction === 'older' ? { cursor } : { after: cursor });
+      if (request !== historyWindow.current) return;
+      if (direction === 'older') previousCursor.current = page.nextCursor;
+      else nextCursor.current = page.nextCursor;
+      setMessages((previous) => {
+        const combined = direction === 'older' ? [...page.items, ...previous] : [...previous, ...page.items];
+        return [...new Map(combined.map((item) => [item.id, item])).values()];
+      });
+      setRefreshError(null);
+    } catch (failure) {
+      if (request === historyWindow.current) setRefreshError(failure instanceof Error ? failure.message : '대화를 더 불러오지 못했어요.');
+    } finally { pagingLock.current = false; setPaging(false); }
   };
 
   // 목록 조회 실패는 이미 성공한 전송을 실패로 바꾸지 않는다.
@@ -182,13 +241,16 @@ const ChatRoomContent: React.FC = () => {
     if (!sendLock.current) void refreshMessages();
   };
 
-  const showSentReply = (clientMessageId: string, reply: ChatMessage) => {
-    // The pending dots and the real answer use one stable list row.
-    if (reply.sender === 'ai') replyRowKeys.current.set(reply.id, `pending-${clientMessageId}`);
+  const showSentReply = ({ clientMessageId, userMessage, aiMessage }: SendMessageResult) => {
+    // Both confirmed messages keep their optimistic row keys while taking server IDs.
+    replyRowKeys.current.set(userMessage.id, clientMessageId);
+    replyRowKeys.current.set(aiMessage.id, `pending-${clientMessageId}`);
     setMessages((previous) => {
-      const sent = previous.map((message) => message.id === clientMessageId
-        ? { ...message, status: 'sent' as const } : message);
-      return sent.some((message) => message.id === reply.id) ? sent : [...sent, reply];
+      const remaining = previous.filter((message) => message.id !== userMessage.id && message.id !== aiMessage.id);
+      const hasOptimisticMessage = remaining.some((message) => message.id === clientMessageId);
+      const sent = remaining.map((message) => message.id === clientMessageId ? userMessage : message);
+      if (!hasOptimisticMessage) sent.push(userMessage);
+      return [...sent, aiMessage];
     });
   };
 
@@ -210,15 +272,37 @@ const ChatRoomContent: React.FC = () => {
     setMessages([]);
     setIsHistoryLoading(true);
     setHistoryError(null);
-    chatService.getMessages(character.id).then((list) => {
-      if (active) setMessages(list);
+    chatService.openChat(character.id).then(() => chatService.getMessagePage(character.id)).then((page) => {
+      if (active) {
+        previousCursor.current = page.nextCursor;
+        nextCursor.current = null;
+        setMessages(page.items);
+      }
     }).catch(() => {
       if (active) setHistoryError('대화를 불러오지 못했어요. 다시 시도해주세요.');
     }).finally(() => {
       if (active) setIsHistoryLoading(false);
     });
-    return () => { active = false; };
+    return () => { active = false; contextRequest.current++; historyWindow.current++; };
   }, [character.id]);
+
+  const showBlockedNotice = (failure: unknown, clientMessageId: string): boolean => {
+    if (!(failure instanceof ApiError) || !['MESSAGE_BLOCKED', 'AI_REPLY_BLOCKED'].includes(failure.code)) return false;
+    if (failure.code === 'MESSAGE_BLOCKED') {
+      const notice: RoomMessage = {
+        id: `blocked-notice-${clientMessageId}`, characterId: character.id,
+        sender: 'ai', text: failure.message, createdAt: new Date().toISOString(),
+        status: 'sent', voiceState: 'none', isBlockedNotice: true,
+      };
+      replyRowKeys.current.set(notice.id, `pending-${clientMessageId}`);
+      setMessages((previous) => [...previous.filter((message) => message.id !== clientMessageId), notice]);
+      setSendError(null);
+    } else {
+      setMessages((previous) => previous.filter((message) => message.id !== clientMessageId));
+      setSendError(failure.message);
+    }
+    return true;
+  };
 
   // 메시지 전송
   const sendAcceptedMessage = async (text: string) => {
@@ -238,18 +322,19 @@ const ChatRoomContent: React.FC = () => {
     }]);
 
     try {
-      const reply = await chatService.sendMessage({
+      const result = await chatService.sendMessage({
         characterId: character.id,
         text,
         clientMessageId,
       });
-      showSentReply(clientMessageId, reply);
+      showSentReply(result);
       setIsLoading(false);
       await refreshMessages();
-    } catch {
+    } catch (failure) {
+      if (showBlockedNotice(failure, clientMessageId)) return;
       setMessages((previous) => previous.map((message) =>
         message.id === clientMessageId ? { ...message, status: 'failed' } : message));
-      setSendError('메시지를 보내지 못했어요. 말풍선 옆 재시도를 눌러주세요.');
+      setSendError(failure instanceof Error ? failure.message : '메시지를 보내지 못했어요. 말풍선 옆 재시도를 눌러주세요.');
     } finally {
       sendLock.current = false;
       setIsLoading(false);
@@ -277,11 +362,12 @@ const ChatRoomContent: React.FC = () => {
     setMessages((previous) => previous.map((message) =>
       message.id === failedMsg.id ? { ...message, status: 'sending' } : message));
     try {
-      const reply = await chatService.retryMessage(character.id, failedMsg.id);
-      showSentReply(failedMsg.id, reply);
+      const result = await chatService.retryMessage(character.id, failedMsg.id);
+      showSentReply(result);
       setIsLoading(false);
       await refreshMessages();
     } catch (err: any) {
+      if (showBlockedNotice(err, failedMsg.id)) return;
       setMessages((previous) => previous.map((message) =>
         message.id === failedMsg.id ? { ...message, status: 'failed' } : message));
       setSendError(err?.message || '재전송에 실패했습니다. 다시 시도해주세요.');
@@ -302,12 +388,8 @@ const ChatRoomContent: React.FC = () => {
 
   // 음성 듣기 요청
   const handlePlayAudio = async (msg: ChatMessage) => {
-    const res = await chatService.requestAudioUrl(character.id, msg.id);
-    if (res.state === 'ready') {
-      alert(`[음성 재생] "${msg.text}"\n(FastAPI TTS 및 S3 mp3 연결 슬롯 - 재생 준비 완료)`);
-    } else {
-      alert('음성 파일 생성 또는 로딩에 실패했습니다.');
-    }
+    try { await chatService.requestAudioUrl(character.id, msg.id); }
+    catch (failure) { alert(failure instanceof Error ? failure.message : '음성을 재생하지 못했습니다.'); }
   };
 
   // 상단 우측 메뉴 옵션
@@ -333,13 +415,6 @@ const ChatRoomContent: React.FC = () => {
           ' [Spring Boot / PostgreSQL pgvector 연동 예정]\n캐릭터가 기억하고 있는 팬의 관심사/대화 히스토리를 정정 및 삭제하는 모듈 진입점입니다.'
         ),
     },
-    {
-      key: 'reset',
-      label: '대화 내역 초기화',
-      icon: 'refresh',
-      isDestructive: true,
-      onPress: () => setIsResetConfirmVisible(true),
-    },
   ];
 
   return (
@@ -349,12 +424,10 @@ const ChatRoomContent: React.FC = () => {
       <View ref={headerRef} collapsable={false}>
         <AppHeader
         title={roomSettings.roomName}
+        textColor={colors.chatTitle}
         leading={isCinema ? undefined : <Avatar
           size={42}
-          // API 연결 시 복원: imageUrl={character.profileImageUrl}
-          // API 연결 시 삭제 필요: 시작
-          imageSource={characterImages[character.id]}
-          // API 연결 시 삭제 필요: 끝
+          imageUrl={character.profileImageUrl}
           textColor={character.themeColor}
           name={character.name}
         />}
@@ -441,12 +514,21 @@ const ChatRoomContent: React.FC = () => {
         keyboardDismissMode="none"
         ListEmptyComponent={<Text style={styles.emptyText}>첫 메시지를 보내 대화를 시작해보세요.</Text>}
         scrollEventThrottle={100}
+        onEndReached={() => { void loadHistoryPage('older'); }}
+        onEndReachedThreshold={0.15}
+        ListHeaderComponent={nextCursor.current ? <TouchableOpacity onPress={() => { void loadHistoryPage('newer'); }}>
+          <Text style={styles.emptyText}>{paging ? '불러오는 중…' : '이후 대화 더 보기'}</Text>
+        </TouchableOpacity> : null}
+        ListFooterComponent={previousCursor.current ? <TouchableOpacity onPress={() => { void loadHistoryPage('older'); }}>
+          <Text style={styles.emptyText}>{paging ? '불러오는 중…' : '이전 대화 더 보기'}</Text>
+        </TouchableOpacity> : null}
         onScrollBeginDrag={() => { followComposer.current = false; }}
         maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
         onScroll={({ nativeEvent: { contentOffset } }) => {
           atBottom.current = followComposer.current || contentOffset.y < 24;
           setShowLatestButton(!atBottom.current);
           if (atBottom.current) setHasNewReply(false);
+          if (contentOffset.y < 24) void loadHistoryPage('newer');
         }}
         onLayout={() => {
           // Inverted offset 0 anchors the final line above the composer, including keyboard resize.
@@ -469,7 +551,7 @@ const ChatRoomContent: React.FC = () => {
         />
         {showLatestButton && !atBottom.current && !followComposer.current && <TouchableOpacity style={styles.newReply} onPress={scrollToLatest} hitSlop={7}
           accessibilityRole="button" accessibilityLabel={hasNewReply ? "새 답변으로 이동" : "최신 대화로 이동"}>
-          <Text style={styles.newReplyText}>{hasNewReply ? '새 메시지 ↓' : '최신 대화로 ↓'}</Text>
+          <Icon name="chevron-down" size={24} color={colors.peachPrimary} />
         </TouchableOpacity>}
       </View>
       )}
@@ -492,14 +574,13 @@ const ChatRoomContent: React.FC = () => {
       {sendError && <Text style={styles.sendError} accessibilityRole="alert">{sendError}</Text>}
       {/* 둥근 Capsule 형태의 입력창 */}
       <ChatInput
-        draftKey={character.id}
+        draftKey={`${user.id}:${character.id}`}
         onComposerActivity={handleComposerActivity}
         onSend={handleSendMessage}
         isLoading={isLoading}
         disabled={isHistoryLoading || !!historyError}
         sendDisabled={isRefreshing}
         onSendBlocked={() => setShowSendNotice(true)}
-        remainingQuota={30}
       />
 
       <SlideDownNotice
@@ -520,7 +601,7 @@ const ChatRoomContent: React.FC = () => {
         roomName={roomSettings.roomName}
         characterName={character.name}
         userName={user.name}
-        messages={messages}
+        characterId={character.id}
         onSelect={selectSearchResult}
         onClose={() => setIsSearchVisible(false)}
       />
@@ -533,22 +614,6 @@ const ChatRoomContent: React.FC = () => {
         onClose={() => setIsRoomMenuVisible(false)}
       />
 
-      {/* 대화 초기화 확인 다이얼로그 */}
-      <ConfirmDialog
-        visible={isResetConfirmVisible}
-        title="대화 내역 초기화"
-        message={`${character.name}와의 모든 대화 내역을 초기 Mock 상태로 복원하시겠습니까?`}
-        confirmText="초기화"
-        isDestructive
-        onConfirm={() => {
-          chatService.resetChat(character.id);
-          pendingSearch.current = null;
-          setHighlightedMessageId(null);
-          loadMessages();
-          setIsResetConfirmVisible(false);
-        }}
-        onCancel={() => setIsResetConfirmVisible(false)}
-      />
     </KeyboardScreen>
   );
 };
@@ -584,8 +649,9 @@ const styles = StyleSheet.create({
   refreshButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
   refreshButtonText: { color: colors.peachPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
   sendError: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, color: colors.error, backgroundColor: colors.backgroundSecondary, fontSize: fontSize.xs },
-  newReply: { position: 'absolute', bottom: 6, alignSelf: 'center', minHeight: 30, justifyContent: 'center', paddingVertical: 2, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.bubbleAiBg, borderWidth: 1, borderColor: colors.peachBorder },
-  newReplyText: { color: colors.peachPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.medium },
+  newReply: { position: 'absolute', right: spacing.lg, bottom: spacing.sm, width: 44, height: 44,
+    alignItems: 'center', justifyContent: 'center', borderRadius: 22,
+    backgroundColor: colors.bubbleAiBg, borderWidth: 1, borderColor: colors.peachBorder },
 });
 
 export default ChatRoomScreen;

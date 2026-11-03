@@ -10,21 +10,54 @@
 export interface ApiConfig {
   baseUrl: string;
   timeoutMs: number;
-  useMock: boolean;
   authToken: string | null;
 }
 
 export const API_CONFIG: ApiConfig = {
-  // 실제 배포 시 nginx 리버스 프록시 도메인으로 교체 (초안)
-  baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL || 'https://api.example.com/api',
-  timeoutMs: 8000,
-  useMock: true, // 로컬/Expo Go 스켈레톤 환경에서는 Mock 서비스 동작
+  baseUrl: (process.env.EXPO_PUBLIC_API_BASE_URL || '').trim().replace(/\/+$/, ''),
+  timeoutMs: 15000,
   authToken: null,
 };
 
 export const setAuthToken = (token: string | null) => {
   API_CONFIG.authToken = token;
 };
+
+export interface SessionTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+let refreshToken: string | null = null;
+let sessionVersion = 0;
+const sessionListeners = new Set<() => void>();
+
+// 토큰은 메모리에만 보관한다. 앱 재시작 시 다시 로그인한다.
+export const setSessionTokens = (tokens: SessionTokens | null) => {
+  sessionVersion++;
+  setAuthToken(tokens?.accessToken ?? null);
+  refreshToken = tokens?.refreshToken ?? null;
+  sessionListeners.forEach((listener) => listener());
+};
+export const getRefreshToken = () => refreshToken;
+export const getSessionVersion = () => sessionVersion;
+export const replaceRefreshedTokens = (tokens: SessionTokens, expected: string) => {
+  if (refreshToken !== expected) return false;
+  setAuthToken(tokens.accessToken);
+  refreshToken = tokens.refreshToken;
+  return true;
+};
+export const subscribeSession = (listener: () => void) => {
+  sessionListeners.add(listener);
+  return () => { sessionListeners.delete(listener); };
+};
+
+export const REGISTRATION_TERMS = [
+  { termsType: 'TERMS_OF_SERVICE' as const, label: '이용약관',
+    url: process.env.EXPO_PUBLIC_TERMS_URL || '', version: process.env.EXPO_PUBLIC_TERMS_VERSION || '' },
+  { termsType: 'PRIVACY_POLICY' as const, label: '개인정보처리방침',
+    url: process.env.EXPO_PUBLIC_PRIVACY_URL || '', version: process.env.EXPO_PUBLIC_PRIVACY_VERSION || '' },
+];
 
 export const getHeaders = (): Record<string, string> => {
   const headers: Record<string, string> = {

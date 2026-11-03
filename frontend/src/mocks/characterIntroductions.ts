@@ -1,3 +1,4 @@
+// 이 데이터는 API 연결 필수 — 해당 화면의 기존 임시 콘텐츠를 유지한다.
 import type { CharacterId, CharacterIntroduction } from '../types/character';
 
 // API 연결 시 삭제 필요: 시작 — 서버 캐릭터 소개 데이터로 교체한다.

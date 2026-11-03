@@ -1,9 +1,7 @@
 import { Text } from '../../components/common/AppText';
 import React from 'react';
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-// API 연결 시 삭제 필요: 시작
 import { characterMiniImages, characterProfileImageScales } from '../../assets/characterImages';
-// API 연결 시 삭제 필요: 끝
 import { CharacterImage } from '../../components/common/CharacterImage';
 import { Icon } from '../../components/common/Icon';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
@@ -17,11 +15,11 @@ export const CharacterProfileScreen: React.FC = () => {
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
-  // API 연결 시 복원: 서버에서 받은 미니 이미지 URL을 사용한다.
-  // const miniImage = character.miniImageUrl ? { uri: character.miniImageUrl } : undefined;
-  // API 연결 시 삭제 필요: 시작
-  const miniImage = characterMiniImages[character.id];
-  // API 연결 시 삭제 필요: 끝
+  // 이 페이지는 API 연결 필수 — 기본 프로필은 API, 미니 이미지 API가 없어 로컬 이미지를 유지한다.
+  const contentCode = character.code || character.id;
+  const miniUrl = character.miniImageUrl || character.profileImageUrl;
+  const localMini = Object.prototype.hasOwnProperty.call(characterMiniImages, contentCode) ? characterMiniImages[contentCode] : undefined;
+  const miniImage = localMini || (miniUrl ? { uri: miniUrl } : undefined);
   const openOfficialChannel = () => navigation.navigate('MainTabs', {
     screen: 'CharactersTab',
     params: { screen: 'PeachGirls', initial: false },
@@ -30,7 +28,7 @@ export const CharacterProfileScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <CharacterImage character={character} resizeMode="contain" imageScale={characterProfileImageScales[character.id] ?? 1} style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
+        <CharacterImage character={character} resizeMode="contain" imageScale={characterProfileImageScales[character.code || character.id] ?? 1} style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.headerButton}

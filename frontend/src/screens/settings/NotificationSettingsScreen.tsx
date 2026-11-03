@@ -1,3 +1,4 @@
+// 이 페이지는 API 연결 필수 — 현재 backend API가 없어 기존 목업 동작을 유지한다.
 import { Text } from '../../components/common/AppText';
 import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';

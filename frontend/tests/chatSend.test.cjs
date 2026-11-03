@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { createServices } = require('./helpers/loadServices.cjs');
+const { ApiError } = createServices().load('src/services/apiClient.ts');
 let slots = [], cursor = 0;
 const React = {
   createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
@@ -68,9 +70,13 @@ async function main() {
   slots = []; cursor = 0;
   let resolveSend, calls = 0, failRefresh = true, copied = null;
   let waitForRefresh = false, resolveRefresh;
+  let sendFailure = null;
   const refreshPending = new Promise(resolve => { resolveRefresh = resolve; });
   const reply = { id: 'ai-1', characterId: 'komi', sender: 'ai', text: '안녕!', status: 'sent' };
+  const confirmedUser = { id: '100', characterId: 'komi', sender: 'user', text: '첫 메시지', status: 'sent' };
   let refreshed = [reply];
+  const pageQueries = [], contextQueries = [];
+  const historical = id => ({ ...reply, id, text: '이전 대화 ' + id });
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
     'react-native': native,
@@ -80,7 +86,26 @@ async function main() {
     '../../state/AppContext': { useApp: () => ({ characters: [{ id: 'komi', name: '코미' }],
       user: { name: '신' }, chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }), useNavigation: () => ({}) },
-    '../../services/chatService': { chatService: { sendMessage: () => { calls++; return sending; }, getMessages: async () => { if (waitForRefresh) await refreshPending; if (failRefresh) throw new Error('synthetic refresh failure'); return refreshed; } } },
+    '../../services/apiClient': { ApiError },
+    '../../services/chatService': { chatService: {
+      sendMessage: (payload) => {
+        calls++;
+        return sendFailure ? Promise.reject(sendFailure) : sending.then(aiMessage => ({
+          clientMessageId: payload.clientMessageId, userMessage: { ...confirmedUser, text: payload.text }, aiMessage,
+        }));
+      },
+      retryMessage: async () => { throw sendFailure; },
+      getMessagePage: async (_id, options) => {
+        if (options) { pageQueries.push(options); return { items: [historical(options.cursor ? '198' : '202')], nextCursor: null }; }
+        if (waitForRefresh) await refreshPending;
+        if (failRefresh) throw new Error('synthetic refresh failure');
+        return { items: refreshed, nextCursor: null };
+      },
+      getMessageContext: async (_id, messageId) => {
+        contextQueries.push(messageId);
+        return { items: ['199', '200', '201'].map(historical), previousCursor: '199', nextCursor: '201' };
+      },
+    } },
   }, '\nexports.testContent = ChatRoomContent;').testContent;
   slots[2] = false;
   const renderScreen = () => { cursor = 0; return screen({}); };
@@ -91,11 +116,12 @@ async function main() {
   const waitingList = find(renderScreen(), 'FlatList');
   assert.equal(waitingList.props.inverted, true);
   const waitingMessage = waitingList.props.data[0];
+  const optimisticUser = waitingList.props.data.find(message => message.sender === 'user');
   assert.equal(waitingMessage.sender, 'ai');
   const waitingKey = waitingList.props.keyExtractor(waitingMessage);
   const waitingRow = waitingList.props.renderItem({ item: waitingMessage, index: 0 });
   assert.equal(find(waitingRow, 'MessageBubble').props.isPending, true);
-  assert.equal(waitingList.props.ListFooterComponent, undefined);
+  assert.equal(Boolean(waitingList.props.ListFooterComponent), false);
   assert.equal(find(renderScreen(), 'SlideDownNotice').props.visible, true);
   resolveSend(reply); await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(renderScreen(), 'ChatInput').props.isLoading, false);
@@ -104,6 +130,9 @@ async function main() {
   assert.equal(find(tree, 'FlatList').props.keyExtractor(shown.find(message => message.sender === 'ai')), waitingKey);
   assert.equal(shown.some(message => message.id === waitingMessage.id), false);
   assert.equal(shown.find(message => message.sender === 'user').status, 'sent');
+  assert.equal(shown.find(message => message.sender === 'user').id, confirmedUser.id);
+  assert.equal(shown.some(message => message.id === optimisticUser.id), false);
+  assert.equal(find(tree, 'FlatList').props.keyExtractor(shown.find(message => message.sender === 'user')), optimisticUser.id);
   assert.equal(shown.find(message => message.sender === 'ai').text, '안녕!');
   const refreshButton = find(tree, 'Button');
   assert.equal(refreshButton.props.accessibilityLabel, '다시 불러오기');
@@ -155,6 +184,40 @@ async function main() {
   assert.equal(inputDuringRefresh.isLoading, false);
   resolveRefresh();
   await new Promise(resolve => setImmediate(resolve));
+
+  // 불러오지 않은 검색 결과는 context로 교체하고, 양쪽 이력을 각각 cursor/after로 연결한다.
+  await find(renderScreen(), 'ChatSearchModal').props.onSelect(historical('200'));
+  assert.deepEqual(contextQueries, ['200']);
+  assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(x => x.id), ['201', '200', '199']);
+  find(renderScreen(), 'FlatList').props.ListFooterComponent.props.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(pageQueries[0], { cursor: '199' });
+  assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(x => x.id), ['201', '200', '199', '198']);
+  find(renderScreen(), 'FlatList').props.ListHeaderComponent.props.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(pageQueries[1], { after: '201' });
+  assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(x => x.id), ['202', '201', '200', '199', '198']);
+  await find(renderScreen(), 'ChatSearchModal').props.onSelect(historical('200'));
+  assert.equal(contextQueries.length, 1); // 이미 불러온 메시지는 추가 context 요청 없이 이동한다.
+  // 입력 차단은 공지 말풍선을 표시하며, 차단 원문과 입력창 위 오류는 남기지 않는다.
+  sendFailure = new ApiError('MESSAGE_BLOCKED', '부적절한 표현 또는 요청을 감지했습니다.', 400);
+  assert.equal(find(renderScreen(), 'ChatInput').props.onSend('차단 대상 원문'), true);
+  await new Promise(resolve => setImmediate(resolve));
+  let blockedTree = renderScreen();
+  let blockedList = find(blockedTree, 'FlatList');
+  const notice = blockedList.props.data[0];
+  assert.equal(notice.sender, 'ai');
+  assert.equal(notice.text, sendFailure.message);
+  assert.equal(notice.isBlockedNotice, true);
+  assert.ok(!blockedList.props.data.some(message => message.text === '차단 대상 원문'));
+  assert.ok(!JSON.stringify(blockedTree).includes('"accessibilityRole":"alert"'));
+  assert.equal(find(blockedList.props.renderItem({ item: notice, index: 0 }), 'MessageBubble').props.isPending, false);
+  await find(blockedList.props.renderItem({ item: notice, index: 0 }), 'MessageBubble').props.onRetry({ id: 'retry-blocked' });
+  assert.equal(find(renderScreen(), 'FlatList').props.data.filter(message => message.isBlockedNotice).length, 2);
+  sendFailure = null;
+  find(renderScreen(), 'ChatInput').props.onSend('다음 정상 메시지');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(find(renderScreen(), 'FlatList').props.data.filter(message => message.isBlockedNotice).length, 2);
   const bubble = load('src/components/common/MessageBubble.tsx', { 'react-native': native }).MessageBubble;
   const pendingBubble = bubble({ message: waitingMessage, character: { id: 'komi', name: '코미' }, isPending: true });
   assert.ok(find(pendingBubble, 'Avatar'));

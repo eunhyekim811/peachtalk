@@ -17,3 +17,30 @@ export interface PaymentHistoryItem {
   amount: string;
   status: 'COMPLETED' | 'CANCELLED' | 'REFUNDED';
 }
+
+export interface SavedCard {
+  cardId: string;
+  company: string;
+  maskedNumber: string;
+  inUse: boolean;
+}
+export interface MySubscription {
+  planCode: PlanTier;
+  status: 'ACTIVE' | 'CANCEL_SCHEDULED' | null;
+  startedAt: string | null;
+  expiresAt: string | null;
+  autoRenew: boolean;
+  nextBillingAt: string | null;
+  card: Omit<SavedCard, 'inUse'> | null;
+}
+export interface PaymentOrder {
+  orderId: string;
+  orderName: string;
+  planCode: PlanTier;
+  amount: number;
+  customerKey: string;
+}
+export type StartSubscription = { orderId: string } & (
+  { cardId: string; customerKey?: never; authKey?: never }
+  | { customerKey: string; authKey: string; cardId?: never }
+);

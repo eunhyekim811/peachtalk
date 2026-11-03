@@ -11,6 +11,7 @@ export interface ChatMessage {
   characterId: CharacterId;           // 캐릭터 식별자 (ayaa | komi | niah)
   sender: MessageSender;              // 'ai' 또는 'user'
   text: string;                       // 메시지 본문
+  emotion?: 'neutral' | 'happy' | 'shy' | 'worried' | 'surprised' | null;
   createdAt: string;                  // ISO 8601 타임스탬프
   status: MessageDeliveryStatus;       // 전송 상태
   voiceState: VoiceAudioState;        // 음성 준비/재생 가능 상태
@@ -29,4 +30,17 @@ export interface SendMessagePayload {
   characterId: CharacterId;
   text: string;
   clientMessageId: string;
+}
+
+export interface MessagePage {
+  items: ChatMessage[];
+  nextCursor: string | null;
+}
+export interface MessageContext extends MessagePage {
+  previousCursor: string | null;
+}
+export interface SendMessageResult {
+  clientMessageId: string;
+  userMessage: ChatMessage;
+  aiMessage: ChatMessage;
 }

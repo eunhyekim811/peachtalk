@@ -13,9 +13,6 @@ import { CinemaSceneFade } from './CinemaSceneFade';
 import { CinemaCharacterPortrait } from './CinemaCharacterPortrait';
 import { getCinemaPresentation, CINEMA_EXPRESSIONS } from '../../assets/cinemaCharacters';
 import { Icon } from '../common/Icon';
-// API 연결 시 삭제 필요: 시작
-import { characterImages } from '../../assets/characterImages';
-// API 연결 시 삭제 필요: 끝
 
 interface CinemaChatViewProps {
   character: Character;
@@ -33,7 +30,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   // Keep a message ID so returning to this view and newly arriving replies show the latest dialogue.
   const latestId = messages[messages.length - 1]?.id;
   const [activeId, setActiveId] = useState(latestId);
-  const presentation = getCinemaPresentation(character.id);
+  const presentation = getCinemaPresentation(character.code || character.id);
   const backgroundSource = settings.backgroundImageUri ? { uri: settings.backgroundImageUri } : presentation?.roomBackground;
   const [expression, setExpression] = useState(0);
   const [showExpressions, setShowExpressions] = useState(false);
@@ -57,7 +54,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
     <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]} onLayout={(event) => { setSceneHeight(event.nativeEvent.layout.height); setSceneWidth(event.nativeEvent.layout.width); }}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {backgroundSource && <Image source={backgroundSource} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-        {presentation ? <CinemaCharacterPortrait key={character.id} characterId={character.id} characterName={character.name}
+        {presentation ? <CinemaCharacterPortrait key={character.id} characterId={character.code || character.id} characterName={character.name}
           expression={expression} reactionKey={message?.sender === 'ai' ? message.id : undefined} />
           : <CharacterImage character={character} style={styles.portrait} accessibilityLabel={`${character.name} 시네마 이미지`} />}
         <CinemaSceneFade width={sceneWidth} height={sceneHeight} />
@@ -88,11 +85,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
         <View style={styles.speaker}>
           <Avatar
             size={compact ? 30 : 42}
-            // API 연결 시 복원: imageUrl={isAi ? character.profileImageUrl : user.avatarImageUri}
-            // API 연결 시 삭제 필요: 시작
-            imageSource={isAi ? characterImages[character.id] : undefined}
-            // API 연결 시 삭제 필요: 끝
-            imageUrl={isAi ? undefined : user.avatarImageUri}
+            imageUrl={isAi ? character.profileImageUrl : user.avatarImageUri}
             textColor={isAi ? character.themeColor : colors.textPrimary}
             isUserPlaceholder={!isAi}
             backgroundColor={colors.avatarPlaceholder}

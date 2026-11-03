@@ -1,7 +1,7 @@
-import { UserProfile } from '../types/user';
-import { DEFAULT_USER_PROFILE } from '../mocks/user';
-import { API_CONFIG } from './apiConfig';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { UserProfile } from '../types/user';
+import { apiRequest, unsupported } from './apiClient';
+import { id, imageUrl, invalidResponse, record, string } from './apiValidation';
+import { multipartRequest } from './multipart';
 
 export interface UpdateProfileParams {
   name?: string;
@@ -13,54 +13,35 @@ export interface UpdateProfileParams {
   backgroundImageUri?: string | null;
 }
 
-export interface ProfileService {
-  getProfile(): Promise<UserProfile>;
-  updateProfile(params: UpdateProfileParams): Promise<UserProfile>;
+export function parseMember(value: unknown): UserProfile {
+  const data = record(value);
+  if (!['FREE', 'PRO', 'MAX'].includes(string(data.planCode))) return invalidResponse();
+  return {
+    id: id(data.memberId), name: string(data.nickname), email: string(data.email),
+    statusMessage: data.statusMessage == null ? '' : string(data.statusMessage),
+    birthday: data.birthday == null ? undefined : string(data.birthday),
+    avatarImageUri: imageUrl(data.profileImageUrl), backgroundImageUri: imageUrl(data.backgroundImageUrl),
+    avatarPlaceholderColor: '#F7D1E3', membershipTier: data.planCode as UserProfile['membershipTier'],
+    joinedAt: string(data.createdAt),
+  };
 }
 
-class MockProfileService implements ProfileService {
-  private profile: UserProfile = { ...DEFAULT_USER_PROFILE };
-  private loadPromise: Promise<void> | null = null;
-
-  private loadSavedProfile(): Promise<void> {
-    if (!this.loadPromise) {
-      this.loadPromise = AsyncStorage.getItem('mock-user-profile').then((saved) => {
-        if (saved) this.profile = { ...DEFAULT_USER_PROFILE, ...JSON.parse(saved) };
-      }).catch(() => {});
-    }
-    return this.loadPromise;
-  }
-
+export const profileService = {
   async getProfile(): Promise<UserProfile> {
-    await this.loadSavedProfile();
-    if (!API_CONFIG.useMock) {
-      // [Spring Boot 연동 시]
-      // const res = await fetch(`${API_CONFIG.baseUrl}/users/profile`, { headers: getHeaders() });
-      // return await res.json();
-    }
-    await new Promise((res) => setTimeout(res, 150));
-    return { ...this.profile };
-  }
-
+    return parseMember(await apiRequest('/members/me'));
+  },
   async updateProfile(params: UpdateProfileParams): Promise<UserProfile> {
-    await this.loadSavedProfile();
-    await new Promise((res) => setTimeout(res, 350));
-
-    this.profile = {
-      ...this.profile,
-      ...(params.name ? { name: params.name } : {}),
+    if (params.birthday !== undefined) unsupported('생일은 회원가입 시 입력하며 변경할 수 없습니다.');
+    const request = {
+      ...(params.name !== undefined ? { nickname: params.name } : {}),
       ...(params.statusMessage !== undefined ? { statusMessage: params.statusMessage } : {}),
-      ...(params.birthday !== undefined ? { birthday: params.birthday } : {}),
-      ...(params.avatarPlaceholderColor ? { avatarPlaceholderColor: params.avatarPlaceholderColor } : {}),
-      ...(params.avatarBgColor ? { avatarBgColor: params.avatarBgColor } : {}),
-      ...(params.avatarImageUri !== undefined ? { avatarImageUri: params.avatarImageUri } : {}),
-      ...(params.backgroundImageUri !== undefined ? { backgroundImageUri: params.backgroundImageUri } : {}),
+      ...(params.avatarImageUri === null ? { removeProfileImage: true } : {}),
+      ...(params.backgroundImageUri === null ? { removeBackgroundImage: true } : {}),
     };
-
-    await AsyncStorage.setItem('mock-user-profile', JSON.stringify(this.profile));
-
-    return { ...this.profile };
-  }
-}
-
-export const profileService: ProfileService = new MockProfileService();
+    const local = (uri?: string | null) => uri && !/^https?:\/\//i.test(uri) ? uri : undefined;
+    const body = await multipartRequest(request, {
+      profileImage: local(params.avatarImageUri), backgroundImage: local(params.backgroundImageUri),
+    });
+    return parseMember(await apiRequest('/members/me', { method: 'PATCH', body }));
+  },
+};

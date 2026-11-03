@@ -35,7 +35,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   disabled = false,
   sendDisabled = false,
   onSendBlocked,
-  remainingQuota = 30,
+  remainingQuota,
   placeholder,
 }) => {
   const [text, setText] = useState(draftKey ? roomDrafts.get(draftKey) || '' : '');
@@ -63,12 +63,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* 정책 확정 전 임시 숨김. 확정 후 주석을 해제합니다.
-<View style={styles.quotaRow}>
+      {remainingQuota !== undefined && <View style={styles.quotaRow}>
         <Icon name="heart" size={17} color={colors.peachPrimary} />
         <Text style={styles.quotaText}>메시지 {remainingQuota}회 남음</Text>
-      </View>
-            */}
+      </View>}
       {text.length >= 400 && <Text style={[styles.characterCount, text.length >= 500 && styles.characterLimit]}
         accessibilityLabel={`메시지 ${text.length}자, 최대 500자`}>
         {text.length}/500{text.length >= 500 ? ' · 최대 길이에 도달했어요' : ''}
