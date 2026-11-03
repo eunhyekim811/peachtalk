@@ -65,7 +65,8 @@ CREATE UNIQUE INDEX ux_messages_conversation_client_message
 
 - 이 문서는 설계만 정한다. 메시지 전송 API(S15P31C109-127)는 완성됐고, 잠금(A)은 215번, 재시도(B)는 216번에서 구현한다.
   - 잠금(A)은 구현됨 (2026-11-03, 215): `chat/service/ChatReplyLock`이 잡기·풀기를 맡고, `ChatService.sendMessage`가 사용자 메시지 저장 전에 잡고 `finally`에서 푼다. TTL은 `peachtalk.ai.read-timeout` + 30초로 코드에서 계산하므로 설정을 바꾸면 따라간다.
-  - 재시도(B)는 아직 코드에 없다. 지금은 같은 `clientMessageId`로 다시 보내면 사용자 메시지가 새 ID로 저장되고 FastAPI도 다시 호출된다.
+  - 재시도(B)도 구현됨 (2026-11-03, 216): Flyway **V9**가 `client_message_id` 컬럼과 고유 인덱스를 만들고, `ChatService.reply`가 같은 `clientMessageId`를 찾으면 위 표대로 처리한다. "바로 뒤 AI 답변"은 사용자 메시지 다음 ID의 메시지가 ASSISTANT인지로 판단한다.
+  - 남은 틈: Redis 잠금이 사라진 사이 같은 메시지가 동시에 저장을 시도하면 고유 인덱스가 막지만, 그 요청은 409가 아닌 500으로 응답한다. 실제로 겪으면 그때 409로 바꾼다.
 - FastAPI 호출 타임아웃은 30초로 확정됐다 (`peachtalk.ai.read-timeout`). 바뀌면 위 TTL도 함께 맞춘다.
 - 장기기억 쪽 영향: FastAPI는 `(userId, characterId, message.id)` 기준으로 기억 작업을 하나만 만든다. 재시도 때 사용자 메시지를 다시 저장하지 않고 **같은 메시지 ID로** FastAPI를 다시 불러야(위 표 넷째 줄) 같은 말이 두 번 추출되지 않는다. 답변이 시간 초과로 실패한 메시지도 FastAPI가 10분 뒤 기억에 반영하므로, 재시도가 새 ID를 쓰면 중복이 생긴다.
 - 사용량 차감(구독 기능)이 붙으면 "재시도인데 이미 처리 끝남"에서는 다시 차감하지 않는다.
