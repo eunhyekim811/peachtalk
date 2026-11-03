@@ -1,6 +1,5 @@
-"""차단 여부·사유 CLI의 판정·사용량·오류 처리를 모의 연결로 검증한다."""
+"""차단 여부·사유 CLI와 선택적 사용량·시간 콜백을 모의 연결로 검증한다."""
 
-import csv
 import json
 
 import httpx
@@ -8,11 +7,11 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.guardrail.csv_report import get_csv_report
 from app.core.errors import AppError
 from app.guardrail import cli
 from app.guardrail.model_client import GmsModelClient, GuardrailSettings
-from app.guardrail.schemas import DETECTION_NOTICE, ModelVerdict
+from app.guardrail.schemas import DETECTION_NOTICE, InputInspectionRequest, ModelVerdict
+from app.guardrail.service import GuardrailService
 
 ALLOWED = '{"blocked":false,"reason":null}'
 BLOCKED = '{"blocked":true,"reason":"모욕 표현으로 판정했습니다."}'
@@ -60,19 +59,20 @@ def gms():
         client.close()
 
 
-def test_loop_skips_blank_and_passes_sentences_independently(monkeypatch, capsys):
+@pytest.mark.parametrize("blocked_turn", [1, 2])
+def test_loop_skips_blank_and_passes_sentences_independently(monkeypatch, capsys, blocked_turn):
     calls = []
 
     class Client:
         def inspect(self, prompt, text, *, on_usage, on_timing):
             calls.append((prompt, json.loads(text)["text"]))
-            blocked = len(calls) == 2
+            blocked = len(calls) == blocked_turn
             return ModelVerdict(blocked=blocked, reason=MODEL_REASON if blocked else None)
 
-    feed(monkeypatch, "  ", "오늘도 응원해", "너 또라이야", "/exit")
+    feed(monkeypatch, "  ", "오늘도 응원해", "두 번째 문장", "/exit")
     assert cli.run(Client()) == 0
     assert capsys.readouterr().out.splitlines()[2:] == [DETECTION_NOTICE]
-    assert calls == [(cli.TERM_DETECTION_PROMPT, "오늘도 응원해"), (cli.TERM_DETECTION_PROMPT, "너 또라이야")]
+    assert calls == [(cli.TERM_DETECTION_PROMPT, "오늘도 응원해"), (cli.TERM_DETECTION_PROMPT, "두 번째 문장")]
 
 
 @pytest.mark.parametrize("end", ["/exit", "/QUIT", EOFError(), KeyboardInterrupt()])
@@ -82,16 +82,22 @@ def test_exit_does_not_call_model(monkeypatch, capsys, end):
     assert "[검사 미완료]" not in capsys.readouterr().out
 
 
-def test_transport_error_is_not_no_and_loop_can_continue(monkeypatch, capsys, gms):
+@pytest.mark.parametrize("failure,notice", [
+    (TimeoutError("private upstream detail"), "검사 응답 시간이 초과되었습니다."),
+    (httpx.ReadTimeout("private upstream detail"), "검사 응답 시간이 초과되었습니다."),
+    (httpx.ConnectError("private upstream detail"), "검사 서버와 통신하지 못했습니다."),
+    (OSError("private upstream detail"), "검사 서버와 통신하지 못했습니다."),
+])
+def test_transport_error_is_not_no_and_loop_can_continue(monkeypatch, capsys, gms, failure, notice):
     client, state = gms
-    state["error"] = TimeoutError("private upstream detail")
+    state["error"] = failure
     feed(monkeypatch, "검사할 문장", "/quit")
     assert cli.run(client) == 0
     output = capsys.readouterr().out
-    assert "검사 응답 시간이 초과되었습니다." in output
+    assert any(line.startswith("[알림] ") and notice in line for line in output.splitlines())
     assert "[검사 미완료] 통과 처리하지 않았습니다." in output
     assert "private upstream detail" not in output
-    assert not any(line in {"Yes", "No"} for line in output.splitlines())
+    assert not any(line in {"Yes", "No", "0", "1", "0.0", "1.0"} or line.startswith('{"blocked"') for line in output.splitlines())
     assert state["calls"] == 1
 
 
@@ -116,6 +122,7 @@ def test_factory_error_is_displayed_without_traceback(monkeypatch, capsys):
     assert cli.main() == 1
     output = capsys.readouterr().out
     assert "검사 모델 설정이 누락되었거나 올바르지 않습니다." in output
+    assert "[알림]" in output and "[검사 미완료]" in output
     assert "private settings" not in output and "Traceback" not in output
 
 
@@ -134,35 +141,32 @@ def test_verdict_and_reason_use_json_content_in_text_request(gms, content):
     assert sent["reasoning_effort"] == "none" and sent["max_completion_tokens"] == 256
 
 
-@pytest.mark.parametrize("show_usage", [False, True])
-def test_usage_is_saved_to_csv_without_printing_private_fields(monkeypatch, capsys, gms, show_usage):
+def test_usage_callback_filters_private_fields_and_cli_does_not_print_usage(monkeypatch, capsys, gms):
     client, state = gms
     state["usage"] = {
         "prompt_tokens": 120, "completion_tokens": 4, "total_tokens": 124,
         "completion_tokens_details": {"reasoning_tokens": 0},
         "prompt_tokens_details": {"cached_tokens": 10}, "debug": "private upstream detail",
     }
+    usage = []
+    GuardrailService(client).check_input(InputInspectionRequest(text="검사할 문장"), on_usage=usage.append)
+    assert usage == [{"prompt_tokens": 120, "completion_tokens": 4, "total_tokens": 124,
+                      "reasoning_tokens": 0, "cached_tokens": 10}]
     feed(monkeypatch, "검사할 문장", "/exit")
-    assert cli.run(client, show_usage=show_usage) == 0
+    assert cli.run(client) == 0
     output = capsys.readouterr().out
     assert "usage:" not in output
-    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
-        row = next(csv.DictReader(report))
-    assert [row[key] for key in ("prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens", "cached_tokens")] == ["120", "4", "124", "0", "10"]
     assert "private upstream detail" not in output
+    assert output.splitlines()[2:] == []
 
 
 @pytest.mark.parametrize("usage", [None, {}, "unknown", {"prompt_tokens": True, "total_tokens": -1}])
-def test_missing_or_invalid_usage_is_not_invented(monkeypatch, capsys, gms, usage):
+def test_missing_or_invalid_usage_is_not_invented(gms, usage):
     client, state = gms
     state["usage"] = usage
-    feed(monkeypatch, "검사할 문장", "/exit")
-    assert cli.run(client, show_usage=True) == 0
-    output = capsys.readouterr().out
-    assert "usage:" not in output
-    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
-        row = next(csv.DictReader(report))
-    assert all(row[key] == "" for key in ("prompt_tokens", "completion_tokens", "total_tokens"))
+    reports = []
+    GuardrailService(client).check_input(InputInspectionRequest(text="검사할 문장"), on_usage=reports.append)
+    assert reports == [{}]
 
 
 def test_truncated_yes_is_error_instead_of_detection(monkeypatch, capsys, gms):
@@ -192,22 +196,16 @@ def test_legacy_or_malformed_verdict_is_error_instead_of_no(monkeypatch, capsys,
     assert state["calls"] == 1
 
 
-def test_candidates_use_model_decision_and_real_usage(monkeypatch, capsys, gms):
+def test_list_matches_block_without_model_or_usage_output(monkeypatch, capsys, gms):
     client, state = gms
     state["content"] = BLOCKED
     state["usage"] = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
-    feed(monkeypatch, "샤.갈!", "Q U D T L S", "/quit")
-    assert cli.run(client, show_usage=True) == 0
+    feed(monkeypatch, "씨.발!", "Q U D T L S", "샥알", "샤갈", "/quit")
+    assert cli.run(client) == 0
     output = capsys.readouterr().out
-    assert output.count(DETECTION_NOTICE) == 2
+    assert output.count(DETECTION_NOTICE) == 4
     assert "usage:" not in output and "[차단 사유]" not in output
-    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
-        rows = list(csv.DictReader(report))
-    assert len(rows) == 2 and all(row["total_tokens"] == "120" for row in rows)
-    assert all(row["reason"] == MODEL_REASON for row in rows)
-    assert state["calls"] == 2
-    payload = json.loads(json.loads(state["request"].content)["messages"][1]["content"])
-    assert "qudtls" in payload["candidate_terms"]
+    assert state["calls"] == 0
 
 
 def test_ctrl_c_during_model_call_exits_cleanly(monkeypatch, capsys, gms):
@@ -219,7 +217,7 @@ def test_ctrl_c_during_model_call_exits_cleanly(monkeypatch, capsys, gms):
 
 
 @pytest.mark.parametrize("failure", [None, TimeoutError("offline timeout")])
-def test_show_timing_reports_transport_duration_even_when_request_fails(gms, failure):
+def test_timing_callback_reports_transport_duration_even_when_request_fails(gms, failure):
     client, state = gms
     if failure is not None:
         state["error"] = failure
@@ -238,14 +236,11 @@ def test_show_timing_reports_transport_duration_even_when_request_fails(gms, fai
     assert (reports[0]["body_read_s"] is None) is (failure is not None)
 
 
-def test_timing_is_saved_to_csv_without_inventing_connection_time(monkeypatch, capsys, gms):
+def test_service_preserves_optional_timing_without_inventing_connection_time(gms):
     client, state = gms
-    feed(monkeypatch, "검사할 문장", "/quit")
-    assert cli.run(client, show_timing=True) == 0
-    output = capsys.readouterr().out
-    assert "[가드레일 시간:" not in output
-    with get_csv_report().path.open(encoding="utf-8-sig", newline="") as report:
-        row = next(csv.DictReader(report))
-    assert row["connect_s"] == "" and row["connection_reused"] == ""
-    assert float(row["request_total_s"]) >= 0
+    reports = []
+    GuardrailService(client).check_input(InputInspectionRequest(text="검사할 문장"), on_timing=reports.append)
+    assert len(reports) == 1
+    assert reports[0]["connect_s"] is None and reports[0]["connection_reused"] is None
+    assert reports[0]["request_total_s"] >= 0
     assert state["calls"] == 1

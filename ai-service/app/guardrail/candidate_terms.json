@@ -1,5 +1,23 @@
 {
-  "source": "사용자가 제공한 버블 단어.txt 및 추가 참고 표현. 자동 차단 기준이 아닌 검사 후보 자료.",
+  "source": "사용자가 제공한 버블 단어.txt 및 추가 표현. local_block_terms는 독립 표현 일치, whole_message_block_terms는 메시지 전체 일치 시 즉시 차단한다. candidate_terms는 정상 용례를 포함하는 GMS 문맥 검사 참고 자료다.",
+  "whole_message_block_terms": [
+    "샤갈"
+  ],
+  "local_block_terms": [
+    "샥알",
+    "운지",
+    "시발",
+    "씨발",
+    "씨빨",
+    "씨팔",
+    "ㅅㅂ",
+    "ㅆㅂ",
+    "병신",
+    "qudtls",
+    "tlqkf",
+    "지랄",
+    "좆"
+  ],
   "candidate_terms": [
     "009sex",
     "0줌마",
@@ -1498,6 +1516,7 @@
     "생식끼",
     "생쏘",
     "샤갈",
+    "샥알",
     "샤기",
     "샤끼",
     "샤먼와레즈",
