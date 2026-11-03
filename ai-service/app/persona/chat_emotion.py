@@ -1,5 +1,6 @@
 """캐릭터 답변과 시네마 표정 메타데이터 분리. 사용자 심리 진단이 아니다."""
 import json
+import re
 
 from app.persona.schemas import Answer
 
@@ -35,10 +36,31 @@ def parse_chat_answer(raw: str) -> Answer:
         if len(lines) < 3 or lines[-1].strip() != '```':
             raise ValueError('incomplete_chat_envelope')
         text = '\n'.join(lines[1:-1]).strip()
+    payload = None
     if text.startswith(('{', '[')):
         payload = json.loads(text)
+    else:
+        # 일부 모델은 대사를 먼저 쓰고 같은 대사의 JSON을 뒤에 덧붙인다.
+        # 포장을 그대로 저장하지 않는다. 다른 내용이 섞이면 조용히 버리지 않고 실패한다.
+        for match in re.finditer(r'\{\s*"(?:text|emotion)"\s*:', text):
+            suffix = text[match.start():].strip().removesuffix('```').strip()
+            try:
+                candidate = json.loads(suffix)
+            except ValueError:
+                raise ValueError('invalid_chat_envelope') from None
+            if not isinstance(candidate, dict) or 'emotion' not in candidate:
+                continue
+            prefix = text[:match.start()].strip().removesuffix('```json').removesuffix('```').strip()
+            spoken = candidate.get('text')
+            if not isinstance(spoken, str) or ' '.join(prefix.split()) != ' '.join(spoken.split()):
+                raise ValueError('ambiguous_chat_envelope')
+            payload = candidate
+            break
+    if payload is not None:
         if not isinstance(payload, dict) or not isinstance(payload.get('text'), str):
             raise ValueError('invalid_chat_envelope')
+        if re.search(r'\{\s*"(?:text|emotion)"\s*:', payload['text']):
+            raise ValueError('nested_chat_envelope')
         emotion = payload.get('emotion')
         emotion = emotion if isinstance(emotion, str) and emotion in EMOTIONS else 'neutral'
         return Answer(text=payload['text'], emotion=emotion)

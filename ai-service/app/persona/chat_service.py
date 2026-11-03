@@ -1,14 +1,15 @@
 """입력 검사 → 작업 등록 → 기억 조회 → 생성 → 출력 검사. 담당 모듈의 공개 API만 호출한다."""
 from datetime import datetime
+import asyncio
 
 import httpx
 from fastapi import BackgroundTasks
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from app.core.errors import AppError
+from app.core.db import get_engine
 from app.guardrail.schemas import GuardrailResult, InputInspectionRequest, OutputInspectionRequest
 from app.guardrail.service import GuardrailService
 from app.memory import jobs, worker
@@ -64,13 +65,29 @@ def _blocked(stage: str, result: GuardrailResult) -> BlockedResponse:
     return BlockedResponse(blocked=Blocked(stage=stage, code="CONTENT_BLOCKED", message=result.message))
 
 
-async def generate_chat(body: ChatRequest, session: Session, guardrail: GuardrailService,
+def _register_and_lookup_owned(body: ChatRequest, embedder, now: datetime):
+    # 동기 작업은 await 취소만으로 강제 종료되지 않는다. 세션을 같은 스레드에서
+    # 생성·사용·종료하여 HTTP 응답 종료와 DB 세션 close가 경쟁하지 않게 한다.
+    with Session(get_engine()) as session:
+        return _register_and_lookup(session, body, embedder, now)
+
+
+async def generate_chat(body: ChatRequest, guardrail: GuardrailService,
                         generator: GmsReplyGenerator, embedder, background_tasks: BackgroundTasks):
-    checked = await run_in_threadpool(_inspect, guardrail.check_input, body.message.text)
+    seconds = getattr(generator.settings, 'chat_timeout_seconds', 25)
+    try:
+        async with asyncio.timeout(seconds):
+            return await _generate_chat(body, guardrail, generator, embedder, background_tasks)
+    except TimeoutError:
+        raise AppError('PERSONA_TIMEOUT', '대화 응답 시간이 초과되었습니다.', 504) from None
+
+
+async def _generate_chat(body, guardrail, generator, embedder, background_tasks):
+    checked = await asyncio.to_thread(_inspect, guardrail.check_input, body.message.text)
     if checked.blocked:
         return _blocked("INPUT", checked)
     now = datetime.now(generator.settings.tz)
-    job_id, context = await run_in_threadpool(_register_and_lookup, session, body, embedder, now)
+    job_id, context = await asyncio.to_thread(_register_and_lookup_owned, body, embedder, now)
     messages = build_chat_messages(body, context, now)
     try:
         async with generator.connection():
@@ -86,7 +103,7 @@ async def generate_chat(body: ChatRequest, session: Session, guardrail: Guardrai
         raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델의 답변이 비어 있습니다.", 502)
     # 모델의 JSON 포장을 제외한 실제 대사를 기존 공개 검사 함수에 전달한다.
     # 감정은 허용된 값만 응답 메타데이터에 담고 대사로 노출하지 않는다.
-    checked = await run_in_threadpool(_inspect, guardrail.check_output, answer.text, output=True)
+    checked = await asyncio.to_thread(_inspect, guardrail.check_output, answer.text, output=True)
     if checked.blocked:
         background_tasks.add_task(jobs.mark_queued_later, job_id)
         return _blocked("OUTPUT", checked)

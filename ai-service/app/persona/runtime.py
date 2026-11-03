@@ -10,6 +10,8 @@ class PersonaRuntime(Settings):
     gms_chat_url: str | None = None
     gms_protocol: str = "openai"
     gms_timeout_seconds: float = Field(default=25, gt=0, le=120)
+    # /chat 전체 처리 제한. Spring의 30초보다 먼저 504를 반환한다.
+    chat_timeout_seconds: float = Field(default=25, gt=0, le=25, allow_inf_nan=False)
     gms_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
     gms_text_verbosity: Literal["low", "medium", "high"] | None = None
     gms_max_output_tokens: int | None = Field(default=None, ge=128, le=8192)
