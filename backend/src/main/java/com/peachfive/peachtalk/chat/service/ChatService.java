@@ -39,16 +39,18 @@ public class ChatService {
     private final MessageRepository messageRepository;
     private final ConversationService conversationService;
     private final ChatReadService chatReadService;
+    private final ChatReplyLock chatReplyLock;
     private final AiClient aiClient;
 
     public ChatService(CharacterRepository characterRepository, CharacterGroupRepository characterGroupRepository,
                        MessageRepository messageRepository, ConversationService conversationService,
-                       ChatReadService chatReadService, AiClient aiClient) {
+                       ChatReadService chatReadService, ChatReplyLock chatReplyLock, AiClient aiClient) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
         this.messageRepository = messageRepository;
         this.conversationService = conversationService;
         this.chatReadService = chatReadService;
+        this.chatReplyLock = chatReplyLock;
         this.aiClient = aiClient;
     }
 
@@ -57,6 +59,21 @@ public class ChatService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Conversation conversation = conversationService.open(memberId, character);
 
+        // 답변 생성 중이면 저장도 FastAPI 호출도 하지 않고 409 (S15P31C109-215)
+        if (!chatReplyLock.tryLock(conversation.getId(), request.clientMessageId())) {
+            throw new BusinessException(ErrorCode.CHAT_REPLY_IN_PROGRESS);
+        }
+        try {
+            return reply(memberId, character, conversation, request);
+        } finally {
+            // 정상·차단·오류 모두 바로 풀어 다음 메시지를 보낼 수 있게 한다
+            chatReplyLock.unlock(conversation.getId(), request.clientMessageId());
+        }
+    }
+
+    private SendMessageResponse reply(Long memberId, Character character, Conversation conversation,
+                                      SendMessageRequest request) {
+        Long characterId = character.getId();
         Message userMessage = messageRepository.save(
                 new Message(conversation.getId(), MessageRole.USER, request.text()));
 
