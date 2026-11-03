@@ -1,5 +1,5 @@
 import { Text } from '../../components/common/AppText';
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
@@ -11,7 +11,7 @@ import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { chatService } from '../../services/chatService';
 import type { CharacterId } from '../../types/character';
-import { ChatMessage } from '../../types/chat';
+import type { ChatSession } from '../../types/chat';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -22,42 +22,33 @@ export const ChatListScreen: React.FC = () => {
   const { characters, chatRoomSettings, hiddenChatIds } = useApp();
   const navigation = useNavigation();
 
-  const [lastMessages, setLastMessages] = useState<Record<string, ChatMessage>>({});
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const latestRequest = useRef(0);
 
-  const loadLatestMessages = async () => {
-    const sessions = await chatService.getChats();
-    setLastMessages(Object.fromEntries(sessions.filter(({ lastMessage }) => lastMessage).map((session) => [session.characterId, session.lastMessage!])));
-    setUnreadCounts(Object.fromEntries(sessions.map((session) => [session.characterId, session.unreadCount])));
-  };
-
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    chatService.getChats().then((sessions) => {
-      if (active) {
-        setLastMessages(Object.fromEntries(sessions.filter(({ lastMessage }) => lastMessage).map((session) => [session.characterId, session.lastMessage!])));
-        setUnreadCounts(Object.fromEntries(sessions.map((session) => [session.characterId, session.unreadCount])));
-        setLoadError(null);
-      }
-    }).catch(() => {
-      if (active) setLoadError('대화 목록을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.');
-    });
-    return () => { active = false; };
-  }, [characters]));
-
-  const onRefresh = async () => {
-    setIsRefreshing(true);
+  // 진입 조회와 새로고침이 같은 순번을 사용해 최신 요청만 화면 상태를 바꾼다.
+  const loadLatestMessages = useCallback(async (refreshing = false) => {
+    const request = ++latestRequest.current;
+    setIsRefreshing(refreshing);
     try {
-      await loadLatestMessages();
+      const nextSessions = await chatService.getChats();
+      if (request !== latestRequest.current) return;
+      setSessions(nextSessions);
       setLoadError(null);
     } catch {
-      setLoadError('대화 목록을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.');
+      if (request === latestRequest.current) setLoadError('대화 목록을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.');
     } finally {
-      setIsRefreshing(false);
+      if (request === latestRequest.current) setIsRefreshing(false);
     }
-  };
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    void loadLatestMessages();
+    return () => { latestRequest.current++; };
+  }, [characters, loadLatestMessages]));
+
+  const onRefresh = () => loadLatestMessages(true);
 
   const handleOpenChat = (charId: CharacterId) => {
     navigation.navigate('ChatRoom', { characterId: charId });
@@ -80,17 +71,21 @@ export const ChatListScreen: React.FC = () => {
       >
         {loadError && <Text style={styles.errorText} accessibilityRole="alert">{loadError}</Text>}
         <View style={styles.listContainer}>
-          {characters.filter((char) => !hiddenChatIds.includes(char.id)).map((char) => (
+          {sessions.map((session) => {
+            const char = characters.find((character) => character.id === session.characterId);
+            if (!char || hiddenChatIds.includes(char.id)) return null;
+            return (
             <ChatListItem
               key={char.id}
               character={char}
-              roomName={chatRoomSettings[char.id].roomName}
-              lastMessage={lastMessages[char.id]}
-              unreadCount={unreadCounts[char.id] || 0}
+              roomName={chatRoomSettings[char.id]?.roomName || char.name}
+              lastMessage={session.lastMessage}
+              unreadCount={session.unreadCount}
               onPress={() => handleOpenChat(char.id)}
               onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: char.id })}
             />
-          ))}
+            );
+          })}
         </View>
 
         <View style={styles.infoFooter}>

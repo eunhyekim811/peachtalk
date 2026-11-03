@@ -35,7 +35,7 @@ export const CharacterRow: React.FC<CharacterRowProps> = ({
 
       <View style={styles.infoContainer}>
         <View style={styles.nameRow}>
-          <Text style={[styles.name, { color: character.themeColor }]}>{character.name}</Text>
+          <Text style={styles.name}>{character.name}</Text>
           <Text style={styles.englishName}>{character.englishName}</Text>
         </View>
         <Text style={styles.shortBio} numberOfLines={1}>

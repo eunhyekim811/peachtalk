@@ -137,6 +137,100 @@ function find(tree, type) {
   return tree.children.flat(Infinity).map((node) => find(node, type)).find(Boolean);
 }
 
+function findAll(tree, type) {
+  if (!tree || typeof tree !== 'object') return [];
+  return [...(tree.type === type ? [tree] : []), ...tree.children.flat(Infinity).flatMap(node => findAll(node, type))];
+}
+
+function chatListHarness(getChats) {
+  const { React, render } = hooks();
+  let focus;
+  const screen = load('src/screens/chat/ChatListScreen.tsx', {
+    react: { ...React, useCallback: callback => callback },
+    'react-native': { ...native, ScrollView: 'ScrollView', RefreshControl: 'RefreshControl' },
+    '@react-navigation/native': { useFocusEffect: callback => { focus = callback; } },
+    '../../components/common/AppText': { Text: 'Text' },
+    '../../state/AppContext': { useApp: () => ({
+      characters: ['41', '42', '77', 'unopened'].map(id => ({ ...character, id })),
+      chatRoomSettings: {}, hiddenChatIds: ['77'],
+    }) },
+    '../../navigation/NavigationContext': { useNavigation: () => ({}) },
+    '../../services/chatService': { chatService: { getChats } },
+    '../../components/common/AppHeader': { AppHeader: 'AppHeader' },
+    '../../components/common/ChatListItem': { ChatListItem: 'ChatListItem' },
+    '../../theme/colors': { colors }, '../../theme/spacing': { spacing: {} },
+    '../../theme/typography': { fontSize: {}, fontWeight: {} },
+  }).ChatListScreen;
+  const tree = () => render(screen, {});
+  tree();
+  return { tree, enter: () => focus(), refresh: () => find(tree(), 'ScrollView').props.refreshControl.props.onRefresh() };
+}
+
+test('chat list follows server room order on focus and refresh, excluding hidden and unopened rooms', async () => {
+  let sessions = ['42', '77', 'unknown', '41'].map((characterId, index) => ({ characterId, unreadCount: index }));
+  const h = chatListHarness(async () => sessions);
+  const cleanup = h.enter();
+  await new Promise(resolve => setImmediate(resolve));
+  let tree = h.tree();
+  assert.deepEqual(findAll(tree, 'ChatListItem').map(row => row.props.character.id), ['42', '41']);
+  assert.equal(findAll(tree, 'ChatListItem')[1].props.unreadCount, 3);
+  sessions = [...sessions].reverse();
+  await find(tree, 'ScrollView').props.refreshControl.props.onRefresh();
+  assert.deepEqual(findAll(h.tree(), 'ChatListItem').map(row => row.props.character.id), ['41', '42']);
+  cleanup();
+});
+
+test('chat list ignores older successes, errors and loading completions after newer requests or blur', async () => {
+  const pending = [];
+  const h = chatListHarness(() => new Promise((resolve, reject) => pending.push({ resolve, reject })));
+  const rows = () => findAll(h.tree(), 'ChatListItem').map(row => row.props.character.id);
+  const refreshing = () => find(h.tree(), 'ScrollView').props.refreshControl.props.refreshing;
+  const hasError = () => findAll(h.tree(), 'Text').some(node => node.props.accessibilityRole === 'alert');
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const cleanup = h.enter(); // A: initial focus load
+  const firstRefresh = h.refresh(); // B: newer refresh wins even if A finishes later
+  pending[1].resolve([{ characterId: '42', unreadCount: 2 }]);
+  await firstRefresh;
+  pending[0].resolve([{ characterId: '41', unreadCount: 0 }]);
+  await tick();
+  assert.deepEqual(rows(), ['42']);
+  assert.equal(refreshing(), false);
+
+  const olderRefresh = h.refresh();
+  const newerRefresh = h.refresh();
+  pending[2].reject(new Error('stale error'));
+  await olderRefresh;
+  assert.equal(hasError(), false);
+  assert.equal(refreshing(), true); // An older finally cannot stop the newer spinner.
+  pending[3].resolve([{ characterId: '41', unreadCount: 1 }]);
+  await newerRefresh;
+  assert.deepEqual(rows(), ['41']);
+  assert.equal(refreshing(), false);
+
+  const olderSuccess = h.refresh();
+  const newerFailure = h.refresh();
+  pending[5].reject(new Error('latest error'));
+  await newerFailure;
+  assert.equal(hasError(), true);
+  pending[4].resolve([{ characterId: '42', unreadCount: 0 }]);
+  await olderSuccess;
+  assert.deepEqual(rows(), ['41']);
+  assert.equal(hasError(), true); // A stale success cannot clear the current error.
+
+  const beforeBlur = h.refresh();
+  cleanup();
+  pending[6].resolve([{ characterId: '42', unreadCount: 0 }]);
+  await beforeBlur;
+  assert.deepEqual(rows(), ['41']);
+  const leave = h.enter();
+  assert.equal(refreshing(), false);
+  pending[7].resolve([{ characterId: '42', unreadCount: 0 }]);
+  await tick();
+  assert.deepEqual(rows(), ['42']);
+  assert.equal(hasError(), false);
+  leave();
+});
+
 test('remote portraits and user avatars show fallbacks on failure and recover when their source changes', () => {
   for (const [file, name] of [
     ['src/components/common/CharacterImage.tsx', 'CharacterImage'],

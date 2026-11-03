@@ -88,7 +88,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       {/* 메시지 영역 */}
       <View style={[styles.bubbleWrapper, { maxWidth: wrapperMaxWidth }, isAi ? styles.bubbleWrapperAi : styles.bubbleWrapperUser]}>
         {isAi && (
-          <Text style={[styles.aiSenderName, { color: character.themeColor }]}>
+          <Text style={styles.aiSenderName}>
             {character.name}
           </Text>
         )}
@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
   },
   aiSenderName: {
     fontSize: fontSize.sm,
-    color: colors.textPrimary,
+    color: colors.chatTitle,
     marginBottom: spacing.xs,
     fontWeight: fontWeight.semibold,
   },

@@ -59,6 +59,10 @@ role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면
 - ChatMessage: id, characterId, sender(user/ai), text, createdAt, status(sent), voiceState(none), emotion(선택·null 가능).
 - emotion은 neutral/happy/shy/worried/surprised이며 실제 DTO의 추가 필드를 보존한다.
 - 전송 text는 최대 500자, clientMessageId는 필수·최대 100자다. 명시적 재시도에도 원래 clientMessageId와 본문을 재사용한다.
+- 전송·재시도 성공 시 userMessage·aiMessage를 모두 화면에 반영하고 임시 사용자 메시지 ID를 서버 ID로 즉시 교체한다. 이후 이력 조회 실패가 전송 성공 결과를 취소하지 않는다.
+- 채팅 목록은 GET /chats가 반환하는 최근 대화순과 대화방 목록을 따른다. 아직 열지 않은 캐릭터는 캐릭터 목록에서 대화를 시작할 수 있다.
+- 채팅 목록의 진입 조회·새로고침은 공통 요청 순번으로 최신 요청의 결과·오류·로딩 상태만 반영한다. 화면을 떠나면 진행 중인 요청의 화면 반영을 무효화한다.
+- 시네마는 기존 로컬 이미지·수동 표정 선택 방식을 유지한다. AI 응답의 emotion과 시네마 표정은 아직 자동 연결하지 않는다.
 - 현재 전송 응답에는 remainingQuota가 없다. 고정 잔여량을 표시하지 않는다.
 - 검색은 본문 부분 일치·영문 대소문자 무시이며 서버가 앞뒤 공백을 제거한다. 결과는 최신순을 유지한다. 공백 검색어는 INVALID_REQUEST이며 방이 없으면 빈 items다.
 - 검색·이력 limit은 기본 20, 최대 50이다. nextCursor가 null이면 해당 방향의 끝이다.
@@ -66,6 +70,7 @@ role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면
 - context는 선택한 메시지와 앞뒤 limit개를 오래된 순으로 반환한다. 앞·뒤 개수를 따로 보내지 않는다. 다른 회원·차단 메시지·없는 방은 NOT_FOUND다.
 - context.previousCursor는 이력의 cursor로, context.nextCursor는 이력의 after로 전달한다. after 조회의 nextCursor는 다시 after로 사용한다.
 - 차단 메시지는 모든 목록에서 제외된다. 입력 차단은 MESSAGE_BLOCKED, 출력 차단은 AI_REPLY_BLOCKED 등 백엔드 오류 코드로 처리하며 앱이 임의의 AI 답변을 생성하지 않는다.
+- 입력 차단 공지는 서버의 오류 message를 캐릭터 쪽 말풍선으로 표시한다. 공지는 열린 채팅방의 로컬 표시용이며 서버 대화 이력으로 저장하지 않는다. 통신 오류는 입력창 위 오류 안내로 구분한다.
 
 ChatSearchModal은 서버 검색을 사용한다. 검색어가 바뀌면 이전 요청을 취소하고 늦게 도착한 결과를 무시한다. 이미 불러온 결과는 스크롤만 하고, 없는 결과는 context로 메시지 창을 교체한다. 이전·이후 페이지는 중복 ID를 제거해 앞·뒤에 붙인다.
 

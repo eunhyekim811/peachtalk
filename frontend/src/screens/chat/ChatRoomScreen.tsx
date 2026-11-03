@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ErrorState, LoadingState } from '../../components/common/FeedbackStates';
-import { ChatMessage } from '../../types/chat';
+import { ChatMessage, SendMessageResult } from '../../types/chat';
 import { useApp } from '../../state/AppContext';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { chatService } from '../../services/chatService';
@@ -26,9 +26,13 @@ import { SlideDownNotice } from '../../components/common/SlideDownNotice';
 import { ChatInput } from '../../components/common/ChatInput';
 import type { ActionSheetOption } from '../../components/common/ActionSheet';
 import { Avatar } from '../../components/common/Avatar';
+import { Icon } from '../../components/common/Icon';
 import { PopupMenu } from '../../components/common/PopupMenu';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
+
+// 차단 공지는 화면에서만 표시하며 서버의 실제 AI 답변과 구분한다.
+type RoomMessage = ChatMessage & { isBlockedNotice?: true };
 
 // A route change starts a separate screen state, so a delayed response from the
 // previous character cannot replace this room's messages.
@@ -47,7 +51,7 @@ const ChatRoomContent: React.FC = () => {
   const character = characters.find((c) => c.id === characterId) || characters[0];
   const roomSettings = chatRoomSettings[character.id];
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -189,7 +193,11 @@ const ChatRoomContent: React.FC = () => {
     if (request !== historyWindow.current) return;
     previousCursor.current = page.nextCursor;
     nextCursor.current = null;
-    setMessages(page.items);
+    setMessages((previous) => {
+      const notices = previous.filter((message) => message.isBlockedNotice);
+      return notices.length ? [...page.items, ...notices].sort((a, b) =>
+        Date.parse(a.createdAt) - Date.parse(b.createdAt)) : page.items;
+    });
   };
 
   const loadHistoryPage = async (direction: 'older' | 'newer') => {
@@ -233,13 +241,16 @@ const ChatRoomContent: React.FC = () => {
     if (!sendLock.current) void refreshMessages();
   };
 
-  const showSentReply = (clientMessageId: string, reply: ChatMessage) => {
-    // The pending dots and the real answer use one stable list row.
-    if (reply.sender === 'ai') replyRowKeys.current.set(reply.id, `pending-${clientMessageId}`);
+  const showSentReply = ({ clientMessageId, userMessage, aiMessage }: SendMessageResult) => {
+    // Both confirmed messages keep their optimistic row keys while taking server IDs.
+    replyRowKeys.current.set(userMessage.id, clientMessageId);
+    replyRowKeys.current.set(aiMessage.id, `pending-${clientMessageId}`);
     setMessages((previous) => {
-      const sent = previous.map((message) => message.id === clientMessageId
-        ? { ...message, status: 'sent' as const } : message);
-      return sent.some((message) => message.id === reply.id) ? sent : [...sent, reply];
+      const remaining = previous.filter((message) => message.id !== userMessage.id && message.id !== aiMessage.id);
+      const hasOptimisticMessage = remaining.some((message) => message.id === clientMessageId);
+      const sent = remaining.map((message) => message.id === clientMessageId ? userMessage : message);
+      if (!hasOptimisticMessage) sent.push(userMessage);
+      return [...sent, aiMessage];
     });
   };
 
@@ -275,6 +286,24 @@ const ChatRoomContent: React.FC = () => {
     return () => { active = false; contextRequest.current++; historyWindow.current++; };
   }, [character.id]);
 
+  const showBlockedNotice = (failure: unknown, clientMessageId: string): boolean => {
+    if (!(failure instanceof ApiError) || !['MESSAGE_BLOCKED', 'AI_REPLY_BLOCKED'].includes(failure.code)) return false;
+    if (failure.code === 'MESSAGE_BLOCKED') {
+      const notice: RoomMessage = {
+        id: `blocked-notice-${clientMessageId}`, characterId: character.id,
+        sender: 'ai', text: failure.message, createdAt: new Date().toISOString(),
+        status: 'sent', voiceState: 'none', isBlockedNotice: true,
+      };
+      replyRowKeys.current.set(notice.id, `pending-${clientMessageId}`);
+      setMessages((previous) => [...previous.filter((message) => message.id !== clientMessageId), notice]);
+      setSendError(null);
+    } else {
+      setMessages((previous) => previous.filter((message) => message.id !== clientMessageId));
+      setSendError(failure.message);
+    }
+    return true;
+  };
+
   // 메시지 전송
   const sendAcceptedMessage = async (text: string) => {
     setSendError(null);
@@ -293,20 +322,16 @@ const ChatRoomContent: React.FC = () => {
     }]);
 
     try {
-      const reply = await chatService.sendMessage({
+      const result = await chatService.sendMessage({
         characterId: character.id,
         text,
         clientMessageId,
       });
-      showSentReply(clientMessageId, reply);
+      showSentReply(result);
       setIsLoading(false);
       await refreshMessages();
     } catch (failure) {
-      if (failure instanceof ApiError && ['MESSAGE_BLOCKED', 'AI_REPLY_BLOCKED'].includes(failure.code)) {
-        setMessages((previous) => previous.filter((message) => message.id !== clientMessageId));
-        setSendError(failure.message);
-        return;
-      }
+      if (showBlockedNotice(failure, clientMessageId)) return;
       setMessages((previous) => previous.map((message) =>
         message.id === clientMessageId ? { ...message, status: 'failed' } : message));
       setSendError(failure instanceof Error ? failure.message : '메시지를 보내지 못했어요. 말풍선 옆 재시도를 눌러주세요.');
@@ -337,11 +362,12 @@ const ChatRoomContent: React.FC = () => {
     setMessages((previous) => previous.map((message) =>
       message.id === failedMsg.id ? { ...message, status: 'sending' } : message));
     try {
-      const reply = await chatService.retryMessage(character.id, failedMsg.id);
-      showSentReply(failedMsg.id, reply);
+      const result = await chatService.retryMessage(character.id, failedMsg.id);
+      showSentReply(result);
       setIsLoading(false);
       await refreshMessages();
     } catch (err: any) {
+      if (showBlockedNotice(err, failedMsg.id)) return;
       setMessages((previous) => previous.map((message) =>
         message.id === failedMsg.id ? { ...message, status: 'failed' } : message));
       setSendError(err?.message || '재전송에 실패했습니다. 다시 시도해주세요.');
@@ -398,6 +424,7 @@ const ChatRoomContent: React.FC = () => {
       <View ref={headerRef} collapsable={false}>
         <AppHeader
         title={roomSettings.roomName}
+        textColor={colors.chatTitle}
         leading={isCinema ? undefined : <Avatar
           size={42}
           imageUrl={character.profileImageUrl}
@@ -524,7 +551,7 @@ const ChatRoomContent: React.FC = () => {
         />
         {showLatestButton && !atBottom.current && !followComposer.current && <TouchableOpacity style={styles.newReply} onPress={scrollToLatest} hitSlop={7}
           accessibilityRole="button" accessibilityLabel={hasNewReply ? "새 답변으로 이동" : "최신 대화로 이동"}>
-          <Text style={styles.newReplyText}>{hasNewReply ? '새 메시지 ↓' : '최신 대화로 ↓'}</Text>
+          <Icon name="chevron-down" size={24} color={colors.peachPrimary} />
         </TouchableOpacity>}
       </View>
       )}
@@ -622,8 +649,9 @@ const styles = StyleSheet.create({
   refreshButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
   refreshButtonText: { color: colors.peachPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
   sendError: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, color: colors.error, backgroundColor: colors.backgroundSecondary, fontSize: fontSize.xs },
-  newReply: { position: 'absolute', bottom: 6, alignSelf: 'center', minHeight: 30, justifyContent: 'center', paddingVertical: 2, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.bubbleAiBg, borderWidth: 1, borderColor: colors.peachBorder },
-  newReplyText: { color: colors.peachPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.medium },
+  newReply: { position: 'absolute', right: spacing.lg, bottom: spacing.sm, width: 44, height: 44,
+    alignItems: 'center', justifyContent: 'center', borderRadius: 22,
+    backgroundColor: colors.bubbleAiBg, borderWidth: 1, borderColor: colors.peachBorder },
 });
 
 export default ChatRoomScreen;

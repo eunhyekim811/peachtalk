@@ -200,7 +200,7 @@ test('send request preserves clientMessageId, returns both server messages and r
     assert.deepEqual(JSON.parse(options.body), { text: '안녕', clientMessageId: 'client-17' });
     return response({ clientMessageId: 'client-17', userMessage: message('100', 'user'), aiMessage: message('101') });
   });
-  const result = await h.load('src/services/chatService.ts').chatService.sendMessageResult({ characterId: '42', text: '안녕', clientMessageId: 'client-17' });
+  const result = await h.load('src/services/chatService.ts').chatService.sendMessage({ characterId: '42', text: '안녕', clientMessageId: 'client-17' });
   assert.equal(result.userMessage.id, '100');
   assert.equal(result.aiMessage.emotion, 'happy');
 });
@@ -215,7 +215,9 @@ test('explicit message retry reuses the original ID and is unavailable after ses
   const chat = h.load('src/services/chatService.ts').chatService;
   await assert.rejects(chat.sendMessage({ characterId: '42', text: '안녕', clientMessageId: 'same-id' }));
   assert.equal(sent.length, 1);
-  await chat.retryMessage('42', 'same-id');
+  const retried = await chat.retryMessage('42', 'same-id');
+  assert.equal(retried.userMessage.id, '100');
+  assert.equal(retried.aiMessage.id, '101');
   assert.deepEqual(sent[0], sent[1]);
   h.config.setSessionTokens(null);
   await assert.rejects(chat.retryMessage('42', 'same-id'));

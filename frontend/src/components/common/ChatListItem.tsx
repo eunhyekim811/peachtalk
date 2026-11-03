@@ -65,7 +65,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         accessibilityLabel={`${character.name} 대화방 열기`}
       >
         <View style={styles.topRow}>
-          <Text style={[styles.characterName, { color: character.themeColor }]} numberOfLines={1}>{roomName || character.name}</Text>
+          <Text style={styles.characterName} numberOfLines={1}>{roomName || character.name}</Text>
           <Text style={styles.timeText}>{timeText}</Text>
         </View>
 
@@ -111,7 +111,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
     fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
+    color: colors.chatTitle,
   },
   timeText: {
     fontSize: fontSize.xs,
