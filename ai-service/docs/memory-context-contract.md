@@ -2,7 +2,7 @@
 
 - 관련 Jira: [S15P31C109-32](https://ssafy.atlassian.net/browse/S15P31C109-32) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신)
 - 제공: 윤성용(기억) / 사용: 김신정(페르소나·답변 생성)
-- 상태: v2.3 (2026-11-03). **설계 기준은 `memory-strategy.md`(v1.4)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다. Spring ↔ FastAPI 연동에서 확인된 항목은 10절.
+- 상태: v2.4 (2026-11-03). **설계 기준은 `memory-strategy.md`(v1.4)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다. Spring ↔ FastAPI 연동에서 확인된 항목은 10절, 회원 탈퇴 이벤트 초안은 11절(담당자 확인 전).
 - 코드: `app/memory/schemas.py` (`ContextRequest`, `MemoryContext`, `MemoryFact`), 조회 함수는 `app/memory/context.py`의 `get_context` (-149 기본 경로, -80에서 의미 검색·거리 하한 연결). -146에서 이 문서의 필드(`event_date`·`event_time`·`event_state`)에 맞췄다. JSON에서 `event_time`은 `"14:00"`(시:분)으로 나간다.
 
 ## 1. 호출 방식
@@ -240,6 +240,7 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 - 선제발화 메시지 생성 시 기억 조회 방식과 시각 없는 일정의 발송 시각 (배치 연동 계약, 오양호)
 - 모델 연결 후 예산 기본값 재조정 (거리 하한은 -82에서 0.70 제안, 전략 §6.1. 페르소나 쪽 계약은 바뀌지 않는다)
 - 보류(`pending_review`)를 사용자에게 되묻는 형식
+- 11절 회원 탈퇴 이벤트의 오양호(클라이언트)·김은혜(탈퇴 -231) 확인. `withdrawn_users` 보관 기간
 
 ## 10. Spring ↔ FastAPI 연동에서 확인된 것 (-85, 2026-11-03)
 
@@ -259,6 +260,80 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 - 작업 등록 실패는 503 `MEMORY_JOB_UNAVAILABLE`로 대화를 막는다. 조회 실패는 `unavailable`로 내려간다. 이 비대칭의 운영 정책은 -235.
 - 회원 탈퇴 시 `ai` 스키마 정리 계약은 -239로 분리했다.
 
+## 11. 회원 탈퇴 이벤트 (-239, 초안 2026-11-03, 담당자 확인 전)
+
+Spring `MemberService.withdraw`는 탈퇴를 커밋한 뒤 `AiMemberEventClient.notifyWithdrawn(memberId, withdrawnAt)`를 부른다(실패하면 되돌리지 않고 WARN 로그만). 지금은 가짜 구현이라 FastAPI에 오지 않는다. 이 절은 그 호출이 FastAPI에 닿을 때의 요청·응답과, FastAPI가 `ai` 스키마에서 무엇을 어떻게 지우는지를 정한다. 제공: 윤성용 / 사용: 오양호(`FastApiAiMemberEventClient`), 김은혜(탈퇴 -231).
+
+### 11.1 요청
+
+`POST /memory/users/{userId}/withdrawal` — Spring → FastAPI 내부 호출. 서버 간 인증은 -118 `POST /chat`과 같은 방식을 따른다(현재 둘 다 없음. nginx 밖으로 열지 않는 내부 호출. 인증이 추가되면 두 경로에 같이 적용).
+
+| 위치 | 필드 | 타입 | 필수 | 뜻 |
+| --- | --- | --- | --- | --- |
+| path | `userId` | BIGINT(양수) | 예 | 탈퇴한 회원. `public.members.id` = 기억의 `user_id` |
+| body | `withdrawnAt` | 시간대 포함 ISO 8601 | 예 | 탈퇴 시각. 이 시각 **이후에 도착한** 기억 적용을 버리는 기준 |
+| body | `requestId` | 문자열(≤100) | 아니오 | 호출 식별자. 로그·추적용. 멱등성은 이 값이 아니라 상태로 보장한다(11.3) |
+
+```json
+POST /memory/users/2/withdrawal
+{"withdrawnAt": "2026-11-03T10:30:00+09:00", "requestId": "withdraw-2-7f3a"}
+```
+
+### 11.2 응답
+
+동기 처리다. 한 사용자의 기억은 많아야 수백 행이라 한 트랜잭션에서 끝내고 결과를 바로 돌려준다. 접수만 하고 뒤에서 지우는 방식(202)은 두지 않는다. 필요해지면 `result: "ACCEPTED"`와 `jobId`를 추가하는 식으로 확장한다.
+
+| 필드 | 타입 | 뜻 |
+| --- | --- | --- |
+| `result` | `"DONE"` | 정리 끝. 이미 정리된 사용자에게 또 보내도 `DONE`(건수는 0) |
+| `userId` | BIGINT | 요청의 값 |
+| `withdrawnAt` | ISO 8601 | FastAPI가 기록한 탈퇴 시각. 처음 받은 값을 유지한다(두 번째 호출의 값이 달라도 바꾸지 않음) |
+| `deleted.events` | int | 지운 `memory_events` 행 수(모든 캐릭터 합) |
+| `deleted.versions` | int | 지운 `memory_versions` 행 수 |
+| `deleted.jobs` | int | 지운 `memory_jobs` 행 수(상태 무관) |
+| `alreadyWithdrawn` | bool | 이 호출 전에 이미 탈퇴 기록이 있었는지 |
+
+```json
+200
+{"result": "DONE", "userId": 2, "withdrawnAt": "2026-11-03T10:30:00+09:00",
+ "deleted": {"events": 7, "versions": 11, "jobs": 3}, "alreadyWithdrawn": false}
+```
+
+오류는 -118과 같은 봉투(`code`·`message`):
+
+| 상태 | code | 언제 |
+| --- | --- | --- |
+| 400 | `INVALID_REQUEST` | `userId`가 양수가 아님, `withdrawnAt`이 없거나 시간대가 없음 |
+| 503 | `MEMORY_UNAVAILABLE` | DB 연결·트랜잭션 실패. Spring은 WARN 로그만 남기고(현재 동작) 나중에 다시 보낸다 |
+
+모르는 사용자(기억이 한 건도 없음)는 404가 아니라 `DONE`(건수 0)이다. 탈퇴 기록은 남긴다. 그래야 뒤늦게 도착한 메시지의 기억을 막을 수 있다.
+
+### 11.3 FastAPI가 하는 일 (한 트랜잭션)
+
+1. `ai.withdrawn_users`(신설 예정: `user_id` PK, `withdrawn_at`, `purged_at`, `request_id`)에 행을 넣는다. 이미 있으면 그대로 두고 `alreadyWithdrawn=true`.
+2. 이 `user_id`의 `memory_jobs`를 **잠그고**(`FOR UPDATE`) 상태와 무관하게 지운다. `running`인 작업의 워커는 적용 직전에 작업 행을 잠그므로(전략 §5.3), 이 잠금을 기다렸다가 행이 없어진 것을 보고 적용 없이 끝난다. 반대로 워커가 먼저 잠갔으면 이 트랜잭션이 기다렸다가 그 결과까지 함께 지운다.
+3. 이 `user_id`의 `memory_events`를 캐릭터 구분 없이 **물리 삭제**한다(`memory_versions`는 CASCADE). §5.5의 "잊어줘"가 뼈대를 남기는 이유(같은 메시지 재처리로 되살아남 방지)는 탈퇴에서는 1번의 탈퇴 기록이 대신한다.
+4. 커밋 뒤 건수를 돌려준다.
+
+멱등: 같은 사용자에게 몇 번을 보내도 1번에서 기존 기록을 보고 2·3번은 0건으로 끝난다. `requestId`는 비교하지 않는다. Spring이 WARN 로그에서 실패 건을 찾아 다시 보내는 경우(가짜 구현 기간의 탈퇴 포함)가 이 경로다.
+
+### 11.4 탈퇴 뒤에 도착하는 것
+
+탈퇴한 회원은 Spring이 로그인·토큰 재발급을 막으므로 새 `/chat`은 오지 않는다. 남는 건 탈퇴 직전에 들어와 아직 처리 중인 요청이다.
+
+| 경우 | 처리 |
+| --- | --- |
+| `/chat`이 작업을 등록한 뒤 탈퇴 정리가 먼저 지나감 | `mark_queued`가 행을 못 찾아 아무 일도 안 함(이미 그렇게 동작). 답변은 그대로 나간다 |
+| 워커가 추출 중(잠금 밖)인데 탈퇴 정리가 지나감 | 적용 단계에서 작업 행이 없어 버린다(11.3의 2번) |
+| 탈퇴 정리 **뒤에** `register_job`이 불림(아주 드묾) | `register_job`·`claim_next`가 `withdrawn_users`를 보고 거부·건너뜀(구현 티켓). 메시지 시각이 `withdrawnAt`보다 늦으면 Spring 쪽 버그로 보고 로그를 남긴다 |
+
+### 11.5 보관과 한계
+
+- `withdrawn_users` 행은 지우지 않는다(제안). 행 하나가 `user_id`·시각뿐이라 개인정보가 아니고, 지우면 11.4의 마지막 경우를 막을 수 없다. 보관 기간을 둬야 하면 김은혜(-231)의 회원 행 보관 정책에 맞춘다.
+- 임베딩은 `memory_versions` 행에 들어 있어 3번에서 같이 사라진다. 별도 벡터 테이블은 없다.
+- `public.messages`의 원문은 Spring 소유라 이 절의 범위 밖이다(회원 행도 지우지 않고 `WITHDRAWN`만 표시하는 것과 같은 결).
+- 실제 삭제 구현은 별도 티켓. 이 절은 양호님 클라이언트와 은혜님 탈퇴 흐름이 먼저 맞출 수 있도록 형식만 정한다.
+
 ## 변경 이력
 
 | 버전 | 일자 | 내용 |
@@ -268,3 +343,4 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 | v2.1 | 2026-10-30 | -149 구현에 맞춤. 호출 예시를 `app.memory.context.get_context(session, request, now=None)`로, HTTP 쿼리 인자 명시, 임베딩 없는 임시 정책(최근 언급순) 설명 추가. 필드는 그대로 |
 | v2.2 | 2026-10-30 | -80 구현에 맞춤. `embedder` 인자, 질문 임베딩 비용 조건, 의미 검색 실패 시 동작(최근 언급순, unavailable 아님), 벡터 없는 기억의 노출 경로. 필드는 그대로 |
 | v2.3 | 2026-11-03 | -85 잔여 항목을 10절에 기록. 재시도 메시지 ID(-216 설계), `queued` 전환 주체(-151), 20턴 정의, ID 타입. 코드와 -241 실제 재생으로 확인. 필드는 그대로 |
+| v2.4 | 2026-11-03 | -239 회원 탈퇴 이벤트 초안을 11절에 추가. `POST /memory/users/{userId}/withdrawal` 요청·응답·오류, 한 트랜잭션 정리 순서, 진행 중 작업 처리, 탈퇴 기록 보관. 담당자 확인 전 |
