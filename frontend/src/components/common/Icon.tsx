@@ -41,6 +41,7 @@ import {
   Play,
   History,
   Search,
+  Calendar,
 } from 'lucide-react-native';
 
 const PeachIcon: React.FC<{ size?: number; color?: string; strokeWidth?: number }> = ({
@@ -96,7 +97,8 @@ export type IconName =
   | 'film'
   | 'play'
   | 'history'
-  | 'search';
+  | 'search'
+  | 'calendar';
 
 interface IconProps {
   name: IconName;
@@ -146,6 +148,7 @@ const ICON_MAP: Record<IconName, React.ComponentType<any>> = {
   'play': Play,
   'history': History,
   'search': Search,
+  'calendar': Calendar,
 };
 
 export const Icon: React.FC<IconProps> = ({
