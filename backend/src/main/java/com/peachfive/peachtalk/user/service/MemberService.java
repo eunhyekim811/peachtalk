@@ -98,7 +98,9 @@ public class MemberService {
     //  - 이용 제한 회원도 탈퇴할 수 있다
     //  - 비밀번호를 먼저 보는 이유: 본인 확인 전에는 구독 여부를 알려 주지 않는다
     // 트랜잭션 안: 자동 갱신 계약 종료(WITHDRAWN), 상태·탈퇴 시각·사유 저장, 이미지 키 비우기
-    //  - 계약 종료를 가장 먼저 한다: 구독 시작·해지와 같은 순서로 회원 결제 행(payment_customers)을 먼저 잠가 교착을 피한다
+    //  - 계약 종료는 비밀번호 확인 직후, 유료 구독 확인보다 먼저 한다
+    //    회원 결제 행(payment_customers)을 잠그므로 구독 시작이 진행 중이면 끝날 때까지 기다린 뒤 구독 여부를 본다
+    //    → 방금 시작된 유료 구독도 확인(409) 대상이 된다. 409로 끝나면 계약 종료도 함께 롤백된다
     // 커밋 후: 이미지 파일 삭제(MemberImageService), Refresh Token 전체 삭제, AI 서비스에 탈퇴 알림, 저장 카드(빌링키) 삭제
     //  - 커밋 후 작업이 실패해도 탈퇴는 되돌리지 않고 로그만 남긴다 (탈퇴 회원은 이미 로그인·재발급이 막혀 있다)
     @Transactional
@@ -109,11 +111,11 @@ public class MemberService {
         if (!passwordEncoder.matches(request.password(), member.getPasswordHash())) {
             throw new BusinessException(ErrorCode.PASSWORD_MISMATCH);
         }
+        subscriptionWithdrawalService.endContractOnWithdrawal(memberId);
         if (subscriptionService.hasActivePaidSubscription(memberId) && !request.isActiveSubscriptionConfirmed()) {
             throw new BusinessException(ErrorCode.ACTIVE_SUBSCRIPTION_NOT_CONFIRMED);
         }
 
-        subscriptionWithdrawalService.endContractOnWithdrawal(memberId);
         memberImageService.apply(member, MemberImageType.PROFILE, null, true);
         memberImageService.apply(member, MemberImageType.BACKGROUND, null, true);
         member.withdraw(request.reason());
