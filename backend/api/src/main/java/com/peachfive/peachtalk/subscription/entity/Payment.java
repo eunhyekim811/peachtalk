@@ -14,6 +14,7 @@ import java.util.Objects;
 /**
  * payments 테이블 (V2__create_subscription_tables.sql, V6에서 계약·회차·카드 정보 추가).
  * 주문 생성(READY) → PG 결제 결과(APPROVED/FAILED) 순서로 진행한다.
+ * 첫 결제 복구(S15P31C109-233)에서만 READY → CANCELED (승인됐지만 시스템이 취소한 결제)가 생긴다.
  * 주문번호(order_id)와 PG 거래 키는 UNIQUE라 같은 결제가 두 번 반영되지 않는다.
  *
  * 회차(period_no): 1 = 첫 결제, 2 이상 = 자동 갱신 결제
@@ -134,6 +135,24 @@ public class Payment {
         this.status = PaymentStatus.FAILED;
         this.failureCode = truncate(failureCode, FAILURE_CODE_MAX);
         this.failureMessage = truncate(failureMessage, FAILURE_MESSAGE_MAX);
+    }
+
+    // 결제 취소 기록. READY일 때만 (S15P31C109-233 첫 결제 복구)
+    // 토스에서는 승인됐지만 우리가 늦게 확인한 결제를 시스템이 취소한 경우다 (중복 결제, 확인 전 탈퇴·이용 제한)
+    // 사용자 환불 기능은 없으므로 APPROVED → CANCELED 전환은 만들지 않는다
+    // 승인 정보(결제 키·승인 시각·카드)는 남겨서 토스 기록과 맞춰 볼 수 있게 한다. 계약에는 연결하지 않는다
+    // reasonCode·reasonMessage: 취소한 이유. failure_code·failure_message 칸에 남긴다
+    public void cancel(String providerPaymentKey, OffsetDateTime approvedAt, String cardCompany,
+                       String cardMaskedNumber, String reasonCode, String reasonMessage) {
+        requireReady();
+        Objects.requireNonNull(reasonCode, "reasonCode");
+        this.status = PaymentStatus.CANCELED;
+        this.providerPaymentKey = providerPaymentKey;
+        this.approvedAt = approvedAt;
+        this.cardCompany = cardCompany;
+        this.cardMaskedNumber = cardMaskedNumber;
+        this.failureCode = truncate(reasonCode, FAILURE_CODE_MAX);
+        this.failureMessage = truncate(reasonMessage, FAILURE_MESSAGE_MAX);
     }
 
     public boolean isFirstPayment() {

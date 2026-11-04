@@ -18,6 +18,7 @@ import java.util.Objects;
  *
  * 상태 전환:
  *   start → ACTIVE ─cancel→ CANCEL_SCHEDULED
+ *   startCanceledWithoutCard → CANCEL_SCHEDULED (첫 결제 복구에서 카드를 모를 때, S15P31C109-233)
  *   ACTIVE·CANCEL_SCHEDULED ─extendTo→ 같은 상태, 회차 +1 (갱신 결제 승인)
  *   ACTIVE·CANCEL_SCHEDULED ─end→ ENDED
  * 상태가 맞지 않으면 IllegalStateException. API 오류(409 등)로 바꾸는 건 서비스가 한다.
@@ -40,7 +41,7 @@ public class AutoRenewal {
     private String planCode;
 
     @Column(name = "billing_key_id")
-    private Long billingKeyId;   // 종료된 계약은 카드가 지워지면 NULL (ON DELETE SET NULL)
+    private Long billingKeyId;   // ACTIVE면 항상 있음. 해지 예약·종료 계약은 NULL일 수 있다 (카드 삭제 ON DELETE SET NULL, 카드 없는 복구 계약)
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
@@ -89,13 +90,32 @@ public class AutoRenewal {
                                     OffsetDateTime startedAt, OffsetDateTime firstPeriodEnd) {
         Objects.requireNonNull(memberId, "memberId");
         Objects.requireNonNull(billingKeyId, "billingKeyId");
+        validateFirstPeriod(planCode, startedAt, firstPeriodEnd);
+        return new AutoRenewal(memberId, planCode, billingKeyId, startedAt, firstPeriodEnd);
+    }
+
+    // 첫 결제 복구(S15P31C109-233)에서 쓴 카드를 알 수 없을 때: 카드 없이 처음부터 해지 예약 상태로 시작
+    // 토스 승인 직후 서버 저장이 실패하면 새로 등록한 카드 행이 롤백돼 빌링키를 모른다
+    // 결제한 1개월은 쓰고, 기간 끝에 자동 갱신 스케줄러가 결제 없이 종료한다 (다음 달은 사용자가 다시 구독)
+    // canceledAt: 복구한 시각 (사용자가 해지 버튼을 누른 것은 아니다)
+    public static AutoRenewal startCanceledWithoutCard(Long memberId, String planCode, OffsetDateTime startedAt,
+                                                       OffsetDateTime firstPeriodEnd, OffsetDateTime now) {
+        Objects.requireNonNull(memberId, "memberId");
+        Objects.requireNonNull(now, "now");
+        validateFirstPeriod(planCode, startedAt, firstPeriodEnd);
+        AutoRenewal contract = new AutoRenewal(memberId, planCode, null, startedAt, firstPeriodEnd);
+        contract.status = AutoRenewalStatus.CANCEL_SCHEDULED;
+        contract.canceledAt = now;
+        return contract;
+    }
+
+    private static void validateFirstPeriod(String planCode, OffsetDateTime startedAt, OffsetDateTime firstPeriodEnd) {
         if (Subscription.FREE_PLAN_CODE.equals(planCode)) {
             throw new IllegalArgumentException("FREE 플랜은 자동 갱신 계약을 만들 수 없습니다.");
         }
         if (!firstPeriodEnd.isAfter(startedAt)) {
             throw new IllegalArgumentException("기간 끝은 시작 시각보다 뒤여야 합니다.");
         }
-        return new AutoRenewal(memberId, planCode, billingKeyId, startedAt, firstPeriodEnd);
     }
 
     // 해지: 기간 끝까지 이용하고 종료. ACTIVE일 때만 (해지 취소 없음)

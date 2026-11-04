@@ -44,6 +44,32 @@ class AutoRenewalTest {
     }
 
     @Test
+    void startCanceledWithoutCard_isCancelScheduled_withoutCard() {
+        OffsetDateTime now = START.plusHours(1);
+
+        AutoRenewal renewal = AutoRenewal.startCanceledWithoutCard(1L, "PRO", START, FIRST_END, now);
+
+        assertThat(renewal.getStatus()).isEqualTo(AutoRenewalStatus.CANCEL_SCHEDULED);
+        assertThat(renewal.getBillingKeyId()).isNull();
+        assertThat(renewal.getCanceledAt()).isEqualTo(now);
+        assertThat(renewal.getCurrentPeriodNo()).isEqualTo(1);
+        assertThat(renewal.getCurrentPeriodEnd()).isEqualTo(FIRST_END);
+        assertThat(renewal.isLive()).isTrue();
+        // 이미 해지 예약이라 다시 해지할 수 없다
+        assertThatThrownBy(() -> renewal.cancel(now)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void startCanceledWithoutCard_rejectsFreePlan_andWrongPeriod() {
+        assertThatThrownBy(() -> AutoRenewal.startCanceledWithoutCard(1L, "FREE", START, FIRST_END, START))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> AutoRenewal.startCanceledWithoutCard(1L, "PRO", START, START, START))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> AutoRenewal.startCanceledWithoutCard(1L, "PRO", START, FIRST_END, null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void cancel_fromActive_schedulesCancel() {
         AutoRenewal renewal = active();
         OffsetDateTime now = START.plusDays(3);

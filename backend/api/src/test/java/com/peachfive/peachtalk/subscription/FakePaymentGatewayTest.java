@@ -8,6 +8,7 @@ import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
+import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentGatewayUnavailableException;
 import com.peachfive.peachtalk.subscription.service.FakePaymentGateway;
@@ -160,6 +161,70 @@ class FakePaymentGatewayTest {
         assertThatThrownBy(() -> gateway.deleteBillingKey(card.billingKey()))
                 .isInstanceOf(PaymentGatewayUnavailableException.class);
         assertThat(gateway.hasBillingKey(card.billingKey())).isTrue();
+    }
+
+    // ── 결제 취소 (S15P31C109-233) ──
+
+    @Test
+    void cancel_approvedPayment_lookupShowsCanceled_andTwiceSucceeds() {
+        ApprovedPayment approved = gateway.payWithBillingKey(request(issue(), "ord_1"));
+
+        gateway.cancelPayment(approved.providerPaymentKey(), "ord_1", "중복 결제 자동 취소");
+        gateway.cancelPayment(approved.providerPaymentKey(), "ord_1", "중복 결제 자동 취소");   // 이미 취소 → 성공
+
+        PaymentLookup lookup = gateway.findPaymentByOrderId("ord_1").orElseThrow();
+        assertThat(lookup.status()).isEqualTo(PaymentLookup.Status.CANCELED);
+        assertThat(lookup.providerPaymentKey()).isEqualTo(approved.providerPaymentKey());
+    }
+
+    @Test
+    void cancel_unknownPayment_isRejected() {
+        assertThatThrownBy(() -> gateway.cancelPayment("fake_pay_none", "ord_none", "중복 결제 자동 취소"))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_FOUND_PAYMENT"));
+    }
+
+    @Test
+    void cancel_failedPayment_isRejected() {
+        IssuedCard card = issue();
+        gateway.nextCall(NextCall.DECLINE);
+        assertThatThrownBy(() -> gateway.payWithBillingKey(request(card, "ord_1")))
+                .isInstanceOf(PaymentDeclinedException.class);
+
+        assertThatThrownBy(() -> gateway.cancelPayment("fake_pay_none", "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOf(PaymentCancelRejectedException.class);
+    }
+
+    @Test
+    void cancel_declineSetting_isRejected_andKeepsApproved() {
+        ApprovedPayment approved = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.nextCall(NextCall.DECLINE);
+
+        assertThatThrownBy(() -> gateway.cancelPayment(approved.providerPaymentKey(), "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_PAYMENT"));
+        assertThat(gateway.findPaymentByOrderId("ord_1").orElseThrow().isApproved()).isTrue();
+    }
+
+    @Test
+    void cancel_unavailable_keepsApproved() {
+        ApprovedPayment approved = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.nextCall(NextCall.UNAVAILABLE);
+
+        assertThatThrownBy(() -> gateway.cancelPayment(approved.providerPaymentKey(), "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+        assertThat(gateway.findPaymentByOrderId("ord_1").orElseThrow().isApproved()).isTrue();
+    }
+
+    @Test
+    void cancel_doneButUnavailable_lookupShowsCanceled() {
+        ApprovedPayment approved = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.nextCall(NextCall.APPROVE_BUT_UNAVAILABLE);
+
+        assertThatThrownBy(() -> gateway.cancelPayment(approved.providerPaymentKey(), "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+        assertThat(gateway.findPaymentByOrderId("ord_1").orElseThrow().status())
+                .isEqualTo(PaymentLookup.Status.CANCELED);
     }
 
     @Test

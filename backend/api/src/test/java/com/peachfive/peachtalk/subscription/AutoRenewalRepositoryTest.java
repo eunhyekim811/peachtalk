@@ -89,6 +89,35 @@ class AutoRenewalRepositoryTest {
         assertThat(found.getVersion()).isEqualTo(1);   // 수정 1번 → version +1
     }
 
+    // ── 카드 없는 계약 (V11, S15P31C109-233) ──
+
+    @Test
+    void cardlessCancelScheduledContract_isSaved_andLoaded() {
+        Long memberId = newMemberId();
+        AutoRenewal saved = autoRenewalRepository.saveAndFlush(
+                AutoRenewal.startCanceledWithoutCard(memberId, "PRO", START, START.plusMonths(1), START));
+        flushAndClear();
+
+        AutoRenewal found = autoRenewalRepository.findById(saved.getId()).orElseThrow();
+        assertThat(found.getStatus()).isEqualTo(AutoRenewalStatus.CANCEL_SCHEDULED);
+        assertThat(found.getBillingKeyId()).isNull();
+        assertThat(autoRenewalRepository.findLiveByMemberId(memberId)).isPresent();   // 살아 있는 계약으로 본다
+    }
+
+    @Test
+    void cardlessActiveContract_isRejectedByDb() {
+        Long memberId = newMemberId();
+        AutoRenewal saved = autoRenewalRepository.saveAndFlush(newContract(memberId));
+
+        // 자동 결제하는 ACTIVE는 카드가 꼭 있어야 한다 (ck_auto_renewals_billing_key)
+        assertThatThrownBy(() -> {
+            entityManager.createNativeQuery("UPDATE auto_renewals SET billing_key_id = NULL WHERE id = :id")
+                    .setParameter("id", saved.getId())
+                    .executeUpdate();
+            entityManager.flush();
+        }).rootCause().hasMessageContaining("ck_auto_renewals_billing_key");
+    }
+
     @Test
     void secondLiveContract_forSameMember_fails() {
         Long memberId = newMemberId();

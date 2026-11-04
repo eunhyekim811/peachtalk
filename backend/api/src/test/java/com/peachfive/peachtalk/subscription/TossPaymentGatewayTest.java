@@ -14,6 +14,7 @@ import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
+import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentGatewayUnavailableException;
 import com.peachfive.peachtalk.subscription.service.TossPaymentGateway;
@@ -289,6 +290,94 @@ class TossPaymentGatewayTest {
                         .body(error("FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING", "결제가 완료되지 않았어요.")));
 
         assertThatThrownBy(() -> gateway.findPaymentByOrderId("ord_1"))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    // ── 결제 취소 ───────────────────────────────────────
+
+    private static final String PAYMENT_KEY = "tviva_dummy_paykey";
+    private static final String CANCEL_URL = BASE_URL + "/v1/payments/" + PAYMENT_KEY + "/cancel";
+
+    @Test
+    void cancel_sendsReasonAndIdempotencyKey_andSucceeds() {
+        server.expect(requestTo(CANCEL_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Idempotency-Key", "cancel_ord_1"))
+                .andExpect(content().json("{\"cancelReason\":\"중복 결제 자동 취소\"}"))
+                .andRespond(withSuccess(payment("ord_1", "CANCELED", "15"), MediaType.APPLICATION_JSON));
+
+        gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소");
+
+        server.verify();
+    }
+
+    @Test
+    void cancel_alreadyCanceled_isSuccess() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("ALREADY_CANCELED_PAYMENT", "이미 취소된 결제 입니다.")));
+
+        gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소");
+
+        server.verify();
+    }
+
+    @Test
+    void cancel_notCancelable_isRejected_withProviderCode() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("NOT_CANCELABLE_PAYMENT", "취소 할 수 없는 결제 입니다.")));
+
+        assertThatThrownBy(() -> gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_PAYMENT"));
+    }
+
+    @Test
+    void cancel_notFound_isRejected() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("NOT_FOUND_PAYMENT", "존재하지 않는 결제 정보 입니다.")));
+
+        assertThatThrownBy(() -> gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOf(PaymentCancelRejectedException.class);
+    }
+
+    @Test
+    void cancel_serverError_isUnavailable() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("FAILED_REFUND_PROCESS", "은행 응답시간 지연이나 일시적인 오류로 환불요청에 실패했습니다.")));
+
+        assertThatThrownBy(() -> gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    @Test
+    void cancel_timeout_isUnavailable() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    @Test
+    void cancel_responseNotCanceled_isUnavailable() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(payment("ord_1", "DONE", "15"), MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소"))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    @Test
+    void cancel_ourMistake_isUnavailable_notRejected() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("UNAUTHORIZED_KEY", "인증되지 않은 시크릿 키 혹은 클라이언트 키 입니다.")));
+
+        assertThatThrownBy(() -> gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소"))
                 .isInstanceOf(PaymentGatewayUnavailableException.class);
     }
 

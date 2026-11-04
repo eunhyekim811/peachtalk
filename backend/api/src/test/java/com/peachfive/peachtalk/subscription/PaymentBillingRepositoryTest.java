@@ -93,6 +93,50 @@ class PaymentBillingRepositoryTest {
         assertThat(found.getAutoRenewalId()).isNull();
     }
 
+    // ── 첫 결제 복구 (V11, S15P31C109-233) ──
+
+    @Test
+    void canceledFirstPayment_isSaved_withoutContract() {
+        Payment payment = paymentRepository.saveAndFlush(new Payment(newMemberId(), orderId(), "TOSS", "PRO", 4900));
+
+        payment.cancel("pk-" + UUID.randomUUID(), NOW, "신한", "53651011****333*", "DUPLICATE_CANCELED", "중복 결제 자동 취소");
+        paymentRepository.saveAndFlush(payment);
+        entityManager.clear();
+
+        Payment found = paymentRepository.findById(payment.getId()).orElseThrow();
+        assertThat(found.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+        assertThat(found.getFailureCode()).isEqualTo("DUPLICATE_CANCELED");
+        assertThat(found.getProviderPaymentKey()).isNotNull();
+        assertThat(found.getAutoRenewalId()).isNull();
+    }
+
+    @Test
+    void findStaleFirstPaymentIds_returnsOnlyOldReadyFirstPayments() {
+        Long memberId = newMemberId();
+        AutoRenewal contract = newContract(memberId);
+        Payment oldReady = paymentRepository.saveAndFlush(new Payment(memberId, orderId(), "TOSS", "PRO", 4900));
+        Payment newReady = paymentRepository.saveAndFlush(new Payment(memberId, orderId(), "TOSS", "PRO", 4900));
+        Payment oldFailed = paymentRepository.saveAndFlush(new Payment(memberId, orderId(), "TOSS", "PRO", 4900));
+        oldFailed.fail("X", "x");
+        paymentRepository.saveAndFlush(oldFailed);
+        Payment oldRenewal = paymentRepository.saveAndFlush(renewal(memberId, contract.getId(), 2));
+        OffsetDateTime cutoff = NOW.minusMinutes(40);
+        for (Payment old : new Payment[] {oldReady, oldFailed, oldRenewal}) {
+            entityManager.createNativeQuery("UPDATE payments SET created_at = :at WHERE id = :id")
+                    .setParameter("at", cutoff.minusMinutes(1))
+                    .setParameter("id", old.getId())
+                    .executeUpdate();
+        }
+        entityManager.createNativeQuery("UPDATE payments SET created_at = :at WHERE id = :id")
+                .setParameter("at", cutoff.plusMinutes(1))
+                .setParameter("id", newReady.getId())
+                .executeUpdate();
+
+        assertThat(paymentRepository.findStaleFirstPaymentIds(cutoff))
+                .contains(oldReady.getId())
+                .doesNotContain(newReady.getId(), oldFailed.getId(), oldRenewal.getId());
+    }
+
     @Test
     void renewalPayment_isSaved() {
         Long memberId = newMemberId();

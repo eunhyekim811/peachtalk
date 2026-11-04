@@ -96,6 +96,37 @@ class PaymentTest {
     }
 
     @Test
+    void cancel_fromReady_keepsApprovalInfo_withoutContract() {
+        Payment payment = firstOrder();
+
+        payment.cancel("pk-1", NOW, "신한", "53651011****333*", "DUPLICATE_CANCELED", "중복 결제 자동 취소");
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+        assertThat(payment.getProviderPaymentKey()).isEqualTo("pk-1");
+        assertThat(payment.getApprovedAt()).isEqualTo(NOW);
+        assertThat(payment.getCardCompany()).isEqualTo("신한");
+        assertThat(payment.getFailureCode()).isEqualTo("DUPLICATE_CANCELED");
+        assertThat(payment.getFailureMessage()).isEqualTo("중복 결제 자동 취소");
+        assertThat(payment.getAutoRenewalId()).isNull();
+    }
+
+    @Test
+    void cancel_onlyFromReady_andNeedsReason() {
+        Payment approved = firstOrder();
+        approved.approve("pk-1", NOW, 7L, null, null);
+        // 환불 기능 없음: 승인된 결제는 취소 상태로 바꾸지 않는다
+        assertThatThrownBy(() -> approved.cancel("pk-1", NOW, null, null, "X", "x"))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThatThrownBy(() -> firstOrder().cancel("pk-1", NOW, null, null, null, "x"))
+                .isInstanceOf(NullPointerException.class);
+
+        Payment canceled = firstOrder();
+        canceled.cancel("pk-1", NOW, null, null, "X", "x");
+        assertThatThrownBy(() -> canceled.fail("Y", "y")).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void onlyReadyPayment_canBeApprovedOrFailed() {
         Payment approved = firstOrder();
         approved.approve("pk-1", NOW, 7L, null, null);
