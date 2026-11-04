@@ -8,6 +8,7 @@ import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
+import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
 import com.peachfive.peachtalk.subscription.service.TossPaymentGateway;
 import java.io.IOException;
@@ -126,7 +127,11 @@ class TossPaymentGatewayLiveTest {
         assertThat(card.billingKey()).isNotBlank();
         assertThat(card.cardCompany()).isNotBlank();
         assertThat(card.cardMaskedNumber()).contains("*");
+        issuedCard = card;   // 카드 형식 비교 테스트(@Order(10))에서 쓴다
     }
+
+    // 이번 실행에서 authKey로 발급한 카드 (TOSS_TEST_AUTH_KEY가 없으면 null)
+    private static IssuedCard issuedCard;
 
     @Test
     @Order(2)
@@ -166,8 +171,97 @@ class TossPaymentGatewayLiveTest {
                         e -> assertThat(e.getProviderCode()).isEqualTo("REJECT_CARD_PAYMENT"));
     }
 
+    // ===== 결제 취소 (S15P31C109-233) =====
+
     @Test
-    @Order(5)
+    @Order(6)
+    void pay_thenCancel_lookupIsCanceled_andCancelAgainSucceeds() {
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(payRequest(orderId));
+
+        gateway.cancelPayment(paid.providerPaymentKey(), orderId, "중복 결제 자동 취소");
+
+        PaymentLookup lookup = gateway.findPaymentByOrderId(orderId).orElseThrow();
+        assertThat(lookup.status()).isEqualTo(PaymentLookup.Status.CANCELED);
+        assertThat(lookup.providerPaymentKey()).isEqualTo(paid.providerPaymentKey());
+        assertThat(lookup.amount()).isEqualTo(AMOUNT);
+        // 같은 멱등키(cancel_주문번호)로 다시 취소: 토스가 같은 응답을 돌려준다 → 성공
+        gateway.cancelPayment(paid.providerPaymentKey(), orderId, "중복 결제 자동 취소");
+    }
+
+    @Test
+    @Order(7)
+    void cancelAlreadyCanceledPayment_withNewIdempotencyKey_isSuccess() {
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(payRequest(orderId));
+        gateway.cancelPayment(paid.providerPaymentKey(), orderId, "중복 결제 자동 취소");
+
+        // 주문번호 인자는 멱등키에만 쓰인다. 다른 값을 넘겨 멱등키를 바꾸면 토스가 "이미 취소된 결제" 오류를 준다
+        // → 연결부가 성공으로 본다 (ALREADY_CANCELED_CODES 확인)
+        gateway.cancelPayment(paid.providerPaymentKey(), newOrderId(), "중복 결제 자동 취소");
+    }
+
+    @Test
+    @Order(8)
+    void cancelUnknownPaymentKey_isRejected() {
+        assertThatThrownBy(() -> gateway().cancelPayment("tviva_not_exist_" + UUID.randomUUID().toString().replace("-", ""),
+                newOrderId(), "중복 결제 자동 취소"))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_FOUND_PAYMENT"));
+    }
+
+    @Test
+    @Order(9)
+    void cancelRejected_reproducedWithTestHeader() {
+        TossPaymentGateway rejecting = gateway(RestClient.builder()
+                .defaultHeader("TossPayments-Test-Code", "NOT_CANCELABLE_PAYMENT"));
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(payRequest(orderId));
+
+        assertThatThrownBy(() -> rejecting.cancelPayment(paid.providerPaymentKey(), orderId, "중복 결제 자동 취소"))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_PAYMENT"));
+        // 남은 테스트 결제는 정리한다 (멱등키를 바꿔 실제로 취소)
+        gateway.cancelPayment(paid.providerPaymentKey(), newOrderId(), "테스트 정리");
+    }
+
+    // 첫 결제 복구는 토스 조회의 카드사·마스킹 번호로 회원 카드를 찾는다
+    // → 빌링키 발급 응답과 결제 조회 응답의 형식이 같아야 한다 (같은 카드를 다르게 적으면 카드를 못 찾는다)
+    @Test
+    @Order(10)
+    void lookupCard_matchesIssuedCardFormat() {
+        assumeTrue(issuedCard != null, "이번 실행에서 발급한 카드가 없어(TOSS_TEST_AUTH_KEY 없음) 형식 비교를 건너뜁니다.");
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(
+                new BillingPaymentRequest(issuedCard.billingKey(), CUSTOMER_KEY, orderId, "Pro 1개월", AMOUNT));
+
+        PaymentLookup lookup = gateway.findPaymentByOrderId(orderId).orElseThrow();
+        assertThat(lookup.cardCompany()).isEqualTo(issuedCard.cardCompany());
+        assertThat(lookup.cardMaskedNumber()).isEqualTo(issuedCard.cardMaskedNumber());
+        gateway.cancelPayment(paid.providerPaymentKey(), orderId, "테스트 정리");
+    }
+
+    // 결제 응답과 결제 조회 응답의 카드 형식이 같은지 (authKey 없이도 확인할 수 있는 부분)
+    @Test
+    @Order(11)
+    void lookupCard_matchesPayResponseCard() {
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(payRequest(orderId));
+
+        PaymentLookup lookup = gateway.findPaymentByOrderId(orderId).orElseThrow();
+        assertThat(lookup.cardCompany()).isEqualTo(paid.cardCompany());
+        assertThat(lookup.cardMaskedNumber()).isEqualTo(paid.cardMaskedNumber()).contains("*");
+        gateway.cancelPayment(paid.providerPaymentKey(), orderId, "테스트 정리");
+    }
+
+    // 빌링키를 지우므로 마지막에 돈다
+    @Test
+    @Order(99)
     void delete_thenPayIsDeclined_thenDeleteAgainSucceeds() {
         assumeTrue("true".equals(value("TOSS_TEST_DELETE_BILLING_KEY")),
                 "TOSS_TEST_DELETE_BILLING_KEY=true가 아니어서 삭제 확인을 건너뜁니다.");
