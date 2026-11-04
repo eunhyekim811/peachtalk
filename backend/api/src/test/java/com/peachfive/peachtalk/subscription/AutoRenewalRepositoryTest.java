@@ -89,7 +89,7 @@ class AutoRenewalRepositoryTest {
         assertThat(found.getVersion()).isEqualTo(1);   // 수정 1번 → version +1
     }
 
-    // ── 카드 없는 계약 (V11, S15P31C109-233) ──
+    // ── 카드 없는 계약 (V12, S15P31C109-233) ──
 
     @Test
     void cardlessCancelScheduledContract_isSaved_andLoaded() {
