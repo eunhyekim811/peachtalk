@@ -4,6 +4,7 @@ import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
+import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentGatewayUnavailableException;
 import java.time.Clock;
@@ -32,13 +33,17 @@ public class FakePaymentGateway implements PaymentGateway {
     static final String DECLINED_MESSAGE = "[가짜] 카드사에서 결제를 거절했습니다.";
     static final String REMOVED_BILLING_KEY_CODE = "ALREADY_REMOVED_BILLING_KEY";
     static final String REMOVED_BILLING_KEY_MESSAGE = "[가짜] 이미 삭제된 빌링키입니다.";
+    static final String NOT_CANCELABLE_CODE = "NOT_CANCELABLE_PAYMENT";
+    static final String NOT_CANCELABLE_MESSAGE = "[가짜] 취소할 수 없는 결제입니다.";
+    static final String NOT_FOUND_PAYMENT_CODE = "NOT_FOUND_PAYMENT";
+    static final String NOT_FOUND_PAYMENT_MESSAGE = "[가짜] 존재하지 않는 결제입니다.";
 
     // 다음 호출 한 번의 결과. 테스트가 정하고, 한 번 쓰면 NORMAL로 돌아간다
     public enum NextCall {
         NORMAL,                     // 정상 처리
-        DECLINE,                    // 카드 거절 → PaymentDeclinedException
+        DECLINE,                    // 카드 거절 → PaymentDeclinedException (취소에서는 취소 거절 → PaymentCancelRejectedException)
         UNAVAILABLE,                // 통신 실패, 채널에는 아무것도 남지 않음 → PaymentGatewayUnavailableException
-        APPROVE_BUT_UNAVAILABLE     // 결제는 승인됐지만 응답을 못 받음 → 예외를 던지지만 조회하면 승인으로 나온다
+        APPROVE_BUT_UNAVAILABLE     // 결제(취소)는 처리됐지만 응답을 못 받음 → 예외를 던지지만 조회하면 처리된 결과가 나온다
     }
 
     private final Clock clock;
@@ -104,6 +109,33 @@ public class FakePaymentGateway implements PaymentGateway {
             throw new PaymentGatewayUnavailableException();
         }
         return Optional.ofNullable(payments.get(orderId));
+    }
+
+    // 승인된 결제를 CANCELED로 바꾼다. 이미 취소된 결제는 성공 (토스와 같은 동작)
+    // 결제 키가 그 주문의 결제와 다르면 없는 결제로 본다
+    @Override
+    public void cancelPayment(String providerPaymentKey, String orderId, String reason) {
+        NextCall result = takeNextCall();
+        if (result == NextCall.UNAVAILABLE) {
+            throw new PaymentGatewayUnavailableException();
+        }
+        if (result == NextCall.DECLINE) {
+            throw new PaymentCancelRejectedException(NOT_CANCELABLE_CODE, NOT_CANCELABLE_MESSAGE);
+        }
+        PaymentLookup existing = payments.get(orderId);
+        if (existing == null || existing.providerPaymentKey() == null
+                || !existing.providerPaymentKey().equals(providerPaymentKey)) {
+            throw new PaymentCancelRejectedException(NOT_FOUND_PAYMENT_CODE, NOT_FOUND_PAYMENT_MESSAGE);
+        }
+        if (existing.status() == PaymentLookup.Status.APPROVED) {
+            payments.put(orderId, new PaymentLookup(existing.providerPaymentKey(), PaymentLookup.Status.CANCELED,
+                    existing.amount(), existing.approvedAt(), existing.cardCompany(), existing.cardMaskedNumber()));
+        } else if (existing.status() != PaymentLookup.Status.CANCELED) {
+            throw new PaymentCancelRejectedException(NOT_CANCELABLE_CODE, NOT_CANCELABLE_MESSAGE);
+        }
+        if (result == NextCall.APPROVE_BUT_UNAVAILABLE) {
+            throw new PaymentGatewayUnavailableException();
+        }
     }
 
     @Override

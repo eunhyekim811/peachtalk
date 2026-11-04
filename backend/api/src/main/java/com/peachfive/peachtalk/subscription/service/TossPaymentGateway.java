@@ -4,6 +4,7 @@ import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
+import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentGatewayUnavailableException;
 import java.nio.charset.StandardCharsets;
@@ -28,10 +29,11 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 // 토스페이먼츠 자동결제(빌링) 연결부. peachtalk.payment.gateway=toss 일 때 등록된다 (S15P31C109-223)
-// API: https://docs.tosspayments.com/reference (빌링키 발급·자동결제 승인·주문번호 조회·빌링키 삭제)
+// API: https://docs.tosspayments.com/reference (빌링키 발급·자동결제 승인·주문번호 조회·결제 취소·빌링키 삭제)
 //
 // 실패 분류
 // - 카드 문제 4xx (DECLINE_CODES)                → PaymentDeclinedException (402)
+// - 결제 취소를 할 수 없음 (CANCEL_REJECT_CODES)   → PaymentCancelRejectedException (복구 작업 안에서만)
 // - 5xx·연결 실패·시간 초과·처리 중(409)           → PaymentGatewayUnavailableException (502), WARN
 // - 그 밖의 4xx (잘못된 키·요청 형식 등 우리 쪽 잘못) → PaymentGatewayUnavailableException (502), ERROR
 //
@@ -68,6 +70,20 @@ public class TossPaymentGateway implements PaymentGateway {
     static final String ALREADY_REMOVED_BILLING_KEY = "ALREADY_REMOVED_BILLING_KEY";
     // 주문번호 조회 결과 없음
     static final String NOT_FOUND_PAYMENT = "NOT_FOUND_PAYMENT";
+    // 이미 취소(환불)된 결제. 취소에서는 성공으로 본다
+    private static final Set<String> ALREADY_CANCELED_CODES = Set.of(
+            "ALREADY_CANCELED_PAYMENT",
+            "ALREADY_REFUND_PAYMENT"
+    );
+    // 취소할 수 없는 결제. 다시 요청해도 같은 결과라 사람이 확인해야 한다
+    // https://docs.tosspayments.com/reference/error-codes (결제 취소)
+    static final Set<String> CANCEL_REJECT_CODES = Set.of(
+            "NOT_CANCELABLE_PAYMENT",
+            "NOT_CANCELABLE_AMOUNT",
+            "NOT_CANCELABLE_PAYMENT_FOR_DORMANT_USER",
+            "REFUND_REJECTED",
+            "NOT_FOUND_PAYMENT"
+    );
     // 잠시 뒤 다시 하면 되는 경우 (같은 멱등키 요청이 아직 처리 중, 연속 요청 제한)
     private static final Set<String> RETRYABLE_CODES = Set.of(
             "IDEMPOTENT_REQUEST_PROCESSING",
@@ -156,6 +172,31 @@ public class TossPaymentGateway implements PaymentGateway {
                 amount, response.approvedAt(), cardCompany(card), cardNumber(card)));
     }
 
+    // 전액 취소 (cancelAmount 없이 보내면 전액). 응답은 취소된 결제 객체
+    @Override
+    public void cancelPayment(String providerPaymentKey, String orderId, String reason) {
+        PaymentResponse response;
+        try {
+            response = call(Operation.CANCEL, orderId, () -> restClient.post()
+                    .uri("/v1/payments/{paymentKey}/cancel", providerPaymentKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    // 같은 주문의 취소 재요청이 두 번 처리되지 않도록. 결제 멱등키(orderId)와 겹치지 않게 앞을 붙인다
+                    .header("Idempotency-Key", "cancel_" + orderId)
+                    .body(new CancelRequest(reason))
+                    .retrieve()
+                    .body(PaymentResponse.class));
+        } catch (AlreadyCanceled e) {
+            log.info("이미 취소된 결제. orderId={}", orderId);
+            return;
+        }
+        if (response == null || !"CANCELED".equals(response.status())) {
+            // 취소가 끝났는지 확정할 수 없다. 부른 쪽이 나중에 주문번호로 조회한다
+            log.warn("토스 결제 취소 응답이 취소 상태가 아닙니다. orderId={}, status={}",
+                    orderId, response == null ? null : response.status());
+            throw new PaymentGatewayUnavailableException();
+        }
+    }
+
     @Override
     public void deleteBillingKey(String billingKey) {
         try {
@@ -204,6 +245,16 @@ public class TossPaymentGateway implements PaymentGateway {
         }
         if (operation == Operation.LOOKUP && NOT_FOUND_PAYMENT.equals(code)) {
             return new NotFoundPayment();
+        }
+        if (operation == Operation.CANCEL) {
+            if (ALREADY_CANCELED_CODES.contains(code)) {
+                return new AlreadyCanceled();
+            }
+            if (status >= 400 && status < 500 && CANCEL_REJECT_CODES.contains(code)) {
+                log.error("토스 결제 취소 거절(사람 확인 필요). orderId={}, status={}, code={}, message={}",
+                        orderId, status, code, message);
+                return new PaymentCancelRejectedException(code, message);
+            }
         }
         if (status >= 400 && status < 500 && DECLINE_CODES.contains(code)) {
             log.info("토스 카드 거절. operation={}, orderId={}, code={}", operation, orderId, code);
@@ -281,7 +332,7 @@ public class TossPaymentGateway implements PaymentGateway {
         return cause.getClass().getSimpleName();
     }
 
-    private enum Operation { ISSUE, PAY, LOOKUP, DELETE }
+    private enum Operation { ISSUE, PAY, LOOKUP, CANCEL, DELETE }
 
     @FunctionalInterface
     private interface TossCall<T> {
@@ -301,11 +352,20 @@ public class TossPaymentGateway implements PaymentGateway {
         }
     }
 
+    private static final class AlreadyCanceled extends RuntimeException {
+        AlreadyCanceled() {
+            super(null, null, false, false);
+        }
+    }
+
     // 토스 요청·응답 본문. 필요한 필드만 받고 나머지는 무시한다
     private record IssueRequest(String authKey, String customerKey) {
     }
 
     private record PayRequest(String customerKey, int amount, String orderId, String orderName) {
+    }
+
+    private record CancelRequest(String cancelReason) {
     }
 
     private record BillingResponse(String billingKey, Card card) {

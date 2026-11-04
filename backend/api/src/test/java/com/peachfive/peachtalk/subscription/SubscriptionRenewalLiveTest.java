@@ -292,6 +292,11 @@ class SubscriptionRenewalLiveTest {
         }
 
         @Override
+        public void cancelPayment(String providerPaymentKey, String orderId, String reason) {
+            normal().cancelPayment(providerPaymentKey, orderId, reason);
+        }
+
+        @Override
         public void deleteBillingKey(String billingKey) {
             // 이 테스트에서는 공용 테스트 빌링키를 지우지 않는다
             throw new UnsupportedOperationException("live test does not delete the shared test billing key");
