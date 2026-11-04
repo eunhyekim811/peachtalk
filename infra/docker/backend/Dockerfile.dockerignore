@@ -4,7 +4,7 @@
 !.env.example
 
 # 로컬 빌드 결과·로그 제외
-target/
+**/target/
 *.log
 
 # 편집기·버전 관리 파일 제외
