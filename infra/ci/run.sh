@@ -47,7 +47,8 @@ case "$action" in
         export SPRING_CONFIG_IMPORT=optional:file:./.ci-unused.properties
         (cd backend && bash ./mvnw --batch-mode --no-transfer-progress test)
         # A green command without a test report must not pass silently.
-        compgen -G 'backend/target/surefire-reports/TEST-*.xml' >/dev/null
+        # Multi-module since S15P31C109-266: tests live in the api module (common has none).
+        compgen -G 'backend/api/target/surefire-reports/TEST-*.xml' >/dev/null
         ;;
     ai)
         ports
