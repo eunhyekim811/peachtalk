@@ -26,6 +26,13 @@ public class MemberAccessService implements MemberAccessChecker {
         getUsableMember(memberId);
     }
 
+    @Override
+    public boolean isUsable(Long memberId) {
+        return memberRepository.findById(memberId)
+                .filter(member -> !member.isWithdrawn() && !member.isSuspended())
+                .isPresent();
+    }
+
     // 쓸 수 있는 회원을 돌려준다
     // - 없음·탈퇴: 401 UNAUTHORIZED → 앱이 로그인 화면으로 보낸다
     // - 이용 제한: 403 MEMBER_SUSPENDED
