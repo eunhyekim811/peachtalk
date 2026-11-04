@@ -171,9 +171,10 @@ public class SubscriptionRenewalService {
         return counts;
     }
 
-    // 계약 한 건 처리
+    // 계약 한 건 처리. 기간이 끝나지 않았거나 이미 끝난 계약이면 아무것도 하지 않는다 (SKIPPED)
     // 잠글 회원 ID를 먼저 알아야 하므로 계약을 한 번 읽고, 잠근 뒤 새 트랜잭션에서 다시 읽어 판단한다
-    Outcome process(Long contractId) {
+    // 테스트는 다른 계약을 건드리지 않도록 renewDueContracts 대신 이 메서드를 직접 부른다
+    public Outcome process(Long contractId) {
         Optional<Long> memberId = autoRenewalRepository.findById(contractId).map(AutoRenewal::getMemberId);
         if (memberId.isEmpty()) {
             return Outcome.SKIPPED;
