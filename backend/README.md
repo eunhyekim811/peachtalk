@@ -7,11 +7,29 @@ Spring Boot 메인 API 서버. 회원·인증, 채팅, 구독·결제를 담당�
 | --- | --- |
 | Java | 21 |
 | Spring Boot | 4.1.1 |
-| 빌드 | Maven (`./mvnw`), 단일 프로젝트 |
-| DB | PostgreSQL + JPA + Flyway (V1~V7), Redis (Refresh Token 저장) |
+| 빌드 | Maven 멀티모듈 (`./mvnw`, 아래 "모듈 구조") |
+| DB | PostgreSQL + JPA + Flyway (V1~V10), Redis (Refresh Token·채팅 잠금) |
 | 기본 경로 | `/api` (헬스체크: `GET /api/health`) |
 
 로컬 실행 절차는 [docs/local-db-setup.md](docs/local-db-setup.md) 참고.
+
+## 모듈 구조
+
+선제발화 배치 서버를 별도 Spring Boot 서버로 띄우기 위해 Maven 멀티모듈로 나눴다 (S15P31C109-266). 명령은 `backend/`에서 그대로 친다 (`./mvnw test`, `./mvnw package`). 부모가 자식을 의존 순서대로 빌드한다.
+
+```text
+backend/
+├── pom.xml      부모. packaging=pom, 모듈 목록, 버전(properties·BOM)만. 의존성은 자식 각자
+├── common/      api·batch가 같이 쓰는 테이블의 엔티티·리포지토리 (user·character·chat). 라이브러리 jar
+├── api/         메인 API 서버. 지금까지의 src 전부 + Flyway 마이그레이션 + 테스트. 실행 jar (api/target/*.jar)
+└── batch/       선제발화 배치 서버 (예정)
+```
+
+- `common`에 두는 기준: **두 서버가 같이 쓰는 테이블만.** 한쪽만 쓰는 것(구독·결제는 api만)은 그 서버 모듈에 둔다. 배치가 필요해지면 그때 옮긴다 (패키지는 같고 폴더만 이동).
+- 엔티티는 다른 영역을 객체가 아닌 ID(`Long`)로 참조하므로 영역 단위로 나눌 수 있다.
+- `common`은 `spring-boot-starter-data-jpa`와 PostgreSQL 드라이버만 의존한다. `spring-boot-maven-plugin`은 main 클래스가 있는 `api`에만 둔다.
+- Flyway 마이그레이션은 `api`에만 있다 (스키마 주인은 메인 API). 배치는 스키마를 만들지 않고 쓰기만 한다.
+- `.env`는 `api/.env`에 둔다 (`application-local.properties`와 테스트가 작업 폴더 기준으로 읽는다).
 
 ## 패키지 구조
 
@@ -54,4 +72,4 @@ com.peachfive.peachtalk
 
 ## 환경변수
 
-이름과 설명은 [.env.example](.env.example)에 있다. 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`, 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다.
+이름과 설명은 [api/.env.example](api/.env.example)에 있다 (`api/.env`로 복사). 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`, 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다.
