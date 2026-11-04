@@ -1,11 +1,15 @@
 package com.peachfive.peachtalk.subscription.service;
 
+import com.peachfive.peachtalk.common.exception.BusinessException;
+import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewalEndType;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewalStatus;
 import com.peachfive.peachtalk.subscription.entity.BillingKey;
+import com.peachfive.peachtalk.subscription.entity.PaymentStatus;
 import com.peachfive.peachtalk.subscription.repository.AutoRenewalRepository;
 import com.peachfive.peachtalk.subscription.repository.BillingKeyRepository;
 import com.peachfive.peachtalk.subscription.repository.PaymentCustomerRepository;
+import com.peachfive.peachtalk.subscription.repository.PaymentRepository;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -31,6 +35,7 @@ public class SubscriptionWithdrawalService {
     private final PaymentCustomerRepository paymentCustomerRepository;
     private final AutoRenewalRepository autoRenewalRepository;
     private final BillingKeyRepository billingKeyRepository;
+    private final PaymentRepository paymentRepository;
     private final PaymentGateway paymentGateway;
     private final Clock clock;
     // 커밋 후 정리용: 항상 새 트랜잭션을 연다 (아래 deleteAllCardsAfterWithdrawal 설명 참고)
@@ -39,12 +44,14 @@ public class SubscriptionWithdrawalService {
     public SubscriptionWithdrawalService(PaymentCustomerRepository paymentCustomerRepository,
                                          AutoRenewalRepository autoRenewalRepository,
                                          BillingKeyRepository billingKeyRepository,
+                                         PaymentRepository paymentRepository,
                                          PaymentGateway paymentGateway,
                                          Clock clock,
                                          PlatformTransactionManager transactionManager) {
         this.paymentCustomerRepository = paymentCustomerRepository;
         this.autoRenewalRepository = autoRenewalRepository;
         this.billingKeyRepository = billingKeyRepository;
+        this.paymentRepository = paymentRepository;
         this.paymentGateway = paymentGateway;
         this.clock = clock;
         this.newTransaction = new TransactionTemplate(transactionManager);
@@ -56,6 +63,9 @@ public class SubscriptionWithdrawalService {
     // 회원 행(payment_customers)을 잠그고 처리한다 (구독 시작·해지·카드 삭제와 같은 잠금)
     // → 탈퇴와 구독 시작·해지가 동시에 와도 하나씩 처리된다
     // 결제한 적 없는 회원(구매자 키 없음)이나 계약이 없는 회원은 아무것도 하지 않는다
+    // 다음 회차 갱신 결제가 READY면(자동 갱신이 토스에 결제 중이거나 결과를 모름) 409로 거절한다 (S15P31C109-226)
+    // - 자동 갱신은 READY를 회원 잠금 안에서 커밋한 뒤 토스를 부르므로, 잠근 뒤 READY가 안 보이면 결제도 시작되지 않은 것이다
+    // - 환불이 없으므로 탈퇴 뒤에 갱신 결제가 승인되면 안 된다. 결과가 확인되면(보통 다음 실행) 다시 탈퇴할 수 있다
     @Transactional(propagation = Propagation.MANDATORY)
     public void endContractOnWithdrawal(Long memberId) {
         if (paymentCustomerRepository.findByIdForUpdate(memberId).isEmpty()) {
@@ -63,6 +73,14 @@ public class SubscriptionWithdrawalService {
         }
 
         autoRenewalRepository.findLiveByMemberId(memberId).ifPresent(contract -> {
+            paymentRepository.findActiveForPeriod(contract.getId(), contract.getCurrentPeriodNo() + 1)
+                    .filter(payment -> payment.getStatus() == PaymentStatus.READY)
+                    .ifPresent(payment -> {
+                        log.info("갱신 결제 처리 중이라 탈퇴 거절 memberId={} contractId={} orderId={}",
+                                memberId, contract.getId(), payment.getOrderId());
+                        throw new BusinessException(ErrorCode.RENEWAL_PAYMENT_IN_PROGRESS);
+                    });
+
             AutoRenewalStatus before = contract.getStatus();
             contract.end(AutoRenewalEndType.WITHDRAWN, OffsetDateTime.now(clock));
             log.info("탈퇴로 자동 갱신 계약 종료 memberId={} contractId={} 이전상태={} 기간끝={}",

@@ -28,6 +28,9 @@ public enum ErrorCode {
     PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "비밀번호가 일치하지 않습니다."),
     // 유료 구독 중인 회원이 구독 확인(confirmActiveSubscription=true) 없이 탈퇴를 요청함
     ACTIVE_SUBSCRIPTION_NOT_CONFIRMED(HttpStatus.CONFLICT, "유료 구독 중입니다. 탈퇴 전 구독 상태를 확인해 주세요."),
+    // 자동 갱신 결제를 처리하는 중(READY)이라 탈퇴할 수 없음. 결과가 확인되면 다시 탈퇴할 수 있다 (S15P31C109-226)
+    // 환불이 없으므로, 탈퇴가 끝난 뒤 갱신 결제가 승인되는 일을 막는다
+    RENEWAL_PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "구독 결제를 확인하고 있어요. 잠시 후 다시 시도해 주세요."),
 
     // 채팅 (FastAPI 대화 요청)
     AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "답변이 늦어지고 있어요. 잠시 후 다시 보내 주세요."),
