@@ -421,12 +421,13 @@ const ChatRoomContent: React.FC = () => {
     <KeyboardScreen
       style={styles.container}
     >
-      <View ref={headerRef} collapsable={false}>
+      <View ref={headerRef} collapsable={false} onTouchStart={isCinema ? () => Keyboard.dismiss() : undefined}>
         <AppHeader
+        compact
         title={roomSettings.roomName}
         textColor={colors.chatTitle}
         leading={isCinema ? undefined : <Avatar
-          size={42}
+          size={34}
           imageUrl={character.profileImageUrl}
           textColor={character.themeColor}
           name={character.name}
