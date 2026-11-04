@@ -41,6 +41,8 @@ services:
 
   redis:
     image: *redis-image
+    ports:
+      - "127.0.0.1:6379:6379"
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - peachtalk-redis-data:/data
@@ -49,7 +51,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-
+    
   ai:
     build:
       context: ../ai-service

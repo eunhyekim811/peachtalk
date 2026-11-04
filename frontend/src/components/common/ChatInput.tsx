@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
-import { fontSize, fontWeight } from '../../theme/typography';
+import { fontSize } from '../../theme/typography';
 import { Icon } from './Icon';
 
 // Keep unfinished drafts per room for this app session; do not write conversations to storage.
@@ -93,13 +93,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           onPress={handleSend}
           disabled={disabled || sendDisabled || (!isLoading && !text.trim())}
           activeOpacity={0.7}
+          hitSlop={5}
           accessibilityLabel="메시지 전송"
           accessibilityRole="button"
           accessibilityState={{ disabled: disabled || sendDisabled || (!isLoading && !text.trim()), busy: isLoading || sendDisabled }}
         >
           <Icon
             name="send"
-            size={22}
+            size={18}
             color={colors.white}
           />
         </TouchableOpacity>
@@ -111,7 +112,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: 6,
     backgroundColor: colors.backgroundSecondary,
   },
   characterCount: { textAlign: 'right', color: colors.textSecondary, fontSize: fontSize.xs, marginBottom: 4, paddingHorizontal: spacing.sm },
@@ -124,22 +125,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceGlass,
     borderWidth: 1,
     borderColor: colors.white,
-    borderRadius: 30,
+    borderRadius: 24,
     paddingHorizontal: spacing.md,
-    paddingVertical: Platform.OS === 'ios' ? spacing.xs : 2,
-    minHeight: 58,
+    paddingVertical: Platform.OS === 'ios' ? 2 : 0,
+    minHeight: 44,
   },
   input: {
     flex: 1,
-    fontSize: fontSize.base,
+    fontSize: fontSize.body,
+    lineHeight: 20,
     color: colors.textPrimary,
-    paddingVertical: spacing.sm,
-    maxHeight: 100,
+    paddingVertical: 6,
+    minHeight: 34,
+    maxHeight: 80,
   },
   sendButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: colors.peachBorder,
     justifyContent: 'center',
     alignItems: 'center',

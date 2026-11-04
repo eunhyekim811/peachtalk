@@ -24,6 +24,7 @@ interface AppHeaderProps {
   backgroundColor?: string;
   textColor?: string;
   transparent?: boolean;
+  compact?: boolean;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -36,11 +37,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   backgroundColor = colors.background,
   textColor = colors.textPrimary,
   transparent = false,
+  compact = false,
 }) => {
   return (
     <View
       style={[
         styles.container,
+        compact && styles.containerCompact,
         {
           backgroundColor: transparent ? 'transparent' : backgroundColor,
           borderBottomColor: transparent ? 'transparent' : colors.borderLight,
@@ -56,14 +59,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             accessibilityLabel="뒤로가기"
             accessibilityRole="button"
           >
-            <Icon name="back" size={26} color={colors.textSecondary} />
+            <Icon name="back" size={compact ? 22 : 26} color={colors.textSecondary} />
           </TouchableOpacity>
         )}
         {leading && <View style={styles.leading}>{leading}</View>}
         {title && (
           <View style={styles.titleContainer}>
             <Text
-              style={[styles.title, { color: textColor }]}
+              style={[styles.title, compact && styles.titleCompact, { color: textColor }]}
               numberOfLines={1}
             >
               {title}
@@ -90,7 +93,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             {action.icon && (
               <Icon
                 name={action.icon}
-                size={22}
+                size={compact ? 20 : 22}
                 color={action.color || textColor}
               />
             )}
@@ -98,6 +101,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               <Text
                 style={[
                   styles.actionText,
+                  compact && styles.actionTextCompact,
                   { color: action.color || colors.peachPrimary },
                 ]}
               >
@@ -121,6 +125,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  containerCompact: { minHeight: 48, paddingVertical: spacing.xxs },
   leftContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -144,6 +149,7 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.bold,
     letterSpacing: -0.3,
   },
+  titleCompact: { fontSize: fontSize.title },
   subtitle: {
     fontSize: fontSize.caption,
     color: colors.textSecondary,
@@ -166,6 +172,7 @@ const styles = StyleSheet.create({
     fontSize: fontSize.base,
     fontWeight: fontWeight.semibold,
   },
+  actionTextCompact: { fontSize: fontSize.sm },
 });
 
 export default AppHeader;

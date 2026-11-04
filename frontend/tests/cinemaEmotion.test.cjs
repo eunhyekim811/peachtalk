@@ -13,18 +13,20 @@ function compile(file, requireModule) {
   return module.exports;
 }
 const assets = compile('src/assets/cinemaCharacters.ts', file => path.resolve(root, 'src/assets', file));
-function harness() {
+function harness(keyboard = { visible: false, focused: false }) {
   const slots = [];
   let cursor = 0;
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: initial => { const i = cursor++; if (!(i in slots)) slots[i] = initial;
-      return [slots[i], value => { slots[i] = value; }]; },
+      return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; },
     useEffect: () => {},
   };
   const { CinemaChatView } = compile('src/components/chat/CinemaChatView.tsx', name => {
     if (name === 'react') return React;
     if (name === 'react-native') return { ...Object.fromEntries(['View', 'Image', 'Pressable', 'ScrollView', 'TouchableOpacity'].map(x => [x, x])),
+      Keyboard: { isVisible: () => keyboard.visible, dismiss: () => {} },
+      TextInput: { State: { currentlyFocusedInput: () => keyboard.focused ? {} : null } },
       StyleSheet: { create: value => value, absoluteFill: {} } };
     if (name === '../../assets/cinemaCharacters') return assets;
     if (name === '../../theme/colors') return { colors: {} };
@@ -69,4 +71,43 @@ test('missing or unknown emotion, user messages and reply waiting use neutral', 
   }
   assert.equal(portrait(harness()([message('10', 'happy', 'user')])).expression, 0);
   assert.equal(portrait(harness()([message('10', 'happy')], true)).expression, 0);
+});
+
+test('keyboard resize keeps backdrop framing while dialogue uses the available height', () => {
+  const keyboard = { visible: false, focused: false };
+  const render = harness(keyboard);
+  const messages = [message('10', 'happy')];
+  const layout = (width, height) => {
+    render(messages).props.onLayout({ nativeEvent: { layout: { width, height } } });
+    return render(messages);
+  };
+  const backdrop = tree => Object.assign({}, ...tree.children[0].props.style);
+  const fade = tree => find(tree, node => node.type === 'CinemaSceneFade').props;
+  const dialogue = tree => find(tree, node => node.type === 'ScrollView').props.style;
+
+  let tree = layout(400, 600);
+  assert.equal(backdrop(tree).height, 600);
+  assert.equal(dialogue(tree).maxHeight, 108);
+
+  // Android can resize before keyboardDidShow; focus already exists at that point.
+  keyboard.focused = true;
+  tree = layout(400, 300);
+  assert.equal(backdrop(tree).height, 600);
+  assert.equal(fade(tree).height, 600);
+  assert.equal(dialogue(tree).maxHeight, 54);
+
+  // Keep framing through keyboard height changes and blur during dismissal.
+  keyboard.visible = true;
+  keyboard.focused = false;
+  tree = layout(400, 250);
+  assert.equal(backdrop(tree).height, 600);
+
+  keyboard.visible = false;
+  tree = layout(400, 600);
+  assert.equal(backdrop(tree).height, 600);
+  tree = layout(400, 500);
+  assert.equal(backdrop(tree).height, 500);
+  tree = layout(320, 480);
+  assert.equal(backdrop(tree).height, 480);
+  assert.equal(fade(tree).width, 320);
 });

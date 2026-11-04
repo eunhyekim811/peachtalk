@@ -1,12 +1,11 @@
 import { Text } from '../common/AppText';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import type { Character } from '../../types/character';
 import type { ChatMessage } from '../../types/chat';
 import type { ChatRoomSettings } from '../../types/chatRoomSettings';
 import type { UserProfile } from '../../types/user';
 import { colors } from '../../theme/colors';
-import { Avatar } from '../common/Avatar';
 import { CharacterImage } from '../common/CharacterImage';
 import { ReplyPendingIndicator } from './ReplyPendingIndicator';
 import { CinemaSceneFade } from './CinemaSceneFade';
@@ -32,8 +31,8 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const [activeId, setActiveId] = useState(latestId);
   const presentation = getCinemaPresentation(character.code || character.id);
   const backgroundSource = settings.backgroundImageUri ? { uri: settings.backgroundImageUri } : presentation?.roomBackground;
-  const [sceneWidth, setSceneWidth] = useState(0);
   const [sceneHeight, setSceneHeight] = useState(600);
+  const [backdropSize, setBackdropSize] = useState({ width: 0, height: 0 });
   useEffect(() => { setActiveId(latestId); }, [latestId]);
 
   const foundIndex = messages.findIndex((message) => message.id === activeId);
@@ -51,31 +50,35 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const tiny = sceneHeight < 160;
 
   return (
-    <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]} onLayout={(event) => { setSceneHeight(event.nativeEvent.layout.height); setSceneWidth(event.nativeEvent.layout.width); }}>
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]}
+      onTouchStart={() => Keyboard.dismiss()}
+      onLayout={({ nativeEvent: { layout } }) => {
+        setSceneHeight(layout.height);
+        // Android는 keyboardDidShow 전에 화면이 줄어들 수 있어 입력 포커스도 확인한다.
+        const isEditing = Keyboard.isVisible() || TextInput.State.currentlyFocusedInput() != null;
+        setBackdropSize(previous => {
+          const height = isEditing && previous.width === layout.width
+            ? Math.max(previous.height, layout.height) : layout.height;
+          return previous.width === layout.width && previous.height === height
+            ? previous : { width: layout.width, height };
+        });
+      }}>
+      <View style={[styles.backdrop, backdropSize.height > 0 ? { height: backdropSize.height } : { bottom: 0 }]} pointerEvents="none">
         {backgroundSource && <Image source={backgroundSource} style={StyleSheet.absoluteFill} resizeMode="cover" />}
         {presentation ? <CinemaCharacterPortrait key={character.id} characterId={character.code || character.id} characterName={character.name}
           expression={expression} reactionKey={message?.sender === 'ai' ? message.id : undefined} />
           : <CharacterImage character={character} style={styles.portrait} accessibilityLabel={`${character.name} 시네마 이미지`} />}
-        <CinemaSceneFade width={sceneWidth} height={sceneHeight} />
+        <CinemaSceneFade width={backdropSize.width} height={backdropSize.height} />
       </View>
 
       <View style={[styles.dialogueWrap, compact && styles.dialogueWrapCompact]}>
-        <View style={styles.speaker}>
-          <Avatar
-            size={compact ? 30 : 42}
-            imageUrl={isAi ? character.profileImageUrl : user.avatarImageUri}
-            textColor={isAi ? character.themeColor : colors.textPrimary}
-            isUserPlaceholder={!isAi}
-            backgroundColor={colors.avatarPlaceholder}
-            name={isAi ? character.name : user.name}
-          />
+        <View style={[styles.speaker, isAi ? styles.aiSpeaker : styles.userSpeaker]}>
           <Text style={styles.speakerName}>{isAi ? character.name : user.name}</Text>
         </View>
         <View style={[styles.dialogueCard, !isAi && styles.userDialogueCard, compact && styles.dialogueCardCompact]}>
           <ScrollView
             key={message?.id || 'empty'}
-            style={{ maxHeight: compact ? Math.max(24, sceneHeight - (tiny ? 64 : 120)) : sceneHeight * 0.3 }}
+            style={{ maxHeight: compact ? Math.max(24, sceneHeight - (tiny ? 64 : 120)) : Math.min(120, sceneHeight * 0.18) }}
             contentContainerStyle={styles.dialogueContent}
             showsVerticalScrollIndicator
             keyboardShouldPersistTaps="handled"
@@ -113,23 +116,25 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
               <TouchableOpacity
                 style={styles.previous}
                 disabled={!canGoBack}
+                hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
                 onPress={() => setActiveId(messages[index - 1].id)}
                 accessibilityRole="button"
                 accessibilityLabel="이전 대사"
                 accessibilityState={{ disabled: !canGoBack }}
               >
-                <Icon name="back" size={20} color={canGoBack ? colors.textSecondary : colors.textDisabled} />
+                <Icon name="back" size={18} color={canGoBack ? colors.textSecondary : colors.textDisabled} />
               </TouchableOpacity>
               <Text style={styles.pageNumber}>{messages.length ? index + 1 : 0}/{messages.length}</Text>
               <TouchableOpacity
                 style={[styles.next, !canGoNext && styles.nextDisabled]}
                 disabled={!canGoNext}
+                hitSlop={6}
                 onPress={() => setActiveId(messages[index + 1].id)}
                 accessibilityRole="button"
                 accessibilityLabel="다음 대사"
                 accessibilityState={{ disabled: !canGoNext }}
               >
-                <Icon name="play" size={19} color={colors.white} />
+                <Icon name="play" size={16} color={colors.white} />
               </TouchableOpacity>
             </View>
           </View>}
@@ -141,28 +146,33 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
 
 const styles = StyleSheet.create({
   scene: { flex: 1, minHeight: 0, justifyContent: 'flex-end', overflow: 'hidden' },
+  backdrop: { position: 'absolute', top: 0, left: 0, right: 0 },
   portrait: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  dialogueWrap: { marginHorizontal: 12, marginBottom: 14, paddingTop: 22 },
-  dialogueWrapCompact: { marginBottom: 6, paddingTop: 16 },
+  dialogueWrap: { marginHorizontal: 12, marginBottom: 6, paddingTop: 18 },
+  dialogueWrapCompact: { marginBottom: 4, paddingTop: 16 },
   speaker: {
-    position: 'absolute', zIndex: 1, top: 0, left: 18, flexDirection: 'row', alignItems: 'center',
-    borderRadius: 24, backgroundColor: colors.peachPrimary, paddingRight: 20, gap: 10,
+    position: 'absolute', zIndex: 1, top: 0, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 20, backgroundColor: colors.peachPrimary, paddingHorizontal: 14, paddingVertical: 6,
+    minHeight: 34,
     borderWidth: 1.5, borderColor: colors.white,
   },
-  speakerName: { color: colors.white, fontSize: 16, fontWeight: '700', maxWidth: 140 },
-  dialogueCard: { backgroundColor: colors.surfaceGlass, borderRadius: 26, borderWidth: 1.5, borderColor: colors.white, paddingHorizontal: 18, paddingTop: 32, paddingBottom: 18 },
+  aiSpeaker: { left: 14 },
+  userSpeaker: { right: 14 },
+  speakerName: { color: colors.white, fontSize: 14, lineHeight: 20, fontWeight: '700', maxWidth: 140 },
+  dialogueCard: { backgroundColor: colors.surfaceGlass, borderRadius: 20, borderWidth: 1.5, borderColor: colors.white, paddingHorizontal: 14, paddingTop: 20, paddingBottom: 6 },
   userDialogueCard: { borderWidth: 0, borderColor: 'transparent' },
-  dialogueCardCompact: { paddingTop: 18, paddingBottom: 6 },
-  dialogueContent: { paddingBottom: 8 },
-  dialogueText: { color: colors.textPrimary, fontSize: 18, lineHeight: 29, letterSpacing: -0.3 },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 8 },
+  dialogueCardCompact: { paddingTop: 18, paddingBottom: 4 },
+  dialogueContent: { paddingBottom: 0 },
+  dialogueText: { color: colors.textPrimary, fontSize: 15, lineHeight: 23, letterSpacing: -0.3 },
+  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 0 },
   controlsSpacer: { flex: 1 },
   audioButton: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, minHeight: 36, borderWidth: 1, borderColor: colors.peachBorder, backgroundColor: colors.peachLight, borderRadius: 20 },
   audioText: { color: colors.peachPrimary, fontSize: 12, fontWeight: '600' },
   paging: { flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 'auto' },
-  previous: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center' },
+  // 투명한 왼쪽 여백만 넓혀 아이콘과 페이지 표시 위치를 유지한다.
+  previous: { width: 56, height: 32, paddingLeft: 24, alignItems: 'center', justifyContent: 'center' },
   pageNumber: { fontSize: 10, color: colors.textSecondary, minWidth: 24, textAlign: 'center' },
-  next: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.peachPrimary },
+  next: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.peachPrimary },
   nextDisabled: { backgroundColor: colors.peachBorder },
   retry: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 },
   retryText: { color: colors.error, fontSize: 12 },

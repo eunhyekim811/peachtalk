@@ -64,10 +64,12 @@ function AnimatedCinemaPortrait({ characterId, characterName, expression, reacti
   const index = Number.isFinite(expression) ? Math.max(0, Math.min(4, Math.floor(expression))) : 0;
   const source = presentation.portraits[CINEMA_EXPRESSION_KEYS[index]];
   const size = Image.resolveAssetSource(source);
-  // Smaller fixed framing, anchored below the scene so the body covers the gap.
-  const width = frame.width * 1.04;
-  const height = width * size.height / size.width;
-  const top = Math.max(32, frame.height - height + 1);
+  // 하단 끝은 유지하고 비율대로 확대해 얼굴을 위로 올린다.
+  const lift = 48;
+  const baseHeight = frame.width * 1.04 * size.height / size.width;
+  const height = baseHeight + lift;
+  const width = height * size.width / size.height;
+  const top = Math.max(32, frame.height - baseHeight + 1) - lift;
 
   return (
     <View style={styles.frame} pointerEvents="none"
