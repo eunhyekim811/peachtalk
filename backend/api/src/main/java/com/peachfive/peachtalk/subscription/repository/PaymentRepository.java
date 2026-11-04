@@ -27,7 +27,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     // 첫 결제 복구 대상 (S15P31C109-233): cutoff보다 먼저 만든 READY 첫 결제 주문의 ID, 오래된 순
     // ID만 읽고 한 건씩 잠근 뒤 다시 읽어 처리한다 (자동 갱신 findDueIds와 같은 방식)
-    // 인덱스 ix_payments_ready_first_created (V11)
+    // 인덱스 ix_payments_ready_first_created (V12)
     @Query("""
             SELECT p.id FROM Payment p
             WHERE p.status = com.peachfive.peachtalk.subscription.entity.PaymentStatus.READY

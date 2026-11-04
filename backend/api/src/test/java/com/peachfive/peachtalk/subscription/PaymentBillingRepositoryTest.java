@@ -93,7 +93,7 @@ class PaymentBillingRepositoryTest {
         assertThat(found.getAutoRenewalId()).isNull();
     }
 
-    // ── 첫 결제 복구 (V11, S15P31C109-233) ──
+    // ── 첫 결제 복구 (V12, S15P31C109-233) ──
 
     @Test
     void canceledFirstPayment_isSaved_withoutContract() {
