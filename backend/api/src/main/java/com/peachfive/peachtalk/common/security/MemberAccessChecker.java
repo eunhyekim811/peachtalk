@@ -12,4 +12,8 @@ package com.peachfive.peachtalk.common.security;
 public interface MemberAccessChecker {
 
     void checkUsable(Long memberId);
+
+    // checkUsable과 같은 기준으로 판단하되 예외 대신 결과만 돌려준다 (없음·탈퇴·이용 제한이면 false)
+    // 요청한 회원이 없는 곳(자동 갱신 스케줄러 등)에서 "이 회원에게 계속 서비스할지"를 정할 때 쓴다
+    boolean isUsable(Long memberId);
 }

@@ -65,7 +65,7 @@ public class PaymentOrderService {
 
         String customerKey = getOrIssueCustomerKey(memberId);
 
-        Payment order = paymentRepository.save(new Payment(memberId, newOrderId(), paymentGateway.providerName(),
+        Payment order = paymentRepository.save(new Payment(memberId, newOrderId(clock), paymentGateway.providerName(),
                 plan.getCode(), plan.getMonthlyPrice()));
 
         return new CreateOrderResponse(order.getOrderId(), orderName(plan), plan.getCode(), order.getAmount(),
@@ -82,7 +82,9 @@ public class PaymentOrderService {
     }
 
     // ord_20261102_9f3a2c71b4e8 (한국 날짜 + 무작위 12자). 토스 규칙(영문·숫자·-·_, 6~64자)에 맞는다
-    private String newOrderId() {
+    // 자동 갱신 결제(SubscriptionRenewalService)도 같은 규칙으로 만든다
+    // 무작위인 이유: 팀원들이 같은 토스 테스트 키를 쓰므로, 계약 ID처럼 DB마다 겹치는 값으로 만들면 남의 주문과 부딪힌다
+    static String newOrderId(Clock clock) {
         String date = LocalDate.now(clock.withZone(ClockConfig.KST)).format(ORDER_DATE);
         String random = UUID.randomUUID().toString().replace("-", "").substring(0, ORDER_RANDOM_LENGTH);
         return "ord_" + date + "_" + random;
