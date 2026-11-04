@@ -4,7 +4,6 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
-  ActivityIndicator,
   useWindowDimensions,
 } from 'react-native';
 import { ChatMessage } from '../../types/chat';
@@ -106,9 +105,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                   <Icon name="refresh" size={12} color={colors.error} />
                   <Text style={styles.retryText}>재시도</Text>
                 </TouchableOpacity>
-              )}
-              {message.status === 'sending' && (
-                <ActivityIndicator size="small" color={colors.peachPrimary} style={{ marginBottom: 2 }} />
               )}
               {message.status === 'sent' && (
                 <Text style={styles.timeText}>{timeText}</Text>
