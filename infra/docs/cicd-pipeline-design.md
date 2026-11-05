@@ -4,6 +4,8 @@
 - 2026-10-26 확인: 설계 문서 114번, Jenkins 검증 115번, 연결 준비·수동 보고 116번은 Jira 완료 상태다. 이 설계 전체의 EC2 자동 배포 구현·성공을 뜻하지 않는다. 현재 실행 단위는 [Jira 스토리 참조 기준](jira-story-map.md)을 따른다.
 - 기존 Jenkins·GitLab·단일 EC2 Compose 방향을 구체화한다. 아키텍처 최신본과 PNG는 사용자 지시에 따라 수정하지 않는다.
 
+현재 기록: EC2 Jenkins 수동 테스트·이미지 빌드 및 이미지 출처 대조는 [서버 안내](../deploy/README.md)에 기록돼 있다. 목표 흐름은 로컬 → GitLab dev MR → 웹훅 → Jenkins 검증·빌드 → Docker 이미지 → EC2 컨테이너 교체다. 웹훅 자동 실행·배포 교체와 사용자 경로 HTTPS → Nginx → 서비스 컨테이너는 각각 실제 결과로 검증한다.
+
 ## 1. 제안 흐름과 실행 조건
 
 GitLab 변경 → Jenkins 체크아웃 → 서비스 테스트 → 이미지 빌드 → 이미지 저장 → 배포 승인 → EC2 Compose 갱신 → 상태 확인
@@ -80,7 +82,7 @@ MR 검증에는 운영 비밀값을 전달하지 않는다. 이미지 저장소�
 - 116: GitLab 체크아웃/API 인증·잡 연결 준비와 수동 결과 보고 검증. 2026-10-22 채원 요청으로 범위 조정.
 - 179: Jenkins 수신 경로·웹훅 인증 준비. 180: Push/MR 필터·SHA·중복 방지 구성. 181: 실제 성공 보고. 182: 실제 실패·중단·정리 보고 검증.
 - 150·152·154: BE 설정·Batch 실행 정보·인수 자료 대조. 63: 기존 AI 실행 정보 인수. 67: 기존 이미지·Compose 검증. 미수령 실행 명세는 임의 구현하지 않는다.
-- infra/compose.local.yaml: 기존 로컬 검증 입력을 재사용한다. infra/compose.prod.yaml: dev에 포함된 빈 준비 파일이며 배포 불가다. 실제 서비스 정의는 168번, 기동·연결 검증은 169~178번에서 합의한 범위로 진행한다.
+- infra/compose.local.yaml: 기존 로컬 검증 입력을 재사용한다. 현재 EC2 서비스 정의·검사·실행 절차는 [서버 Compose 운영 안내](../deploy/README.md)를 따른다. infra/compose.prod.yaml은 빈 과거 준비 파일이다.
 - infra/docker/ 아래 서비스별 Dockerfile 집중 관리는 협의된 진행 방향이며 기존 작성·빌드 결과는 [MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48)과 [CI 기록](../ci/README.md)을 재사용한다. 서버용 설정은 168번에서 구성한다.
 
 ## 4. 실행 환경과 확인 사항

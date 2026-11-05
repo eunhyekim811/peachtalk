@@ -47,6 +47,7 @@ SQL의 SCRAM 인증 검증값도 비밀값이다. 기본 Compose secrets는 암�
 
 - BE: prod, SPRING_CONFIG_IMPORT=file:/run/secrets/backend.properties.
 - BE 입력: datasource URL/계정/비밀번호, Redis host/port/password, JWT 키, SQL 출력 비활성.
+- 현재 dev의 BE는 서버 기동에 BILLING_KEY_SECRET도 필요하다. 실제 토스 결제 선택 시 PAYMENT_GATEWAY=toss·TOSS_SECRET_KEY를 제한된 외부 설정으로 주입한다. 이 안내는 기존 CI #3 이미지나 서버 비밀 파일에 해당 설정을 적용했다는 뜻이 아니다.
 - AI: ai.env를 /app/.env로 읽기 전용 주입. prod·시간대·AI 전용 DATABASE_URL.
 - BE→AI: fastapi·http://ai:8000. 실제 대화 API·인증 호환성은 172번에서 확인.
 - GMS 키·한도는 확보 상태지만 현재 서버 ai.env에 아직 주입하지 않았다. 모델 설정은 170/172에서 연결.

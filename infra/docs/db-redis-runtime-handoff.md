@@ -7,6 +7,10 @@
 - 이 문서는 출처와 인수 상태만 취합한다. SQL·마이그레이션·Redis 클라이언트/토큰 로직은 작성하거나 실행하지 않는다.
 - 현재 참조는 [Jira 스토리 기준](jira-story-map.md)을 따른다. MR !49는 dev에 병합됐으며 아래 10월 22일 준비안·병합 전 대조 이력은 실행·정책 승인 완료를 뜻하지 않는다.
 
+## 현재 서버 적용 기준 — 2026-11-05
+
+[서버 Compose 운영 안내](../deploy/README.md)에 DB 관리자·BE·AI 계정 분리, Redis 인증 주입과 이미지 digest, AOF·메모리 정책 후보가 기록돼 있다. 구성이 존재하는 것과 실제 기동·인증·재시작 보존 검증은 구분한다. 현재 API Flyway 파일은 V1~V10이며 아래 날짜별 V1~V5 및 CI 결과는 당시 기록이다.
+
 ## 156번 최신 Redis 대조 — 2026-10-29
 
 [Redis 업무·운영 입력 최신 인수표](redis-intake-2026-10-29.md)를 현재 기준으로 참고한다. TTL·키 규칙·장애 처리는 미수령에서 제외했고 Access Token 블랙리스트 설명을 정정했다. 아래 10월 22·26일 실행 근거는 당시 기록이며 운영 정책 승인·실제 서버 적용과 구분한다.
@@ -27,10 +31,10 @@
 | Redis 이미지·연결 | redis:7.4, Spring 사용. 내부 redis:6379, 호스트 포트 미공개 | Compose·담당자 답변·MR !48. 로컬 검증값이며 서버 최종 정책은 별도 |
 | Redis 용도 | Refresh Token 유효 키 저장·회전·기기별 로그아웃/회원별 삭제. Access Token 블랙리스트는 두지 않음(89·96번 확정 정책). 대화 횟수 카운터는 미정 | BE 담당자 답변 확보. 업무 구현은 BE |
 | Redis 저장 | AOF(--appendonly yes), named volume peachtalk-redis-data → /data | Compose. BE는 재시작 후 보존 희망, 예상 데이터량 작음. 정상 재시작 값 유지·검증 키 삭제 확인. 장애 시 무손실 보장은 아님 |
-| 계정·환경변수 | BE: DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD, REDIS_HOST/REDIS_PORT. AI: DATABASE_URL | [BE 예시](../../backend/.env.example), [BE 설정](../../backend/src/main/resources/application-local.properties), [AI 예시](../../ai-service/.env.example). 실제 비밀값 미기록 |
-| 스키마 소유 | public은 Spring 메인 API·Batch, ai는 FastAPI. FastAPI는 public을 읽지 않음 | [아키텍처 v3](../../docs/architecture/architecture_latest.md). 담당자 답변과 설정 확보, 동일 내용 재질문 불필요 |
-| BE 초기화 | 별도 수동 초기화 없음. Spring 시작 시 Flyway가 public의 담당자 SQL 적용. ddl-auto=validate, clean-disabled=true | [공통 설정](../../backend/src/main/resources/application.properties), [실행 안내](../../backend/docs/local-db-setup.md), BE 답변 |
-| BE SQL 최신 상태 | V1 회원·약관, V2 구독·결제 관련 테이블, V3 플랜 seed 파일 추가됨 | [마이그레이션 폴더](../../backend/src/main/resources/db/migration/). 5e44ab7 정적 확인. 새 SQL을 이 작업에서 실행하지 않음 |
+| 계정·환경변수 | BE: DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD, REDIS_HOST/REDIS_PORT. AI: DATABASE_URL | [BE 예시](../../backend/api/.env.example), [BE 설정](../../backend/api/src/main/resources/application-local.properties), [AI 예시](../../ai-service/.env.example). 실제 비밀값 미기록 |
+| 스키마 소유 | public은 Spring 메인 API·Batch, ai는 FastAPI. FastAPI는 public을 읽지 않음 | [아키텍처 v4](../../docs/architecture/architecture_latest.md). 담당자 답변과 설정 확보, 동일 내용 재질문 불필요 |
+| BE 초기화 | 별도 수동 초기화 없음. Spring 시작 시 Flyway가 public의 담당자 SQL 적용. ddl-auto=validate, clean-disabled=true | [공통 설정](../../backend/api/src/main/resources/application.properties), [실행 안내](../../backend/docs/local-db-setup.md), BE 답변 |
+| BE SQL 최신 상태 | V1 회원·약관, V2 구독·결제 관련 테이블, V3 플랜 seed 파일 추가됨 | [마이그레이션 폴더](../../backend/api/src/main/resources/db/migration/). 5e44ab7 정적 확인. 새 SQL을 이 작업에서 실행하지 않음 |
 | AI 초기화 | AI 담당자가 작성한 alembic upgrade head / alembic current 사용. env.py가 ai schema 준비, 0001이 vector 확장, 0002가 memory 테이블 생성 | [AI README](../../ai-service/README.md), [env.py](../../ai-service/alembic/env.py), [versions](../../ai-service/alembic/versions/). 인프라가 업무 SQL을 다시 만들지 않음 |
 | 확장 권한 | CREATE EXTENSION vector와 schema/table 생성 권한 필요 | 담당자 마이그레이션 코드 근거. 현재 로컬 테스트 계정 권한과 서버용 최소 권한 분리를 구분 |
 

@@ -6,6 +6,14 @@
 - 목표: 로컬 개발 → GitLab dev MR 반영 → 웹훅 → Jenkins 검증·빌드 → Docker 이미지 → EC2 컨테이너 교체. 사용자 요청: HTTPS → Nginx → 서비스 컨테이너.
 - 현재: 사용자 확인으로 EC2 Jenkins 수동 CI #3의 테스트·AI/BE 이미지 빌드·동일 커밋 GitLab 결과 표시까지 확보했다. 웹훅 자동 실행·서비스 배포·공용 HTTPS는 미검증이다. 기존 WSL ssafy·홈·Jenkins 데이터 및 EC2 설정을 보존한다.
 
+## 현재 서버 설정 기준 — 2026-11-05
+
+- BE는 Maven 멀티모듈이며 API 설정 예시는 [api/.env.example](../../backend/api/.env.example), 실행 명령은 [BE README](../../backend/README.md)를 따른다. 루트 backend에서 Maven Wrapper를 실행한다. public Flyway V1~V10 파일은 저장소 확인 범위이며 운영 적용 결과와 구분한다.
+- [서버 Compose 운영 안내](../deploy/README.md)의 prod 및 외부 backend.properties 주입 구성을 사용한다. DB·Redis 인증 입력과 실제 기동·접속 검증을 구분하며, 로컬 REDIS_HOST/PORT를 운영 인증 계약으로 대체하지 않는다.
+- 서버 기동에는 JWT 키와 BILLING_KEY_SECRET이 필요하다. 실제 토스페이먼츠 빌링키 결제 선택 시 PAYMENT_GATEWAY=toss와 TOSS_SECRET_KEY가 필요하며, fake 동작은 실제 결제 검증이 아니다. 회원 이미지 S3 설정과 후속 TTS 음성 저장은 별개다.
+- 아키텍처 v4에 BE–AI POST /chat 계약과 실연동 이력이 있다. 최신 이미지의 서버 경로 재검증 및 서버 간 인증은 172번에서 별도로 확인한다.
+- MR !70은 d6dbe02로 dev에 반영됐다. 아래 Open 및 입력 대기 표는 10월 29일 조회 시점의 기록이다.
+
 ## 1. 설정별 근거·인수 상태·제공자·후속
 
 아래 파일 경로는 위 dev 스냅샷 기준이다. 상태는 정보 인수와 실제 운영 적용을 구분한다. 제공자는 코드/기존 답변 담당자이며, 확인 전 새 담당 배정이나 답변 기한 확정을 뜻하지 않는다.

@@ -6,14 +6,21 @@
 - 근거: BE 담당자 답변과 저장소 정적 검토. 이번 문서 작업에서 빌드·서비스 실행은 하지 않았다.
 - 현재 참조는 [Jira 스토리 기준](jira-story-map.md)을 따른다. MR !36은 dev에 병합됐으며 문서의 확보 정보와 150·152·154번의 남은 인수를 구분한다. 아래 5절은 병합 준비 당시 수행 기록이다.
 
+## 현재 서버 설정 기준 — 2026-11-05
+
+- BE는 Maven 멀티모듈이며 API 설정 예시는 [api/.env.example](../../backend/api/.env.example), 실행 명령은 [BE README](../../backend/README.md)를 따른다. 루트 backend에서 Maven Wrapper를 실행한다. public Flyway V1~V10 파일은 저장소 확인 범위이며 운영 적용 결과와 구분한다.
+- [서버 Compose 운영 안내](../deploy/README.md)의 prod 및 외부 backend.properties 주입 구성을 사용한다. DB·Redis 인증 입력과 실제 기동·접속 검증을 구분하며, 로컬 REDIS_HOST/PORT를 운영 인증 계약으로 대체하지 않는다.
+- 서버 기동에는 JWT 키와 BILLING_KEY_SECRET이 필요하다. 실제 토스페이먼츠 빌링키 결제 선택 시 PAYMENT_GATEWAY=toss와 TOSS_SECRET_KEY가 필요하며, fake 동작은 실제 결제 검증이 아니다. 회원 이미지 S3 설정과 후속 TTS 음성 저장은 별개다.
+- 아키텍처 v4에 BE–AI POST /chat 계약과 실연동 이력이 있다. 최신 이미지의 서버 경로 재검증 및 서버 간 인증은 172번에서 별도로 확인한다.
+
 ## 1. 메인 API 정보 확보 완료
 
 | 항목 | 인수 내용·근거 |
 |---|---|
 | 코드·빌드 | backend/, Java 21·Spring Boot 4.1.1, Maven Wrapper 3.9.15. [pom.xml](../../backend/pom.xml), [.mvn/wrapper/maven-wrapper.properties](../../backend/.mvn/wrapper/maven-wrapper.properties) |
 | 실행·테스트 | backend/에서 ./mvnw spring-boot:run / ./mvnw test. [실행 안내](../../backend/docs/local-db-setup.md), MR !37에서 확인. 앱 전체 테스트는 DB 필요 |
-| 프로파일·포트 | 기본 local, 8080, context-path /api. [application.properties](../../backend/src/main/resources/application.properties) |
-| 설정 주입 | [backend/.env.example](../../backend/.env.example) 및 [application-local.properties](../../backend/src/main/resources/application-local.properties). OS 환경변수로 주입 가능 |
+| 프로파일·포트 | 기본 local, 8080, context-path /api. [application.properties](../../backend/api/src/main/resources/application.properties) |
+| 설정 주입 | [backend/.env.example](../../backend/api/.env.example) 및 [application-local.properties](../../backend/api/src/main/resources/application-local.properties). OS 환경변수로 주입 가능 |
 | DB 변수 | DB_HOST, DB_PORT, DB_NAME, DB_USERNAME, DB_PASSWORD |
 | Redis 변수 | REDIS_HOST, REDIS_PORT |
 | Docker 연결 방향 | Spring도 Docker로 실행. 같은 Compose 네트워크에서 DB_HOST=db, DB_PORT=5432, REDIS_HOST=redis, REDIS_PORT=6379. Redis 호스트 포트 추가 불필요 |
@@ -24,7 +31,7 @@
 
 - 담당자 답변: 별도 수동 초기화 없음. Spring 시작 시 Flyway가 제공된 SQL을 public 스키마에 적용하며 Redis는 초기화 불필요.
 - Spring의 public/Flyway 관리는 설정 및 담당자 답변으로 확인했다. AI는 ai/Alembic을 사용한다. 아키텍처 v3 기준 public은 Spring·Batch만 읽고 쓰며 FastAPI는 public을 읽지 않는다. 페르소나·대화 이력은 Spring이 FastAPI 요청으로 전달한다. 실행 문서의 'public 최종 확인 필요'는 답변 이전 문구로 구분하며 같은 질문을 반복하지 않는다.
-- 최신 dev의 backend/src/main/resources/db/migration/에는 V1~V5 SQL이 있다. 과거 .gitkeep만 있던 시점과 구분한다. 파일 존재만으로 서버 적용·업무 테이블 생성 완료를 판단하지 않으며 담당자 산출물을 그대로 사용한다.
+- 현재 dev의 backend/api/src/main/resources/db/migration/에는 V1~V10 SQL이 있다. 과거 .gitkeep만 있던 시점과 구분한다. 파일 존재만으로 서버 적용·업무 테이블 생성 완료를 판단하지 않으며 담당자 산출물을 그대로 사용한다.
 - GET /api/health의 status UP은 서버 생존 확인이다. DB·Redis 연결 성공을 보장하지 않는다.
 - DB 시작 로그와 public.flyway_schema_history는 DB/Flyway 동작 근거다. 해당 이력 테이블만으로 모든 업무 테이블 생성 완료를 판단하지 않는다.
 - Redis는 지연 연결하므로 Spring 시작 로그만으로 검증하지 않는다. 실제 서버의 Spring Redis 접속 확인은 171번에서 수행하고, 인프라 PING과 토큰 기능 검증을 구분한다.

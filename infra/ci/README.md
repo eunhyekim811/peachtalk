@@ -2,6 +2,12 @@
 
 작성·검증 이력: [MR !40](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/40). 당시 동기화 dev: 29f2b08 (최초 작성 기준 6a824ed), 아키텍처 v3. 설계는 [114번 문서](../docs/cicd-pipeline-design.md)를 따른다.
 
+## 현재 dev의 CI 경로 — 2026-11-05
+
+- backend는 Maven 멀티모듈이다. Maven Wrapper는 backend에서 실행하고 API의 Surefire XML은 backend/api/target/surefire-reports/에 생성된다. run.sh는 이 경로를 검사한다.
+- 별도 수정 항목: Jenkinsfile의 junit 수집과 archiveArtifacts는 아직 backend/target/surefire-reports/를 참조한다. 두 경로를 별도 코드 변경으로 맞추고, 실제 Jenkins 실행에서 BE XML 수집·보관을 확인한다. 이 문서 변경에는 Jenkinsfile을 포함하지 않는다.
+- [EC2 Jenkins 이미지 출처 기록](../deploy/README.md)은 수동 CI 빌드 3의 검증이다. 아래 WSL 이력과 별개이며 최신 dev CI·웹훅·자동 배포 성공을 의미하지 않는다.
+
 ## 현재 구현 범위
 
 `Checkout → 환경·Compose 검사 → 격리된 DB·Redis → BE 테스트 → AI 테스트 → 선택적 이미지 빌드`를 Jenkins stage로 표시한다.
