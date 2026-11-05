@@ -4,9 +4,11 @@ import com.peachfive.peachtalk.common.security.LoginMember;
 import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import com.peachfive.peachtalk.subscription.dto.MySubscriptionResponse;
 import com.peachfive.peachtalk.subscription.dto.StartSubscriptionRequest;
+import com.peachfive.peachtalk.subscription.dto.TodayUsageResponse;
 import com.peachfive.peachtalk.subscription.service.SubscriptionCancelService;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
 import com.peachfive.peachtalk.subscription.service.SubscriptionStartService;
+import com.peachfive.peachtalk.subscription.service.UsageService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,15 +27,18 @@ public class SubscriptionController {
     private final SubscriptionService subscriptionService;
     private final SubscriptionStartService subscriptionStartService;
     private final SubscriptionCancelService subscriptionCancelService;
+    private final UsageService usageService;
     private final MemberAccessChecker memberAccessChecker;
 
     public SubscriptionController(SubscriptionService subscriptionService,
                                   SubscriptionStartService subscriptionStartService,
                                   SubscriptionCancelService subscriptionCancelService,
+                                  UsageService usageService,
                                   MemberAccessChecker memberAccessChecker) {
         this.subscriptionService = subscriptionService;
         this.subscriptionStartService = subscriptionStartService;
         this.subscriptionCancelService = subscriptionCancelService;
+        this.usageService = usageService;
         this.memberAccessChecker = memberAccessChecker;
     }
 
@@ -50,6 +55,13 @@ public class SubscriptionController {
     public ResponseEntity<MySubscriptionResponse> getMySubscription(@AuthenticationPrincipal LoginMember loginMember) {
         memberAccessChecker.checkUsable(loginMember.memberId());
         return ResponseEntity.ok(subscriptionService.getMySubscription(loginMember.memberId()));
+    }
+
+    // SUB-3 오늘 사용량 조회 (S15P31C109-222)
+    @GetMapping("/me/usage")
+    public ResponseEntity<TodayUsageResponse> getTodayUsage(@AuthenticationPrincipal LoginMember loginMember) {
+        memberAccessChecker.checkUsable(loginMember.memberId());
+        return ResponseEntity.ok(usageService.getTodayUsage(loginMember.memberId()));
     }
 
     // SUB-5 구독 해지 (요청 본문 없음). 응답은 내 구독 조회(SUB-2)와 같은 모양

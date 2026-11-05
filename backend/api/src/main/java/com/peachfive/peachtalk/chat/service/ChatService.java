@@ -19,10 +19,14 @@ import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.subscription.entity.UsageType;
+import com.peachfive.peachtalk.subscription.service.UsageService;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
@@ -33,6 +37,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class ChatService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     // FastAPI에 보낼 대화 이력 개수: 최근 20턴(메시지 40개). S15P31C109-118 계약
     private static final int AI_HISTORY_LIMIT = 40;
@@ -45,11 +51,12 @@ public class ChatService {
     private final ChatReadService chatReadService;
     private final ChatReplyLock chatReplyLock;
     private final AiClient aiClient;
+    private final UsageService usageService;
 
     public ChatService(CharacterRepository characterRepository, CharacterGroupRepository characterGroupRepository,
                        MessageRepository messageRepository, MemberRepository memberRepository,
                        ConversationService conversationService, ChatReadService chatReadService,
-                       ChatReplyLock chatReplyLock, AiClient aiClient) {
+                       ChatReplyLock chatReplyLock, AiClient aiClient, UsageService usageService) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
         this.messageRepository = messageRepository;
@@ -58,6 +65,7 @@ public class ChatService {
         this.chatReadService = chatReadService;
         this.chatReplyLock = chatReplyLock;
         this.aiClient = aiClient;
+        this.usageService = usageService;
     }
 
     public SendMessageResponse sendMessage(Long memberId, Long characterId, SendMessageRequest request) {
@@ -83,33 +91,70 @@ public class ChatService {
         Optional<Message> retried = messageRepository
                 .findByConversationIdAndClientMessageId(conversation.getId(), request.clientMessageId());
         if (retried.isPresent()) {
-            return retry(memberId, character, conversation, retried.get(), request.clientMessageId());
+            return retry(memberId, character, conversation, retried.get(), request);
         }
-        Message userMessage = messageRepository.save(
-                Message.user(conversation.getId(), request.text(), request.clientMessageId()));
-        return answer(memberId, character, conversation, userMessage, request.clientMessageId());
+        return chargeAndAnswer(memberId, character, conversation, null, request);
     }
 
     // 재시도 처리 (설계 문서 2절 표). 사용자 메시지는 다시 저장하지 않는다
-    // - 차단된 메시지: 다시 검사하지 않고 저장된 차단 결과로 응답
-    // - 바로 뒤에 AI 답변이 있음: FastAPI를 부르지 않고 저장된 두 메시지로 응답 (처음 성공했을 때와 같은 본문)
+    // - 차단된 메시지: 다시 검사하지 않고 저장된 차단 결과로 응답 (차감 없음)
+    // - 바로 뒤에 AI 답변이 있음: FastAPI를 부르지 않고 저장된 두 메시지로 응답 (처음 성공했을 때와 같은 본문, 차감 없음)
     // - 답변 없음(지난번 시간 초과·오류): 같은 메시지 ID로 FastAPI만 다시 호출. ID가 같아야 기억 작업이 중복되지 않는다
+    //   지난번 실패 때 환불됐으므로 다시 차감한다
     private SendMessageResponse retry(Long memberId, Character character, Conversation conversation,
-                                      Message userMessage, String clientMessageId) {
+                                      Message userMessage, SendMessageRequest request) {
         if (userMessage.getStatus() == MessageStatus.BLOCKED) {
             throw new BusinessException(ErrorCode.MESSAGE_BLOCKED);
         }
         Optional<Message> next = messageRepository
                 .findFirstByConversationIdAndIdGreaterThanOrderByIdAsc(conversation.getId(), userMessage.getId());
         if (next.isPresent() && next.get().getRole() == MessageRole.ASSISTANT) {
-            return toResponse(clientMessageId, character.getId(), userMessage, next.get());
+            int remaining = usageService.getRemaining(memberId, UsageType.CHAT);
+            return toResponse(request.clientMessageId(), character.getId(), userMessage, next.get(), remaining);
         }
-        return answer(memberId, character, conversation, userMessage, clientMessageId);
+        return chargeAndAnswer(memberId, character, conversation, userMessage, request);
+    }
+
+    // 하루 대화 한도 차감 → (새 메시지면) 사용자 메시지 저장 → FastAPI 답변 (S15P31C109-222)
+    // - 차감은 저장 전에 한다: 한도를 넘으면 429이고 사용자 메시지도 남지 않는다
+    // - 정상 답변을 받지 못하면(가드레일 입력·출력 차단, 시간 초과, FastAPI 오류, 그 밖의 오류) 환불한다
+    //   → 정상 답변을 받은 메시지만 1회로 센다
+    // - 차감·환불은 각자 바로 커밋되는 짧은 트랜잭션이라 FastAPI를 기다리는 동안 사용량 행을 잠그지 않는다
+    // existingUserMessage: 재시도면 저장된 사용자 메시지, 새 메시지면 null
+    private SendMessageResponse chargeAndAnswer(Long memberId, Character character, Conversation conversation,
+                                                Message existingUserMessage, SendMessageRequest request) {
+        String usageKey = chatUsageKey(conversation.getId(), request.clientMessageId());
+        int remaining = usageService.charge(memberId, UsageType.CHAT, usageKey);
+        try {
+            Message userMessage = existingUserMessage != null
+                    ? existingUserMessage
+                    : messageRepository.save(
+                            Message.user(conversation.getId(), request.text(), request.clientMessageId()));
+            return answer(memberId, character, conversation, userMessage, request.clientMessageId(), remaining);
+        } catch (RuntimeException e) {
+            refundQuietly(memberId, usageKey, e);
+            throw e;
+        }
+    }
+
+    // 환불이 실패해도(DB 장애 등) 앱에는 원래 오류(차단·시간 초과 등)를 보낸다. 환불 실패는 로그로 남긴다
+    private void refundQuietly(Long memberId, String usageKey, RuntimeException cause) {
+        try {
+            usageService.refund(memberId, UsageType.CHAT, usageKey);
+        } catch (RuntimeException refundError) {
+            log.error("대화 한도 환불 실패 memberId={} key={}", memberId, usageKey, refundError);
+            cause.addSuppressed(refundError);
+        }
+    }
+
+    // 차감 기록의 요청 키. clientMessageId는 대화방 안에서만 고유해서 대화방 ID를 함께 쓴다
+    private static String chatUsageKey(Long conversationId, String clientMessageId) {
+        return "chat:" + conversationId + ":" + clientMessageId;
     }
 
     // FastAPI에 답변을 요청하고 결과를 저장한다
     private SendMessageResponse answer(Long memberId, Character character, Conversation conversation,
-                                       Message userMessage, String clientMessageId) {
+                                       Message userMessage, String clientMessageId, int remainingQuota) {
         AiChatResponse response = aiClient.chat(toAiRequest(memberId, character, userMessage));
         if (AiChatResponse.BLOCKED.equals(response.result())) {
             handleBlocked(response.blocked(), userMessage);
@@ -121,15 +166,16 @@ public class ChatService {
                 response.answer().text(), MessageEmotion.from(response.answer().emotion())));
         chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId()); // 정상 응답 받고 ai 메시지 저장했으면 그 메시지는 읽음 처리
 
-        return toResponse(clientMessageId, character.getId(), userMessage, aiMessage);
+        return toResponse(clientMessageId, character.getId(), userMessage, aiMessage, remainingQuota);
     }
 
     private static SendMessageResponse toResponse(String clientMessageId, Long characterId,
-                                                  Message userMessage, Message aiMessage) {
+                                                  Message userMessage, Message aiMessage, int remainingQuota) {
         return new SendMessageResponse(
                 clientMessageId,
                 ChatMessageResponse.from(userMessage, characterId),
-                ChatMessageResponse.from(aiMessage, characterId));
+                ChatMessageResponse.from(aiMessage, characterId),
+                remainingQuota);
     }
 
     // INPUT: 사용자 메시지를 차단 상태로 바꾼다 (이후 대화 이력에서 빠진다)
