@@ -16,10 +16,11 @@
 	<name>peachtalk</name>
 	<description>PeachTalk backend (parent)</description>
 
-	<!-- common: api·batch가 같이 쓰는 엔티티·리포지토리. api: 메인 API 서버. batch는 선제발화 티켓에서 추가 -->
+	<!-- common: api·batch가 같이 쓰는 엔티티·리포지토리. api: 메인 API 서버. batch: 선제발화 배치 서버 (S15P31C109-277) -->
 	<modules>
 		<module>common</module>
 		<module>api</module>
+		<module>batch</module>
 	</modules>
 
 	<!-- 버전은 여기 한 곳에서만 정한다. 자식은 ${...}로 쓰거나 버전 없이 적는다 -->
