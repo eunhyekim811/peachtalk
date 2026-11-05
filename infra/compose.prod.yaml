@@ -89,11 +89,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *service-logging
 
   ai-worker:
     image: sha256:6b18d3a56255a872213f9b6b24b7a7459bf1f54557fdb3f0c5496ea4350c41ed
@@ -142,11 +138,7 @@ services:
         condition: service_healthy
       ai:
         condition: service_started
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *service-logging
 
 networks:
   data:
