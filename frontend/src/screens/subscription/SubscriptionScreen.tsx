@@ -1,15 +1,16 @@
 import { Text } from '../../components/common/AppText';
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
 } from 'react-native';
-import { SavedCard, SubscriptionPlan } from '../../types/subscription';
+import { useFocusEffect } from '@react-navigation/native';
+import { SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
-import { subscriptionService } from '../../services/subscriptionService';
+import { describeSubscribeError, subscriptionService } from '../../services/subscriptionService';
+import { clearPaymentPending, hasPendingPayment } from '../../services/paymentPending';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -18,48 +19,73 @@ import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 
+// 구독 멤버십: 플랜 목록과 현재 플랜. 유료 플랜을 고르면 결제 수단 선택 화면(SubscriptionCheckout)으로 이동한다 (S15P31C109-289)
 export const SubscriptionScreen: React.FC = () => {
   const navigation = useNavigation();
   const { currentPlan, setCurrentPlan } = useApp();
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
-  const [selectedPlanForCheckout, setSelectedPlanForCheckout] = useState<SubscriptionPlan | null>(null);
-  const [isConfirmVisible, setIsConfirmVisible] = useState(false);
+  const [isCancelConfirmVisible, setIsCancelConfirmVisible] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [cards, setCards] = useState<SavedCard[]>([]);
-  const [selectedCard, setSelectedCard] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const paymentLock = useRef(false);
+  const [isPaymentPending, setIsPaymentPending] = useState(hasPendingPayment);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const cancelLock = useRef(false);
+
+  // 현재 플랜을 다시 불러온다. 유료 플랜이 확인되면 "결제 확인 중" 안내를 지운다
+  const refreshSubscription = async () => {
+    const current = await subscriptionService.getMySubscription();
+    setCurrentPlan(current.planCode);
+    if (current.planCode !== 'FREE') clearPaymentPending();
+    setIsPaymentPending(hasPendingPayment());
+  };
 
   useEffect(() => {
-    Promise.all([subscriptionService.getPlans(), subscriptionService.getMySubscription(), subscriptionService.getCards()])
-      .then(([list, current, savedCards]) => { setPlans(list); setCurrentPlan(current.planCode); setCards(savedCards); })
+    subscriptionService.getPlans()
+      .then(setPlans)
       .catch((failure) => setLoadError(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.'));
   }, []);
+
+  // 처음 들어올 때와 결제 수단 선택 화면에서 돌아올 때마다 현재 플랜을 다시 불러온다
+  useFocusEffect(useCallback(() => {
+    refreshSubscription().catch((failure) => setLoadError(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.'));
+  }, []));
+
+  const handleCheckStatus = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await refreshSubscription();
+      alert(hasPendingPayment() ? '아직 결제 결과가 반영되지 않았어요. 잠시 후 다시 확인해 주세요.' : '구독 상태를 확인했어요.');
+    } catch (failure) {
+      alert(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const handleSelectPlan = (plan: SubscriptionPlan) => {
     if (plan.id === currentPlan) {
       alert('현재 이용 중인 멤버십 플랜입니다.');
       return;
     }
-    if (plan.id !== 'FREE' && !selectedCard) { alert('결제할 카드를 선택해주세요. 새 카드 등록은 준비 중입니다.'); return; }
-    setSelectedPlanForCheckout(plan);
-    setIsConfirmVisible(true);
+    // FREE 선택은 지금 해지로 처리한다 (290에서 별도 해지 버튼으로 분리 예정)
+    if (plan.id === 'FREE') { setIsCancelConfirmVisible(true); return; }
+    navigation.navigate('SubscriptionCheckout', { planCode: plan.id });
   };
 
-  const handleConfirmSubscribe = async () => {
-    if (!selectedPlanForCheckout || (selectedPlanForCheckout.id !== 'FREE' && !selectedCard) || paymentLock.current) return;
-    paymentLock.current = true;
+  const handleConfirmCancel = async () => {
+    if (cancelLock.current) return;
+    cancelLock.current = true;
     setIsProcessing(true);
-
     try {
-      const res = await subscriptionService.requestSubscribe(selectedPlanForCheckout.id, selectedCard || undefined);
+      const res = await subscriptionService.requestSubscribe('FREE');
       setCurrentPlan(res.subscription.planCode);
-      setIsConfirmVisible(false);
+      setIsCancelConfirmVisible(false);
       alert(res.message);
-    } catch (err: any) {
-      alert(err?.message || '결제 처리에 실패했습니다.');
+    } catch (failure) {
+      alert(describeSubscribeError(failure).message);
     } finally {
-      paymentLock.current = false;
+      cancelLock.current = false;
       setIsProcessing(false);
     }
   };
@@ -81,11 +107,16 @@ export const SubscriptionScreen: React.FC = () => {
         </View>
 
         {loadError && <Text accessibilityRole="alert">{loadError}</Text>}
-        {cards.map((card) => <TouchableOpacity key={card.cardId} onPress={() => setSelectedCard(card.cardId)} accessibilityRole="radio"
-          accessibilityState={{ selected: selectedCard === card.cardId }} style={styles.planCard}>
-          <Text>{selectedCard === card.cardId ? '●' : '○'} {card.company} {card.maskedNumber}</Text>
-        </TouchableOpacity>)}
-        {!cards.length && <Text>새 카드 등록은 준비 중입니다. 등록된 카드가 있으면 선택 후 구독할 수 있습니다.</Text>}
+        {isPaymentPending && (
+          <View style={styles.pendingBox} accessibilityRole="alert">
+            <Text style={styles.pendingTitle}>결제 결과를 확인하고 있어요</Text>
+            <Text style={styles.pendingText}>
+              결제가 승인됐다면 최대 1시간 안에 구독에 자동으로 반영돼요. 중복 결제를 막기 위해 다시 결제하기 전에 상태를 먼저 확인해 주세요.
+            </Text>
+            <PrimaryButton title="구독 상태 다시 확인" variant="secondary" size="sm" isLoading={isRefreshing}
+              onPress={handleCheckStatus} style={styles.pendingButton} />
+          </View>
+        )}
 
         {/* 플랜 카드 목록 (Free, Pro, Max) */}
         {plans.map((plan) => {
@@ -141,16 +172,14 @@ export const SubscriptionScreen: React.FC = () => {
       </ScrollView>
 
       <ConfirmDialog
-        visible={isConfirmVisible}
+        visible={isCancelConfirmVisible}
         title="멤버십 변경 확인"
-        message={selectedPlanForCheckout?.id === 'FREE'
-          ? '자동 갱신을 해지하시겠습니까? 남은 유료 이용 기간에는 기존 플랜이 유지됩니다.'
-          : `${selectedPlanForCheckout?.name} (${selectedPlanForCheckout?.priceText})을 선택한 카드로 결제하고 자동 갱신 구독을 시작하시겠습니까?`}
-        confirmText="구독 진행"
+        message="자동 갱신을 해지하시겠습니까? 남은 유료 이용 기간에는 기존 플랜이 유지됩니다."
+        confirmText="해지하기"
         cancelText="취소"
-        onConfirm={handleConfirmSubscribe}
+        onConfirm={handleConfirmCancel}
         isLoading={isProcessing}
-        onCancel={() => { if (!isProcessing) setIsConfirmVisible(false); }}
+        onCancel={() => { if (!isProcessing) setIsCancelConfirmVisible(false); }}
       />
     </View>
   );
@@ -180,6 +209,26 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     color: colors.textSecondary,
     marginTop: 4,
+  },
+  pendingBox: {
+    backgroundColor: colors.peachLight,
+    borderRadius: 14,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  pendingTitle: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  pendingText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    marginTop: 4,
+    lineHeight: 19,
+  },
+  pendingButton: {
+    marginTop: spacing.sm,
   },
   planCard: {
     backgroundColor: '#FFFFFF',

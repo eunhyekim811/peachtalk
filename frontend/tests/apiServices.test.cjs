@@ -278,6 +278,62 @@ test('subscription wrappers use actual routes and require explicit billing autho
   assert.equal(cancelled.subscription.planCode, 'PRO'); // 남은 유료 기간을 임의로 FREE로 바꾸지 않는다.
 });
 
+test('new card subscription sends the order customerKey with the authKey and waits longer than normal requests', async () => {
+  const calls = [];
+  // 모든 응답을 30ms 늦춘다. 중간에 끊기면(abort) 실제 fetch처럼 실패한다
+  const slow = (data, signal) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(response(data)), 30);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('aborted')); }, { once: true });
+  });
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/payments/orders')) return slow({ orderId: 'order-9', orderName: 'Max', planCode: 'MAX', amount: 14900, customerKey: 'cus_test_9' }, options.signal);
+    return slow(current, options.signal);
+  });
+  const sub = h.load('src/services/subscriptionService.ts');
+  const ready = await sub.subscriptionService.createOrder('MAX');
+  h.config.API_CONFIG.timeoutMs = 5; // 일반 요청은 30ms 응답을 못 기다린다
+  await assert.rejects(sub.subscriptionService.getMySubscription(), { code: 'REQUEST_TIMEOUT' });
+  assert.equal(sub.START_SUBSCRIPTION_TIMEOUT_MS, 60000);
+  const subscription = await sub.subscriptionService.subscribeWithNewCard(ready, 'auth-key-1'); // 구독 시작은 별도 대기 시간
+  assert.equal(subscription.planCode, 'PRO');
+  const start = calls.find((call) => call.url.endsWith('/subscriptions'));
+  assert.deepEqual(JSON.parse(start.options.body), { orderId: 'order-9', customerKey: 'cus_test_9', authKey: 'auth-key-1' });
+  const before = calls.length;
+  await assert.rejects(sub.subscriptionService.subscribeWithNewCard(ready, ' '));
+  assert.equal(calls.length, before); // 빈 authKey는 서버로 보내지 않는다
+});
+
+test('saved card subscription creates an order and starts with the card id', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/payments/orders')) return response({ orderId: 'order-2', orderName: 'Pro', planCode: 'PRO', amount: 9900, customerKey: 'cus_2' });
+    return response(current);
+  });
+  const sub = h.load('src/services/subscriptionService.ts').subscriptionService;
+  await sub.subscribeWithSavedCard('PRO', '7');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { planCode: 'PRO' });
+  assert.deepEqual(JSON.parse(calls[1].options.body), { orderId: 'order-2', cardId: '7' });
+});
+
+test('subscribe errors are grouped by how the screen should react', async () => {
+  const h = createServices();
+  const { describeSubscribeError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  const kind = (code, status) => describeSubscribeError(new ApiError(code, 'server message', status)).kind;
+  assert.equal(kind('PAYMENT_FAILED', 402), 'cardRejected');
+  assert.equal(kind('PG_UNAVAILABLE', 502), 'pending');
+  assert.equal(kind('REQUEST_TIMEOUT'), 'pending');
+  assert.equal(kind('NETWORK_ERROR'), 'pending');
+  assert.equal(kind('ALREADY_SUBSCRIBED', 409), 'alreadySubscribed');
+  assert.equal(kind('VALIDATION_FAILED', 400), 'restart');
+  assert.equal(kind('ORDER_NOT_FOUND', 404), 'restart');
+  const other = describeSubscribeError(new ApiError('PLAN_NOT_FOUND', '플랜을 찾을 수 없습니다.', 404));
+  assert.deepEqual(other, { kind: 'other', message: '플랜을 찾을 수 없습니다.' });
+  assert.equal(describeSubscribeError('oops').kind, 'other');
+});
+
 test('unimplemented pages keep mock data without calling a fabricated endpoint', async () => {
   const h = createServices();
   const report = await h.load('src/services/reportService.ts').reportService.reportMessage({ messageId: 'mock-message' });

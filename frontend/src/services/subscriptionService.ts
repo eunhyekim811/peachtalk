@@ -1,7 +1,37 @@
 import type { MySubscription, PaymentHistoryItem, PaymentOrder, PlanTier, SavedCard, StartSubscription, SubscriptionPlan } from '../types/subscription';
-import { apiRequest, unsupported } from './apiClient';
+import { ApiError, apiRequest, unsupported } from './apiClient';
 import { id, invalidResponse, record, string } from './apiValidation';
 import { MOCK_PAYMENT_HISTORY } from '../mocks/user';
+
+// 구독 시작은 서버가 토스에 빌링키 발급·결제를 차례로 요청한다 (토스 읽기 대기 각 60초).
+// 앱이 먼저 시간 초과로 끊어도 결제는 서버에서 계속될 수 있으므로 "결제 확인 중"으로 안내한다
+export const START_SUBSCRIPTION_TIMEOUT_MS = 60000;
+
+// 구독 시작(주문 생성 포함) 실패를 화면 처리 방식별로 나눈다 (S15P31C109-289)
+// - cardRejected: 카드 거절. 다른 카드로 새 주문부터 다시
+// - pending: 결과를 알 수 없음(토스 장애·시간 초과·연결 끊김). 서버가 나중에 결과를 반영하므로(233) 바로 재결제하지 않는다
+// - alreadySubscribed: 이미 유료 구독 중. 구독 정보를 다시 불러온다
+// - restart: 주문 만료(30분)·주문 없음·결제 정보 불일치. 처음부터 다시
+// - other: 그 밖의 오류. 서버 메시지를 보여 준다
+export type SubscribeErrorKind = 'cardRejected' | 'pending' | 'alreadySubscribed' | 'restart' | 'other';
+
+export function describeSubscribeError(error: unknown): { kind: SubscribeErrorKind; message: string } {
+  const code = error instanceof ApiError ? error.code : '';
+  const status = error instanceof ApiError ? error.status : undefined;
+  if (code === 'PAYMENT_FAILED') {
+    return { kind: 'cardRejected', message: '카드 결제가 승인되지 않았어요. 다른 카드로 다시 시도해 주세요.' };
+  }
+  if (code === 'PG_UNAVAILABLE' || code === 'REQUEST_TIMEOUT' || code === 'NETWORK_ERROR') {
+    return { kind: 'pending', message: '결제 결과를 확인하고 있어요. 결제가 승인됐다면 잠시 후 구독에 자동으로 반영돼요. 다시 결제하지 말고 나중에 구독 화면에서 확인해 주세요.' };
+  }
+  if (code === 'ALREADY_SUBSCRIBED') {
+    return { kind: 'alreadySubscribed', message: '이미 유료 플랜을 이용 중이에요.' };
+  }
+  if (code === 'ORDER_NOT_FOUND' || (status === 400 && code === 'VALIDATION_FAILED')) {
+    return { kind: 'restart', message: '결제 정보가 만료되었어요. 처음부터 다시 시도해 주세요.' };
+  }
+  return { kind: 'other', message: error instanceof Error && error.message ? error.message : '결제 처리에 실패했어요.' };
+}
 
 const planCode = (value: unknown): PlanTier => ['FREE', 'PRO', 'MAX'].includes(string(value)) ? value as PlanTier : invalidResponse();
 const date = (value: unknown) => value === null ? null : string(value);
@@ -45,7 +75,18 @@ export const subscriptionService = {
       amount: data.amount, customerKey: string(data.customerKey) };
   },
   async startSubscription(input: StartSubscription): Promise<MySubscription> {
-    return parseSubscription(await apiRequest('/subscriptions', { method: 'POST', json: input }));
+    return parseSubscription(await apiRequest('/subscriptions', { method: 'POST', json: input, timeoutMs: START_SUBSCRIPTION_TIMEOUT_MS }));
+  },
+  // 저장 카드로 구독 시작: 주문 생성 → 구독 시작(cardId)
+  async subscribeWithSavedCard(code: PlanTier, cardId: string): Promise<MySubscription> {
+    const order = await this.createOrder(code);
+    return this.startSubscription({ orderId: order.orderId, cardId: id(cardId) });
+  },
+  // 새 카드로 구독 시작: 주문(createOrder)의 customerKey로 토스 카드 등록창을 연 뒤, 돌려받은 authKey로 호출한다
+  // authKey는 한 번만 쓸 수 있으므로 실패해도 같은 값으로 다시 부르지 않는다 (다시 시도는 새 주문부터)
+  async subscribeWithNewCard(order: PaymentOrder, authKey: string): Promise<MySubscription> {
+    if (!authKey.trim()) return invalidResponse();
+    return this.startSubscription({ orderId: order.orderId, customerKey: order.customerKey, authKey });
   },
   async cancelSubscription(): Promise<MySubscription> {
     return parseSubscription(await apiRequest('/subscriptions/me/cancel', { method: 'POST' }));
@@ -67,9 +108,8 @@ export const subscriptionService = {
       const subscription = await this.cancelSubscription();
       return { success: true, message: '자동 갱신을 해지했습니다. 남은 이용 기간에는 기존 플랜이 유지됩니다.', subscription };
     }
-    if (!cardId) return unsupported('결제할 카드를 선택해주세요. 새 카드 등록은 준비 중입니다.');
-    const order = await this.createOrder(code);
-    const subscription = await this.startSubscription({ orderId: order.orderId, cardId: id(cardId) });
+    if (!cardId) return unsupported('결제할 카드를 선택해주세요.');
+    const subscription = await this.subscribeWithSavedCard(code, cardId);
     return { success: true, message: '구독이 처리되었습니다.', subscription };
   },
   async getPaymentHistory(): Promise<PaymentHistoryItem[]> {
