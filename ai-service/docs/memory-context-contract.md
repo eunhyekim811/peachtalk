@@ -248,7 +248,7 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 
 | 항목 | 확인 내용 | 근거 |
 | --- | --- | --- |
-| 재시도 때 메시지 ID | 같은 `clientMessageId`는 사용자 메시지를 한 번만 저장하고(대화방 × clientMessageId 고유 인덱스), 답변이 이미 있으면 FastAPI를 다시 부르지 않는다. 답변이 없을 때만 **같은 메시지 ID**로 FastAPI를 다시 부른다. 기억 작업은 (user, character, message) 유일이라 두 번째 호출은 기존 행을 돌려받는다(`existing=true`). `request_id`는 비워 둔다 | -216 설계(오양호, 구현 전). `jobs.register_job` 유일 제약, `mark_queued`는 registered가 아니면 건드리지 않음 |
+| 재시도 때 메시지 ID | 같은 `clientMessageId`는 사용자 메시지를 한 번만 저장하고(대화방 × clientMessageId 고유 인덱스), 답변이 이미 있으면 FastAPI를 다시 부르지 않는다. 답변이 없을 때만 **같은 메시지 ID**로 FastAPI를 다시 부른다. 기억 작업은 (user, character, message) 유일이라 두 번째 호출은 기존 행을 돌려받는다(`existing=true`). `request_id`는 비워 둔다 | -216 설계(오양호). `jobs.register_job` 유일 제약, `mark_queued`는 registered가 아니면 건드리지 않음. **-263 실측(2026-11-05)으로 확인**: 같은 ID 재전송·실패 뒤 재시도·생성 중 409 세 경우 모두 작업 행 하나(`eval/results/retry-memory-job-check-2026-11-05.md`) |
 | `queued` 전환 주체 | FastAPI가 응답 직전에 스스로 `BackgroundTasks`로 `mark_queued_later`를 부른다. Spring의 저장 완료 신호는 없다. 응답 뒤 3~6초에 전환됐다 | -151 `app/persona/chat_service.py`, -241 재생 5/5 턴 |
 | "최근 20턴"의 정의 | 상태가 정상(`NORMAL`)인 메시지만(차단 제외), 메시지 ID 오름차순, 최대 40개(Spring `AI_HISTORY_LIMIT` = FastAPI `MAX_HISTORY_MESSAGES`), 대화방을 열 때 Spring이 넣는 캐릭터 첫인사(assistant)를 포함. 쌍 완결은 요구하지 않는다(출력 차단 뒤 user가 연속될 수 있음). 시각은 시간대가 붙은 ISO 문자열 | Spring `ChatService.toAiRequest`, FastAPI `ChatRequest.validate_messages`, -241 요청 본문 |
 | ID 타입과 순서 | `userId`·`characterId`·메시지 `id`는 Spring `Long` → BIGINT. 이력 순서는 Spring 쿼리가 ID 기준으로 보장하고 FastAPI도 ID로만 순서를 검사한다(시각은 쓰지 않음) | Spring `AiChatRequest`, FastAPI `PositiveId` |
