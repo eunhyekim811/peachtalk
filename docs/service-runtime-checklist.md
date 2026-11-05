@@ -6,6 +6,13 @@
 - 2026-10-26 참조 갱신: [현재 Jira 스토리 기준](../infra/docs/jira-story-map.md). 최초 소스·실행 결과의 날짜는 보존하며 현재 상태는 Jira를 따른다. 66·67·68·114·115·116번은 Jira 완료 상태이고 MR !36·!49·!51은 dev에 병합됐다.
 - EC2 수령 완료. 서버 점검은 161·163·164번, 호스트 환경은 165~167번, 서비스별 배포·연결은 168~178번에서 각 선행 조건에 따라 진행한다.
 
+## 현재 서버 설정 기준 — 2026-11-05
+
+- BE는 Maven 멀티모듈이며 API 설정 예시는 [api/.env.example](../backend/api/.env.example), 실행 명령은 [BE README](../backend/README.md)를 따른다. 루트 backend에서 Maven Wrapper를 실행한다. public Flyway V1~V10 파일은 저장소 확인 범위이며 운영 적용 결과와 구분한다.
+- [서버 Compose 운영 안내](../infra/deploy/README.md)의 prod 및 외부 backend.properties 주입 구성을 사용한다. DB·Redis 인증 입력과 실제 기동·접속 검증을 구분하며, 로컬 REDIS_HOST/PORT를 운영 인증 계약으로 대체하지 않는다.
+- 서버 기동에는 JWT 키와 BILLING_KEY_SECRET이 필요하다. 실제 토스페이먼츠 빌링키 결제 선택 시 PAYMENT_GATEWAY=toss와 TOSS_SECRET_KEY가 필요하며, fake 동작은 실제 결제 검증이 아니다. 회원 이미지 S3 설정과 후속 TTS 음성 저장은 별개다.
+- 아키텍처 v4에 BE–AI POST /chat 계약과 실연동 이력이 있다. 최신 이미지의 서버 경로 재검증 및 서버 간 인증은 172번에서 별도로 확인한다.
+
 ## 1. 기존 자료와 출처
 
 | 자료 | 내용·현재 기준 |
@@ -13,7 +20,7 @@
 | [아키텍처 MD](architecture/architecture_latest.md), [팀 담당표](team.md) | v3, API·Batch public 소유/AI ai 소유. Batch는 별도 실행 단위 |
 | [BE README](../backend/README.md), [로컬 DB 안내](../backend/docs/local-db-setup.md) | 메인 API 실행·정상 상태. 일부 오래된 설명은 아래 주의사항 참고 |
 | [AI 인수 기록](../infra/docs/ai-runtime-handoff.md), [AI README](../ai-service/README.md) | 팀 Python 합의·외부 API·마이그레이션·실행 명령 |
-| [BE 환경변수](../backend/.env.example), [AI 환경변수](../ai-service/.env.example) | 이름·로컬 예시. 실제 비밀값 수령과 구분 |
+| [BE 환경변수](../backend/api/.env.example), [AI 환경변수](../ai-service/.env.example) | 이름·로컬 예시. 실제 비밀값 수령과 구분 |
 | [FE 실행 안내](../frontend/docs/README.md), [FE 설정](../frontend/src/services/apiConfig.ts), [FE 환경변수](../frontend/.env.example) | Expo 실행과 공개 API 주소 설정. useMock=true |
 | [현재 dev Compose](../infra/compose.local.yaml) | DB·Redis·AI·BE 통합 정의. 67번 a425077은 115번을 통해 dev에 반영됨 |
 | [67번 MR !48](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/48) | a425077, AI·BE Dockerfile·local Compose, prod 빈 준비 파일, 사용자 로컬 검증 결과. 현재 Merged |
@@ -41,8 +48,8 @@
 | 설정 이름 | DB_HOST, DB_PORT, DB_NAME, DB_USERNAME, DB_PASSWORD, REDIS_HOST, REDIS_PORT, SPRING_PROFILES_ACTIVE | APP_ENV, DATABASE_URL, APP_TIMEZONE, GMS_API_KEY, GMS_BASE_URL | 필수 환경변수·주입/활성화 조건 대기 |
 | 포트·연결 | 8080, /api. !48은 내부 db:5432·redis:6379 | 8000. !48 DATABASE_URL 호스트 db:5432 | 서버 포트 필요 여부·실행 트리거 대기 |
 | 정상 상태 | /api/health → HTTP 200·status UP. 서버 생존이며 Redis 기능 성공 아님 | /health → status ok. /health/db는 DB·vector·ai schema 상태 | 실행 결과·완료/실패 판정 방법 대기 |
-| 초기화 | 기존 Flyway, public. 새 dev V1~V3 제공됨. 별도 수동 초기화 불필요 답변 확보 | 기존 Alembic upgrade head, current. ai/확장/메모리 테이블 담당자 코드 | public 사용 방향 확보. Batch 고유 명령·설정은 대기 |
-| 외부/내부 호출 | AI 대화 요청·결제 검증은 아키텍처 방향. 실제 API/변수 계약은 구현에 따라 인수 | GMS 외부 API, 추가 모델/GPU/OS 패키지 없음 답변 확보. 현재 채팅 경로의 TTS/S3는 후속 | 계획 생성·저장→FastAPI 메시지 요청→FCM 발송. 실제 접속 설정 대기 |
+| 초기화 | Flyway public. 현재 dev에 V1~V10 파일 제공. 별도 수동 초기화 불필요 답변 확보 | 기존 Alembic upgrade head, current. ai/확장/메모리 테이블 담당자 코드 | public 사용 방향 확보. Batch 고유 명령·설정은 대기 |
+| 외부/내부 호출 | POST /chat 계약·실연동 이력 확보. 토스페이먼츠 빌링키 결제·서버 입력은 아래 현재 설정 기준 참고 | GMS 외부 API, 추가 모델/GPU/OS 패키지 없음 답변 확보. 현재 채팅 경로의 TTS/S3는 후속 | 계획 생성·저장→FastAPI 메시지 요청→FCM 발송. 실제 접속 설정 대기 |
 | 중지·재시작 | 컨테이너는 Compose stop/up. 상태·DB 업무 기능 정상 판정은 담당자 산출물 기준 | 마이그레이션을 시작 시 자동 실행하지 않음. 종료 시 비동기 기억 처리 보장까지 미검증 | 실행 주기·트리거·중복 실행 방지·중단/재시작 주의사항 대기 |
 
 ## 3. 저장·네트워크·설정 주입
@@ -67,7 +74,7 @@
 - dev 5e44ab7에 backend README 및 Flyway V1 회원/약관·V2 구독/결제·V3 플랜 seed가 추가됐다. 과거 .gitkeep만 존재/No migrations found 설명과 Jenkins #1·67 로컬 결과를 최신 SQL 적용 완료로 사용하지 않는다.
 - 새 SQL의 테이블 목록·초기화 방식을 담당자에게 다시 물을 필요는 없다. 기존 파일을 그대로 사용한다. 115번 최신 CI의 전체 테스트·이미지 빌드 SUCCESS 기록은 확보했으며 실제 로컬/서버 DB의 적용 상태까지 동일하다고 해석하지 않는다.
 - backend/docs의 public 최종 확인 필요는 기존 담당자 답변·설정·최신 아키텍처로 해소됐다. Redis 호스트 포트 공개 설명은 PC 직접 실행 예시이며 Docker 방향에서는 불필요하다.
-- AI README의 compose.yaml 참조·public 읽기 허용은 !48 파일 정리/아키텍처 v3와 불일치한다. 담당자 문서를 임의 수정하지 않고 최신 기준과 차이를 기록한다.
+- 과거 AI README의 compose.yaml 참조·public 읽기 허용 문구는 현재 기준이 아니다. 서버 실행은 아래 운영 안내, DB 접근은 아키텍처 v4의 ai 스키마 책임을 따른다.
 - !48 로컬 AI /health/db: 연결 성공이나 pgvector null·ai_schema false로 AI 마이그레이션 미적용. Jenkins 임시 DB의 Alembic 적용 성공과 별개다.
 
 ## 6. 부족한 정보만 정리

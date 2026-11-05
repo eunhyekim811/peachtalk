@@ -24,16 +24,17 @@ docker compose -f ./infra/compose.local.yaml config --services
 | [저장소 로컬 Compose](../compose.local.yaml) | 각 PC 로컬 검증, 67번 입력 반영 완료 | db·redis·ai·backend |
 | 과거 dev 5e44ab7의 compose.local.yaml | AI·BE 추가 전 스냅샷으로 현재 dev와 구분 | db·redis만 있음 |
 | MR !48의 compose.local.yaml | 현재 dev에 포함된 67번 원본 입력과 두 Dockerfile | db·redis·ai·backend. config --services에 네 이름이 나오는지 먼저 확인 |
-| MR !48의 compose.prod.yaml | EC2용 준비 파일, services:{} | 배포 불가. config/build/up 안내 대상 아님 |
+| [서버 Compose](../deploy/README.md) | EC2 배치·검사·기동 절차 | DB·Redis·AI·BE, 실제 적용은 운영 안내 기준 |
+| MR !48의 compose.prod.yaml | 과거 EC2 준비 파일, services:{} | 현재 실행 대상 아님 |
 | 115번 CI 구성 | [MR !40](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/40)의 infra/ci/README.md 및 run.sh | 폐기되는 CI DB와 테스트. local을 CI 정리 명령으로 삭제하지 않음 |
 
-local과 prod를 여러 -f로 병합하지 않는다. EC2는 수령했지만 채원 방침에 따라 서버 설정은 사전 작업 후 수행한다. !48 README/prod 주석의 서버 미수령 문구는 과거 기록이며 현재 서버 미수령으로 해석하지 않는다. 실제 서버 배포·HTTPS·레지스트리 이미지 교체 절차는 아직 미검증이다.
+현재 EC2 실행 안내는 [서버 Compose 운영 안내](../deploy/README.md)를 따른다. DB·Redis·AI·BE 구성, 구문 검사 및 기존 이미지 출처 확인이 기록돼 있다. 해당 기록은 최신 dev 이미지 기동, 공용 HTTPS 또는 자동 배포 성공을 뜻하지 않는다. 로컬 구성과 서버 구성은 섞지 않는다.
 
 ## 2. 필수 설정·연결
 
 - DB·Redis 로컬 이미지·볼륨·보존 설정은 Compose와 [인수 문서](db-redis-runtime-handoff.md)를 재사용한다. 명세·정책 인수는 155·156·157번, 실제 서버 기동·복구는 169·177번이다. 로컬 테스트 DB 계정·인증 없는 Redis는 운영용이 아니다.
-- !48은 Compose environment로 BE DB/Redis 연결과 AI DATABASE_URL·APP_ENV·APP_TIMEZONE을 주입한다. backend/.env를 수정해도 컨테이너에 자동 반영되는 구성이 아니다. .env를 이미지에 복사하지 않는다.
-- 기본 호스트 접속: DB 127.0.0.1:5432, AI 127.0.0.1:8000, BE 127.0.0.1:8080. Redis는 호스트 공개 없이 내부 redis:6379, 컨테이너 DB는 db:5432다.
+- !48은 Compose environment로 BE DB/Redis 연결과 AI DATABASE_URL·APP_ENV·APP_TIMEZONE을 주입한다. backend/api/.env를 수정해도 컨테이너에 자동 반영되는 구성이 아니다. .env를 이미지에 복사하지 않는다.
+- 기본 호스트 접속: DB 127.0.0.1:5432, AI 127.0.0.1:8000, BE 127.0.0.1:8080. Redis는 로컬 호스트 127.0.0.1:6379와 Compose 내부 redis:6379로 구분하며, EC2에는 호스트 포트를 게시하지 않는다. 컨테이너 DB는 db:5432다.
 - 포트 충돌 시 Git Bash에서 DB_PORT=15432, AI_PORT=18000, BACKEND_PORT=18080처럼 해당 명령 앞에 지정할 수 있다. 예시 값이며 팀 기본 포트를 변경하는 합의가 아니다. 아래 HTTP 확인 주소도 실제 게시 포트에 맞춘다. 각 후속 Compose 명령에도 같은 환경값을 유지한다.
 - 실제 GMS/TTS/S3 키·Batch 실행·관리자 웹 산출물은 여기서 임의 설정하지 않는다. BE [실행 자료](../../backend/docs/local-db-setup.md), AI [README](../../ai-service/README.md)를 따른다.
 

@@ -24,7 +24,7 @@
 | URL 경로 | Base URL에 /api 포함, API 계약의 개별 경로는 /api를 제외한 상대 경로 | [API 계약 2절](../../frontend/docs/api/API_CONTRACT.md). /api를 중복 붙이지 않도록 기존 계약을 사용 |
 | 공개 변수 | .env.example은 앱에 포함되는 공개 변수라고 명시하며 비밀값 입력 금지 | .env.example. 앱에 DB·Redis·GMS 키를 전달하지 않음 |
 | 현재 API 연동 상태 | useMock=true, authService 등 HTTP 호출은 주석 예시. useMock=false만으로 실제 연동되지 않음 | [연동 가이드](../../frontend/docs/api/API_INTEGRATION_GUIDE.md), apiConfig.ts·authService.ts. FE 구현 상태이며 인프라가 대신 수정하지 않음 |
-| 관리자 웹 방향 | React 정적 파일을 Nginx /admin으로 제공, 관리자 웹은 메인 API 호출 | [최신 아키텍처 v3](../../docs/architecture/architecture_latest.md). 빌드 결과 인수와 구분 |
+| 관리자 웹 방향 | React 정적 파일을 Nginx /admin으로 제공, 관리자 웹은 메인 API 호출 | [최신 아키텍처 v4](../../docs/architecture/architecture_latest.md). 빌드 결과 인수와 구분 |
 | 담당 범위 | FE 골조 우희연, 관리자 페이지 오양호. 각 기능 담당자가 필요한 화면 작성 | [팀 담당표](../../docs/team.md). 관리자 자료는 해당 담당자 기준으로 취합 |
 
 ## 저장소에서 확보하지 못한 배포 입력
