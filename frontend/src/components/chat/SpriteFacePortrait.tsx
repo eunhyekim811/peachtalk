@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import Svg, { Defs, Ellipse, Image as SvgImage, Mask, RadialGradient, Stop } from 'react-native-svg';
 import { getCinemaFaceMotion, type CinemaFaceMotionPreset } from '../../assets/cinemaFaceMotion';
+import { prefetchRemoteFaceImages } from '../../assets/cinemaImageLoading';
 import { NIA_BLINK_DURATION_MS, NIA_BLINK_THRESHOLDS, NIA_MOUTH_BY_MOOD, NIA_BROWS_BY_MOOD, niaFaceMood } from '../../assets/niaFaceMotion';
 
 export function SpriteFacePortrait({ characterId, ...props }: { characterId: string; expression: number; motionEnabled: boolean }) {
@@ -14,23 +15,18 @@ function AnimatedSpriteFace({ expression, motionEnabled, preset }: { expression:
   const browPatch = mood === 'shy' || mood === 'worried' ? preset.browPatches?.[mood] : undefined;
   const browRegions = mood === 'shy' ? preset.shyBrows ?? preset.regions.brows : mood === 'worried' ? preset.worriedBrows ?? preset.regions.brows : preset.regions.brows;
   const [baseLoaded, setBaseLoaded] = useState(false);
-  const [assetsReady, setAssetsReady] = useState(false);
   useEffect(() => {
-    let active = true;
     const sources = new Set([preset.base, preset.silhouette, preset.openEyes, preset.shyFace, preset.shyMouthImage, preset.shyMouthBackground, preset.surprise,
       ...Object.values(preset.browPatches ?? {}).map(patch => patch.source), ...preset.blink, ...Object.values(preset.mouths), ...Object.values(preset.brows)]);
-    Promise.all([...sources].filter(Boolean).map(source => Image.prefetch(Image.resolveAssetSource(source!).uri)))
-      .then(results => { if (active) setAssetsReady(results.every(Boolean)); })
-      .catch(() => { /* The complete base remains visible when a facial asset fails. */ });
-    return () => { active = false; };
+    void prefetchRemoteFaceImages(sources);
   }, [preset]);
   // Keep the full portrait outside Android SVG mask/opacity compositing.
   // Each facial layer owns its SVG surface so mask state cannot affect siblings.
   const eyes = mood === 'surprised' ? preset.surprise : preset.openEyes;
-  return <View style={[styles.fill, { opacity: preset.cleanBase && !(baseLoaded && assetsReady) ? 0 : 1 }]}>
+  return <View style={[styles.fill, { opacity: preset.cleanBase && !baseLoaded ? 0 : 1 }]}>
     <Image source={preset.base} resizeMode="contain" fadeDuration={0} style={[styles.fill, !!preset.silhouette && { opacity: 0 }]} accessible={false} onLoad={() => setBaseLoaded(true)} />
     {preset.silhouette && <SilhouetteBase base={preset.base} silhouette={preset.silhouette} id={`${id}outline`} />}
-    <View style={[StyleSheet.absoluteFill, { opacity: baseLoaded && assetsReady ? 1 : 0 }]} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, { opacity: baseLoaded ? 1 : 0 }]} pointerEvents="none">
     <FaceLayer source={mood === 'shy' && preset.shyFace ? preset.shyFace : preset.brows[NIA_BROWS_BY_MOOD[mood]]}
       regions={browPatch ? browRegions.slice(1) : browRegions} feather={mood === 'worried' && preset.worriedBrows ? 0.86 : mood === 'shy' && preset.shyBrows ? 0.7 : 0.65} id={`${id}brows`} />
     {browPatch && <FaceLayer source={browPatch.source} regions={[browPatch.region]} imageRect={browPatch.rect} rotation={browPatch.rotation} feather={0.9} id={id + 'browPatch'} />}
@@ -39,7 +35,7 @@ function AnimatedSpriteFace({ expression, motionEnabled, preset }: { expression:
     {mood === 'shy' && preset.shyFace && <FaceLayer source={preset.shyMouthImage ?? preset.shyFace}
       regions={preset.shyMouth ?? preset.regions.mouth.map(([x,y,rx,ry]) => [x,y,rx,ry * 0.52] as const)} feather={preset.shyMouth ? 0.8 : 0.64} id={`${id}mouth`} />}
     {eyes && eyes !== preset.base && <FaceLayer source={eyes} regions={preset.regions.eyes} feather={preset.eyeFeather} id={`${id}eyes`} />}
-    <BlinkingEyes preset={preset} motionEnabled={motionEnabled && baseLoaded && assetsReady} id={`${id}blink`} />
+    <BlinkingEyes preset={preset} motionEnabled={motionEnabled && baseLoaded} id={`${id}blink`} />
     {mood === 'shy' && <Blush regions={preset.cheeks ?? []} id={`${id}blush`} />}
     </View>
   </View>;
@@ -56,19 +52,14 @@ const SilhouetteBase = React.memo(function SilhouetteBase({ base, silhouette, id
 });
 function BlinkingEyes({ preset, motionEnabled, id }: { preset: CinemaFaceMotionPreset; motionEnabled: boolean; id: string }) {
   const progress = useRef(new Animated.Value(1)).current;
-  const [ready, setReady] = useState(false);
   useEffect(() => {
-    let active = true;
-    Promise.all(preset.blink.map(source => Image.prefetch(Image.resolveAssetSource(source).uri)))
-      .then(results => { if (active) setReady(results.every(Boolean)); })
-      .catch(() => { /* Keep the open eyes if a frame cannot be loaded. */ });
-    return () => { active = false; };
+    void prefetchRemoteFaceImages(preset.blink);
   }, [preset]);
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     progress.setValue(1);
-    if (!motionEnabled || !ready) return;
+    if (!motionEnabled) return;
     function schedule() {
       timer = setTimeout(() => {
         if (disposed) return;
@@ -81,7 +72,7 @@ function BlinkingEyes({ preset, motionEnabled, id }: { preset: CinemaFaceMotionP
     }
     schedule();
     return () => { disposed = true; clearTimeout(timer); progress.stopAnimation(); progress.setValue(1); };
-  }, [motionEnabled, ready, progress]);
+  }, [motionEnabled, progress]);
   return <View style={StyleSheet.absoluteFill} pointerEvents="none">
     {preset.blink.map((source, index) => {
       const inputRange: number[] = [], outputRange: number[] = [];
