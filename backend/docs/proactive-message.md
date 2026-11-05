@@ -84,8 +84,10 @@ POST /proactive  (이름은 합의)
 
 ## 7. batch 스키마 (277)
 
-- `spring.batch.jdbc.initialize-schema=always`, `spring.batch.jdbc.table-prefix=batch.BATCH_` (뒤의 `BATCH_`를 남겨야 Spring이 치환한다).
-- 스키마 자체는 Spring이 안 만든다. 배치 시작 시 `CREATE SCHEMA IF NOT EXISTS batch`를 먼저 실행 (방법은 277에서 확인). DB 계정은 소유자라 권한 문제 없음.
+- `spring.batch.jdbc.table-prefix=batch.BATCH_`: JobRepository가 SQL에서 쓰는 테이블 이름. 뒤의 `BATCH_`는 Spring Batch 기본 이름이라 남긴다.
+- 메타 테이블 생성 스크립트는 Boot가 `table-prefix`를 반영해 주지 않는다 (Boot 기본 스크립트는 `public`에 만들고, 오류는 `continueOnError`로 조용히 넘어간다 — 277에서 확인). 그래서 Spring Batch의 `schema-postgresql.sql`을 `batch/src/main/resources/db/batch/`에 복사해 맨 위에 `CREATE SCHEMA IF NOT EXISTS batch`를 넣고 테이블·시퀀스 이름에 `batch.`를 붙였다. `spring.batch.jdbc.schema`가 그 파일을 가리키고 `initialize-schema=always`로 뜰 때마다 실행한다 (이미 있으면 오류 무시).
+- 버린 대안: Boot의 `BatchDataSourceScriptDatabaseInitializer`를 상속해 스크립트 실행 직전에 스키마를 만들고 `BATCH_`를 바꿔 끼우는 Java 설정. 동작은 하지만 Boot 내부 클래스에 기대는 코드가 늘어난다. SQL 복사본은 Flyway처럼 "DDL은 파일"이라 읽기 쉽고, Spring Batch를 올릴 때 원본과 맞추면 된다.
+- Boot 4.1부터 `spring-boot-starter-batch`에 JDBC 저장소(`spring-boot-batch-jdbc`)가 빠져 있어 따로 넣어야 메타 테이블이 DB에 남는다. 없으면 메모리 저장소로 돌아 재시작 시 실행 기록이 사라진다.
 - Flyway는 api에만. 배치는 public 스키마를 만들지 않는다.
 
 ## 8. 나중에 할 것
