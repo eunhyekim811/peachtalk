@@ -10,7 +10,18 @@ _JOINED = re.compile(_UNIT + r"(?:\u200d" + _UNIT + r")+")
 _KEYCAP = re.compile(r"[0-9#*]\ufe0f?\u20e3")
 _PARTS = re.compile(r"[\u200d\ufe0e\ufe0f\u20e3\U000e0020-\U000e007f]")
 
+# A known empty generation artifact, only at the end; preserve meaningful JSON and quotes.
+_EMPTY_OUTPUT_ARTIFACT_TAIL = re.compile(
+    r'(?:\s*\{\s*"(?:oops|opps)"\s*:\s*""\s*\})+\s*$', re.IGNORECASE,
+)
+
+
+def strip_output_artifact_tail(text: str) -> str:
+    return _EMPTY_OUTPUT_ARTIFACT_TAIL.sub("", text)
+
+
 def clean_persona_text(text: str) -> str:
+    text = strip_output_artifact_tail(text)
     # Remove whole compound emoji before allowing standalone text hearts/stars.
     text = _JOINED.sub("", text)
     text = _KEYCAP.sub("", text)
