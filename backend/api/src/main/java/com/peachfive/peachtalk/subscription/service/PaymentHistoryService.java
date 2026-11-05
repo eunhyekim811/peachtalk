@@ -1,5 +1,6 @@
 package com.peachfive.peachtalk.subscription.service;
 
+import com.peachfive.peachtalk.common.config.ClockConfig;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.subscription.dto.PaymentHistoryItem;
@@ -8,6 +9,7 @@ import com.peachfive.peachtalk.subscription.entity.Payment;
 import com.peachfive.peachtalk.subscription.entity.Plan;
 import com.peachfive.peachtalk.subscription.repository.PaymentRepository;
 import com.peachfive.peachtalk.subscription.repository.PlanRepository;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -58,10 +60,14 @@ public class PaymentHistoryService {
     }
 
     // plan은 없을 수 없다 (payments.plan_code가 plans를 참조하는 외래 키)
+    // approvedAt: 승인된 결제는 항상 있다 (DB 제약 ck_payments_approved)
+    //             앱에 내보내는 시각은 한국 시간(+09:00)으로 맞춘다 (SUB-2·회원 API와 같음, S15P31C109-285)
+    //             DB에서 읽은 값은 UTC로 올 수 있다
     private static PaymentHistoryItem toItem(Payment payment, Plan plan) {
         String type = payment.isFirstPayment() ? PaymentHistoryItem.TYPE_FIRST : PaymentHistoryItem.TYPE_RENEWAL;
+        OffsetDateTime approvedAt = payment.getApprovedAt().atZoneSameInstant(ClockConfig.KST).toOffsetDateTime();
         return new PaymentHistoryItem(payment.getId(), PaymentOrderService.orderName(plan), payment.getPlanCode(),
-                payment.getAmount(), type, payment.getApprovedAt(), card(payment));
+                payment.getAmount(), type, approvedAt, card(payment));
     }
 
     // 결제에 카드 정보가 하나도 없으면 null (SUB-2의 card: null과 같은 방식)

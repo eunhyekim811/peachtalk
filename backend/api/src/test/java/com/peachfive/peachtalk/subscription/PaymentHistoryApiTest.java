@@ -1,9 +1,11 @@
 package com.peachfive.peachtalk.subscription;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
 import com.peachfive.peachtalk.subscription.entity.BillingKey;
@@ -122,6 +124,21 @@ class PaymentHistoryApiTest {
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(20))
                 .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    // 승인 시각은 UTC로 저장돼도 한국 시간(+09:00)으로 응답한다. 가리키는 순간은 같다 (S15P31C109-285)
+    @Test
+    void approvedAt_isKst_sameInstant() throws Exception {
+        approved(1, BASE);
+        entityManager.clear();
+
+        String body = getPayments("")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        String approvedAt = JsonPath.read(body, "$.items[0].approvedAt");
+        assertThat(approvedAt).endsWith("+09:00");
+        assertThat(OffsetDateTime.parse(approvedAt).toInstant()).isEqualTo(BASE.toInstant());
     }
 
     @Test
