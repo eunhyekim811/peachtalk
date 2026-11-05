@@ -19,6 +19,7 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { Avatar } from '../../components/common/Avatar';
 import { Icon } from '../../components/common/Icon';
+import { showNotice } from '../../state/noticeStore';
 
 export const ProfileEditScreen: React.FC = () => {
   const { user, updateUserProfile } = useApp();
@@ -36,13 +37,13 @@ export const ProfileEditScreen: React.FC = () => {
       if (kind === 'avatar') setAvatarImageUri(uri);
       else setBackgroundImageUri(uri);
     } catch {
-      alert('사진을 불러오지 못했습니다. 다시 시도해주세요.');
+      showNotice('사진을 불러오지 못했습니다. 다시 시도해주세요.', { kind: 'error' });
     }
   };
 
   const handleSave = async () => {
     if (name.trim().length < 2 || name.trim().length > 12) {
-      alert('닉네임은 2~12자로 입력해주세요.');
+      showNotice('닉네임은 2~12자로 입력해주세요.');
       return;
     }
     setIsSaving(true);
@@ -55,7 +56,7 @@ export const ProfileEditScreen: React.FC = () => {
       });
       navigation.goBack();
     } catch (err: any) {
-      alert(err?.message || '프로필 저장에 실패했습니다.');
+      showNotice(err?.message || '프로필 저장에 실패했습니다.', { kind: 'error' });
     } finally {
       setIsSaving(false);
     }

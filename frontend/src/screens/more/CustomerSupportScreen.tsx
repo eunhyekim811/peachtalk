@@ -17,6 +17,7 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
+import { showNotice } from '../../state/noticeStore';
 
 export const CustomerSupportScreen: React.FC = () => {
   const navigation = useNavigation();
@@ -26,14 +27,14 @@ export const CustomerSupportScreen: React.FC = () => {
 
   const handleSubmitInquiry = () => {
     if (!inquiryText.trim()) {
-      alert('문의 내용을 5자 이상 입력해주세요.');
+      showNotice('문의 내용을 5자 이상 입력해주세요.');
       return;
     }
     setIsSubmitting(true);
     setTimeout(() => {
       setIsSubmitting(false);
       setInquiryText('');
-      alert('1:1 고객 문의가 접수되었습니다. 등록된 이메일로 24시간 내에 답변드립니다. (Mock 접수 완료)');
+      showNotice('1:1 고객 문의가 접수되었습니다. 등록된 이메일로 24시간 내에 답변드립니다. (Mock 접수 완료)', { kind: 'success' });
     }, 600);
   };
 

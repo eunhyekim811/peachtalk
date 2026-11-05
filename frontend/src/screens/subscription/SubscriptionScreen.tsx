@@ -17,6 +17,7 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { showNotice } from '../../state/noticeStore';
 
 export const SubscriptionScreen: React.FC = () => {
   const navigation = useNavigation();
@@ -38,10 +39,10 @@ export const SubscriptionScreen: React.FC = () => {
 
   const handleSelectPlan = (plan: SubscriptionPlan) => {
     if (plan.id === currentPlan) {
-      alert('현재 이용 중인 멤버십 플랜입니다.');
+      showNotice('현재 이용 중인 멤버십 플랜입니다.');
       return;
     }
-    if (plan.id !== 'FREE' && !selectedCard) { alert('결제할 카드를 선택해주세요. 새 카드 등록은 준비 중입니다.'); return; }
+    if (plan.id !== 'FREE' && !selectedCard) { showNotice('결제할 카드를 선택해주세요. 새 카드 등록은 준비 중입니다.'); return; }
     setSelectedPlanForCheckout(plan);
     setIsConfirmVisible(true);
   };
@@ -55,9 +56,10 @@ export const SubscriptionScreen: React.FC = () => {
       const res = await subscriptionService.requestSubscribe(selectedPlanForCheckout.id, selectedCard || undefined);
       setCurrentPlan(res.subscription.planCode);
       setIsConfirmVisible(false);
-      alert(res.message);
+      showNotice(res.message, { kind: 'success' });
     } catch (err: any) {
-      alert(err?.message || '결제 처리에 실패했습니다.');
+      setIsConfirmVisible(false);
+      showNotice(err?.message || '결제 처리에 실패했습니다.', { kind: 'error' });
     } finally {
       paymentLock.current = false;
       setIsProcessing(false);

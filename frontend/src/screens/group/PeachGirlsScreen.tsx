@@ -12,6 +12,7 @@ import { Icon } from '../../components/common/Icon';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
+import { showNotice } from '../../state/noticeStore';
 
 const SOCIAL_LINKS = [
   { label: 'YouTube', url: 'https://youtube.com/@peach_girls?si=1sHGXSREb-FbnSJd' },
@@ -67,7 +68,7 @@ export const PeachGirlsScreen: React.FC = () => {
     try {
       await Linking.openURL(url);
     } catch {
-      alert('링크를 열 수 없습니다. 잠시 후 다시 시도해주세요.');
+      showNotice('링크를 열 수 없습니다. 잠시 후 다시 시도해주세요.', { kind: 'error' });
     }
   };
 

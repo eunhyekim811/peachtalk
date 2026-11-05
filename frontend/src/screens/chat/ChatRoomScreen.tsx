@@ -8,7 +8,6 @@ import {
   FlatList,
   Image,
   Keyboard,
-  useWindowDimensions,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ErrorState, LoadingState } from '../../components/common/FeedbackStates';
@@ -24,12 +23,10 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { MessageBubble } from '../../components/common/MessageBubble';
 import { SlideDownNotice } from '../../components/common/SlideDownNotice';
 import { ChatInput } from '../../components/common/ChatInput';
-import type { ActionSheetOption } from '../../components/common/ActionSheet';
-import { Avatar } from '../../components/common/Avatar';
 import { Icon } from '../../components/common/Icon';
-import { PopupMenu } from '../../components/common/PopupMenu';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
+import { showNotice } from '../../state/noticeStore';
 
 // 차단 공지는 화면에서만 표시하며 서버의 실제 AI 답변과 구분한다.
 type RoomMessage = ChatMessage & { isBlockedNotice?: true };
@@ -44,7 +41,6 @@ export const ChatRoomScreen: React.FC = () => {
 const ChatRoomContent: React.FC = () => {
   const { characters, user, chatRoomSettings, reopenChatRoom, markCharacterRead } = useApp();
   const navigation = useNavigation();
-  const { width } = useWindowDimensions();
   const route = useRoute<{ characterId: string }>();
 
   const characterId = route.params?.characterId;
@@ -87,13 +83,10 @@ const ChatRoomContent: React.FC = () => {
   const isCinema = viewMode === 'cinema';
 
   // 모달 및 메뉴 상태
-  const [isRoomMenuVisible, setIsRoomMenuVisible] = useState(false);
   const [isSearchVisible, setIsSearchVisible] = useState(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
-  const headerRef = useRef<View>(null);
-  const [menuTop, setMenuTop] = useState(64);
   const searchScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSearch = useRef<{ id: string; attempts: number } | null>(null);
   const refreshLock = useRef(false);
@@ -172,18 +165,6 @@ const ChatRoomContent: React.FC = () => {
     pendingSearch.current = { id: message.id, attempts: 0 };
     setHighlightedMessageId(message.id);
     setViewMode('chat');
-  };
-
-  const openRoomMenu = () => {
-    Keyboard.dismiss();
-    if (headerRef.current) {
-      headerRef.current.measureInWindow((_x, y, _width, height) => {
-        setMenuTop(y + height + 4);
-        setIsRoomMenuVisible(true);
-      });
-    } else {
-      setIsRoomMenuVisible(true);
-    }
   };
 
   // 메시지 로드
@@ -389,68 +370,41 @@ const ChatRoomContent: React.FC = () => {
   // 음성 듣기 요청
   const handlePlayAudio = async (msg: ChatMessage) => {
     try { await chatService.requestAudioUrl(character.id, msg.id); }
-    catch (failure) { alert(failure instanceof Error ? failure.message : '음성을 재생하지 못했습니다.'); }
+    catch (failure) { showNotice(failure instanceof Error ? failure.message : '음성을 재생하지 못했습니다.', { kind: 'error' }); }
   };
-
-  // 상단 우측 메뉴 옵션
-  const roomMenuOptions: ActionSheetOption[] = [
-    {
-      key: 'view-mode',
-      label: isCinema ? '채팅 버전으로 전환' : '시네마 버전으로 전환',
-      icon: isCinema ? 'chat' : 'film',
-      onPress: () => setViewMode(isCinema ? 'chat' : 'cinema'),
-    },
-    {
-      key: 'settings',
-      label: '채팅방 설정',
-      icon: 'settings',
-      onPress: () => navigation.navigate('ChatRoomSettings', { characterId: character.id }),
-    },
-    {
-      key: 'memory',
-      label: '기억 목록 및 관리',
-      icon: 'sparkles',
-      onPress: () =>
-        alert(
-          ' [Spring Boot / PostgreSQL pgvector 연동 예정]\n캐릭터가 기억하고 있는 팬의 관심사/대화 히스토리를 정정 및 삭제하는 모듈 진입점입니다.'
-        ),
-    },
-  ];
 
   return (
     <KeyboardScreen
       style={styles.container}
     >
-      <View ref={headerRef} collapsable={false} onTouchStart={isCinema ? () => Keyboard.dismiss() : undefined}>
+      <View onTouchStart={isCinema ? () => Keyboard.dismiss() : undefined}>
         <AppHeader
         compact
         title={roomSettings.roomName}
         textColor={colors.chatTitle}
-        leading={isCinema ? undefined : <Avatar
-          size={34}
-          imageUrl={character.profileImageUrl}
-          textColor={character.themeColor}
-          name={character.name}
-        />}
         backgroundColor={colors.backgroundSecondary}
         onBack={() => navigation.goBack()}
         rightActions={[
-          ...(isCinema ? [{
-            icon: 'history' as const,
-            text: width < 420 ? undefined : '이전 대화',
-            onPress: () => setViewMode('chat'),
-            accessibilityLabel: '이전 대화를 채팅 버전에서 보기',
-            color: colors.textSecondary,
-          }] : []),
+          {
+            icon: isCinema ? 'chat' : 'film',
+            onPress: () => {
+              Keyboard.dismiss();
+              setViewMode(isCinema ? 'chat' : 'cinema');
+            },
+            accessibilityLabel: isCinema ? '채팅 버전으로 전환' : '시네마 버전으로 전환',
+          },
           {
             icon: 'search',
             onPress: () => setIsSearchVisible(true),
             accessibilityLabel: '대화 검색',
           },
           {
-            icon: 'more-vertical',
-            onPress: openRoomMenu,
-            accessibilityLabel: '채팅방 메뉴',
+            icon: 'settings',
+            onPress: () => {
+              Keyboard.dismiss();
+              navigation.navigate('ChatRoomSettings', { characterId: character.id });
+            },
+            accessibilityLabel: '채팅방 설정',
           },
         ]}
       />
@@ -592,6 +546,7 @@ const ChatRoomContent: React.FC = () => {
 
       <SlideDownNotice
         visible={copyNotice !== null}
+        kind={copyNotice === '메시지를 복사했어요.' ? 'success' : 'error'}
         onHidden={() => setCopyNotice(null)}
         message={copyNotice || ''}
       />
@@ -605,14 +560,6 @@ const ChatRoomContent: React.FC = () => {
         characterId={character.id}
         onSelect={selectSearchResult}
         onClose={() => setIsSearchVisible(false)}
-      />
-
-      {/* 헤더 바로 아래 오른쪽에 표시되는 작은 더보기 메뉴 */}
-      <PopupMenu
-        visible={isRoomMenuVisible}
-        top={menuTop}
-        options={roomMenuOptions}
-        onClose={() => setIsRoomMenuVisible(false)}
       />
 
     </KeyboardScreen>

@@ -28,6 +28,7 @@ function load(relative, imports, suffix = '') {
 }
 const native = { FlatList: 'FlatList', View: 'View', Text: 'Text', TextInput: 'TextInput', TouchableOpacity: 'Button',
   KeyboardAvoidingView: 'KeyboardAvoidingView', Platform: { OS: 'android' },
+  Keyboard: { dismiss() {} },
   StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width: 400 }) };
 const find = (tree, type) => {
   if (!tree || typeof tree !== 'object') return undefined;
@@ -76,6 +77,7 @@ async function main() {
   const confirmedUser = { id: '100', characterId: 'komi', sender: 'user', text: '첫 메시지', status: 'sent' };
   let refreshed = [reply];
   const pageQueries = [], contextQueries = [];
+  const navigationCalls = [];
   const historical = id => ({ ...reply, id, text: '이전 대화 ' + id });
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
@@ -85,7 +87,8 @@ async function main() {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../state/AppContext': { useApp: () => ({ characters: [{ id: 'komi', name: '코미' }],
       user: { name: '신' }, chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
-    '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }), useNavigation: () => ({}) },
+    '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }),
+      useNavigation: () => ({ navigate: (...args) => navigationCalls.push(args) }) },
     '../../services/apiClient': { ApiError },
     '../../services/chatService': { chatService: {
       sendMessage: (payload) => {
@@ -225,6 +228,21 @@ async function main() {
   const completedBubble = bubble({ message: reply, character: { id: 'komi', name: '코미' } });
   assert.ok(find(completedBubble, 'Avatar'));
   assert.equal(find(completedBubble, 'ReplyPendingIndicator'), undefined);
+  const beforeSwitch = find(renderScreen(), 'FlatList').props.data.map(message => message.id);
+  let actions = find(renderScreen(), 'AppHeader').props.rightActions;
+  assert.deepEqual(actions.map(action => action.icon), ['film', 'search', 'settings']);
+  actions[0].onPress();
+  assert.ok(find(renderScreen(), 'CinemaChatView'));
+  actions = find(renderScreen(), 'AppHeader').props.rightActions;
+  assert.deepEqual(actions.map(action => action.icon), ['chat', 'search', 'settings']);
+  assert.equal(actions[0].accessibilityLabel, '채팅 버전으로 전환');
+  actions[1].onPress();
+  assert.equal(find(renderScreen(), 'ChatSearchModal').props.visible, true);
+  find(renderScreen(), 'ChatSearchModal').props.onClose();
+  actions[2].onPress();
+  assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: 'komi' }]]);
+  actions[0].onPress();
+  assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(message => message.id), beforeSwitch);
   console.log('Send UI checks passed: first-only concurrency, rejection draft, busy notice, unlock. Hook harness; no device rendering.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

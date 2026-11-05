@@ -275,7 +275,7 @@ test('Context creates settings for new IDs and ignores an older response after r
   pending[0]([{ ...character, id: 'stale-id' }]);
   await first;
   assert.deepEqual(value().characters.map(({ id }) => id), [character.id]);
-  assert.equal(value().chatRoomSettings[character.id].roomName, `${character.name}와의 하루`);
+  assert.equal(value().chatRoomSettings[character.id].roomName, `${character.name}와의 대화방`);
   assert.equal(value().charactersLoading, false);
   assert.equal(value().charactersError, false);
 });
