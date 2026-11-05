@@ -1,6 +1,13 @@
+// Only known empty trailing artifacts are removed; meaningful JSON and quoted examples remain.
+export function stripOutputArtifactTail(text: string): string {
+  return text.replace(/(?:\s*\{\s*"(?:oops|opps)"\s*:\s*""\s*\})+\s*$/i, '');
+}
+
 // 과거 DB에 대사와 JSON 포장이 함께 저장된 메시지도 표정 메타데이터를 노출하지 않는다.
 // 사용자 메시지에는 적용하지 않는다.
 export function assistantText(raw: string): { text: string; emotion?: string } {
+  raw = stripOutputArtifactTail(raw);
+  if (!raw.trim()) return { text: '답변을 표시하지 못했어요. 다시 대화해 주세요.' };
   const source = raw.trim();
   const matches = source.matchAll(/\{\s*"(?:text|emotion)"\s*:/g);
   for (const match of matches) {
@@ -15,7 +22,7 @@ export function assistantText(raw: string): { text: string; emotion?: string } {
     }
     const envelope = value as { text?: unknown; emotion?: unknown };
     if (!envelope || typeof envelope.text !== 'string' || typeof envelope.emotion !== 'string') continue;
-    const text = envelope.text;
+    const text = stripOutputArtifactTail(envelope.text) || '답변을 표시하지 못했어요. 다시 대화해 주세요.';
     if (/\{\s*"(?:text|emotion)"\s*:/.test(text)) return { text: '답변을 표시하지 못했어요. 다시 대화해 주세요.' };
     const prefix = source.slice(0, start).replace(/```(?:json)?\s*$/, '').trim();
     if (!prefix || prefix.replace(/\s+/g, ' ') === text.trim().replace(/\s+/g, ' ')) {
