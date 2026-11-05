@@ -24,3 +24,25 @@ test('ordinary assistant text and user JSON are preserved', () => {
   const raw = '{"text":"내가 보낸 예시","emotion":"happy"}';
   assert.equal(parseMessage(message(raw, 'user')).text, raw);
 });
+
+test('screenshot empty JSON tail is hidden on AI messages while emotion is preserved', () => {
+  const text = '오늘은 감자랑 반숙 취향이 같다는 걸 알았네.';
+  for (const tail of ['\n{"oops":""}', '\n{ "opps" : "" }', '\n{"oops":""}\n{"oops":""}']) {
+    const result = parseMessage(message(text + tail));
+    assert.equal(result.text, text);
+    assert.equal(result.emotion, 'happy');
+  }
+  const wrapped = JSON.stringify({text: text + '\n{"oops":""}', emotion:'shy'});
+  assert.equal(parseMessage(message(wrapped)).text,text);
+});
+
+test('meaningful JSON, quoted examples, English words and user messages are preserved', () => {
+  for (const text of ['오류 내용은 {"oops":"확인 필요"}', '예시는 \'{"oops":""}\'야.',
+    '내가 잘못 봤네. ("oops!")', '주말(토요일)에 보자.', '{"another":""}',
+    '{"oops":""}\n그건 예시야.']) {
+    assert.equal(parseMessage(message(text)).text,text);
+  }
+  const text='오늘은 반숙이 좋아.\n{"oops":""}';
+  assert.equal(parseMessage(message(text,'user')).text,text);
+  assert.equal(parseMessage(message('{"oops":""}')).text,'답변을 표시하지 못했어요. 다시 대화해 주세요.');
+});
