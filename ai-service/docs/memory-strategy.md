@@ -2,7 +2,7 @@
 
 - 관련 Jira: [S15P31C109-120](https://ssafy.atlassian.net/browse/S15P31C109-120)
 - 담당: 윤성용
-- 상태: v1.4 (2026-11-03). 이 문서가 장기기억의 **설계 기준**이다. 기존 `memory-schema.md`(-31)·`memory-context-contract.md`(-32)·`memory-eval-guide.md`(-33)와 어긋나는 부분은 이 문서를 따르고, 세 문서의 갱신은 S15P31C109-144에서 한다.
+- 상태: v1.5 (2026-11-05). 이 문서가 장기기억의 **설계 기준**이다. 기존 `memory-schema.md`(-31)·`memory-context-contract.md`(-32)·`memory-eval-guide.md`(-33)와 어긋나는 부분은 이 문서를 따르고, 세 문서의 갱신은 S15P31C109-144에서 한다.
 - 근거: 아키텍처 v3(`docs/architecture/architecture_latest.md`, `chat-flow_latest.png`), 중복 요청 차단 설계(`backend/docs/chat-duplicate-request.md`, -119), 팀 설명용 설명서 4판, 설계대로 만든 시제품을 실제 LLM으로 돌린 검증(§9).
 - "미확정"이라고 적은 것은 담당자 확인 전이다. 확정처럼 읽지 않는다.
 - 그림(`docs/memory/`, 설명용 설계도. 구현 완료 상태가 아님):
@@ -232,7 +232,7 @@ COMMIT
 
 | 상황 | 처리 | 관여 열 |
 | --- | --- | --- |
-| 응답은 나갔는데 서버가 죽음 | 작업이 `registered`에 멈춤. 답변 최대 대기보다 긴 시간(예: 10분, 미확정) 뒤 `queued`로 회수 | created_at |
+| 응답은 나갔는데 서버가 죽음 | 작업이 `registered`에 멈춤. 600초(`MEMORY_JOB_REGISTERED_TIMEOUT_SECONDS`, -229) 뒤 `queued`로 회수 | created_at |
 | LLM 타임아웃·오류 | `retry`, `next_retry_at = now + 시도 횟수에 비례`. 잠금 전이라 DB는 깨끗 | attempts, next_retry_at |
 | 트랜잭션 중 DB 오류 | ROLLBACK, `retry` | lease_until |
 | 워커 프로세스 사망 | `lease_until`이 지나면 다른 워커가 회수. 이미 done이면 첫 단계에서 끝 | lease_until |
@@ -244,6 +244,8 @@ COMMIT
 왜 `next_retry_at`이 필요한가: 없으면 워커가 같은 작업을 즉시 연달아 집어 세 번 실패시키고 `failed`로 만든다(검증에서 실제로 발생, §9 보완 4).
 
 멱등: 같은 작업이 두 번 실행돼도 작업 행 잠금에서 done을 보고 끝나거나, (사건, 메시지) 유니크 제약에서 "이미 반영됨"으로 끝난다. **새 사건 중복 생성**(501 대신 502를 또 만듦)은 사건 제약이 아니라 "작업 완료 표시와 사건 변경을 같은 트랜잭션에서"가 막는다. 작업은 (user_id, character_id, source_message_id)당 하나라 Spring이 같은 메시지를 다시 보내도(-119 타임아웃 재시도) 작업은 하나다.
+
+**워커 실행 형태는 별도 프로세스**(`python -m app.memory.jobs`, compose 서비스 `ai-worker`)로 정했다(-236, 2026-11-05). 같은 프로세스(`MEMORY_WORKER_ENABLED=true`)는 기억을 저장하는 작업마다 동기 임베딩·DB 쓰기가 이벤트 루프를 2.5~4.4초 막아 그 사이 채팅이 그만큼 늦어졌고, 별도 프로세스는 같은 작업 중 FastAPI 응답 최대 10ms였다(`eval/results/worker-run-mode-2026-11-05.md`). 같은 프로세스 모드는 로컬 개발 편의용으로만 남긴다.
 
 정정이 아직 저장되지 않은 몇 초 동안 다음 질문이 오면, 기억은 19일이고 최근 대화는 21일이다. 최신 발화는 20턴 안에 있으므로 페르소나 프롬프트의 **"최근 대화와 기억이 다르면 최근 대화를 따른다"** 지침으로 보완한다(A안). 구조적 보장은 아니라서 실패율을 평가로 잰다. 실패율이 유의하면 응답 전 게이트로 관련 사건에 "이번 턴 단정 금지" 표시를 붙이는 B안을 검토한다. 선제발화는 이 지침이 닿지 않으므로 §6.4로 따로 막는다.
 
@@ -379,7 +381,7 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | -79 | 추출(§4). 적용은 하지 않고 결과만 반환. 2026-10-30 구현: `app/memory/extraction.py`(규칙·게이트·후보 5건·추출·검증, `extract()`), `llm.py`(페르소나 공통 GMS 클라이언트 재사용, 단계별 모델·주소·프로토콜 설정), `prompts.py`. 디버깅용 `POST /memory/extract`. 실제 호출 1회 결과 `eval/results/extraction-sample-2026-10-30.md`(학습 예시 5개 전부 기대와 일치, 게이트 luna 평균 1.9s·추출 Sonnet 평균 4.4s). 워커 연결·보류 후보 제공 계약은 후속 |
 | -81 | 선제발화 확인(§6.4) |
 | -228 | 응답 뒤 추출·적용 최소판. 2026-10-30 구현: `app/memory/worker.py`. `/chat` 요청(-118)의 현재 메시지·이력 → `ExtractionInput`(`extraction_input_from_chat`), `run_after_reply`가 추출 → `apply_candidate`(create/correct/cancel/done/delete, 보류 delete는 건너뜀) → 로그. 실패는 삼킨다. 재처리 방지는 "그 메시지로 만든 버전·마지막 반영 표시"로. 연결은 페르소나 `/chat`(-151)에서 `background_tasks.add_task` 한 줄. 한계: 응답 뒤 서버 사망 시 유실, 순차 처리 없음(순서 검사가 안전망) |
-| -229 | 작업 테이블 `memory_jobs`·워커 루프·lease·재시도·`registered → queued` 회수·미해결 작업 조회(§2·§5.3·§5.4). -228을 대체. 2026-10-30 구현: 마이그레이션 0005, `app/memory/jobs.py`. 등록 `register_job`(같은 메시지는 한 행), `mark_queued`/`mark_queued_later`, `claim_next`(queued 또는 때가 된 retry 중, 같은 범위에 앞선 미완료 작업이 없는 것만. SKIP LOCKED), `process_job`(추출은 잠금 밖, 작업 행 잠금 → 적용 → result·payload 비움·done을 한 트랜잭션: 연결에 묶은 저장점 세션), `record_failure`(retry는 `30초 × 시도`, 3회 초과 failed), `recover_stale`(registered 600초·lease 120초 초과 → queued), `has_unfinished_jobs`(-81용), `run_once`/`run_worker_loop`. 설정 `MEMORY_WORKER_ENABLED`로 FastAPI 안에서 돌리거나 `python -m app.memory.jobs`로 별도 실행. queued 전환은 FastAPI가 응답 직후 스스로(-85 확인, -151 구현), 실행 형태는 인프라 합의 전(-236) |
+| -229 | 작업 테이블 `memory_jobs`·워커 루프·lease·재시도·`registered → queued` 회수·미해결 작업 조회(§2·§5.3·§5.4). -228을 대체. 2026-10-30 구현: 마이그레이션 0005, `app/memory/jobs.py`. 등록 `register_job`(같은 메시지는 한 행), `mark_queued`/`mark_queued_later`, `claim_next`(queued 또는 때가 된 retry 중, 같은 범위에 앞선 미완료 작업이 없는 것만. SKIP LOCKED), `process_job`(추출은 잠금 밖, 작업 행 잠금 → 적용 → result·payload 비움·done을 한 트랜잭션: 연결에 묶은 저장점 세션), `record_failure`(retry는 `30초 × 시도`, 3회 초과 failed), `recover_stale`(registered 600초·lease 120초 초과 → queued), `has_unfinished_jobs`(-81용), `run_once`/`run_worker_loop`. 설정 `MEMORY_WORKER_ENABLED`로 FastAPI 안에서 돌리거나 `python -m app.memory.jobs`로 별도 실행. queued 전환은 FastAPI가 응답 직후 스스로(-85 확인, -151 구현), 실행 형태는 별도 프로세스로 결정(-236, §5.4) |
 | 신규(미생성) | 삭제 잔존물·회원 탈퇴(§5.5), 벡터 백필 |
 
 ## 12. 미확정 항목과 담당
@@ -390,7 +392,8 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | MemoryFact `event_state`, `event_date`+`event_time`(시각 없는 일정의 말하기), 보류 표시, truncated 뜻, 지금 시각 전달 | 김신정 |
 | 사연 범위: 사용자 확인 사연만인지, 캐릭터 발화를 따로 기록할지 | 팀 |
 | 캐릭터 간 기억 공유 | 팀·기업 |
-| 워커 배포 형태 (임베딩 모델은 -82에서 GMS `text-embedding-3-small`로 확정) | 김채원 |
+| 워커 서버 적용: compose `ai-worker` 서비스 추가·`ai.env` 항목·Alembic 0005 (형태는 별도 프로세스로 확정, -236 §5.4. 임베딩 모델은 -82에서 GMS `text-embedding-3-small`로 확정) | 김채원 (-172에 맞춤) |
+| 채팅 경로의 동기 임베딩(의미 검색 시 질문 임베딩이 루프를 막음)을 스레드나 AsyncClient로 빼기 | 윤성용 (후속 티켓) |
 | 거리 하한 운영값(제안 0.70·지름길 미적용, 운영 데이터로 재측정), 상위어 간격 대응 후보 검증, 보류 후보 확인·만료, failed 행 payload 보관 기간(done은 즉시 비움으로 확정), failed 뒤 멈춤 정책, 저장 가치 기준, 추출 입력 턴 수, 발화 시각 보존 위치(content 포함 안이 검증에서 동작함) | 윤성용, 평가 후 |
 | 삭제 잔존물 정리, 회원 탈퇴 시 ai 스키마 정리 | 윤성용·김은혜 |
 
@@ -403,3 +406,4 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 | v1.2 | 2026-10-30 | -82 결과 반영. 임베딩 모델 확정(GMS `text-embedding-3-small`), 거리 하한 0.70 제안·지름길 미적용, 분포 겹침과 놓치는 유형(상위어 간격)·대응 후보 기록(§6.1·§10·§11·§12) |
 | v1.3 | 2026-10-30 | -79 결과 반영. §4.2 후보 수집에 5건 이하 임베딩 생략, §4.3에 되풀이 값 처리·확신도 하한·같은 사건 중복 후보 규칙 추가, §11 -79 구현 내용·실제 호출 결과 링크 |
 | v1.4 | 2026-11-03 | -85 잔여 항목 확인 반영. §2 `queued` 전환 주체 확정, §7 요구 목록을 결론 표로, §8 ID 타입 닫힘, §11·§12의 -85 미확정 표기 정리. 근거는 -151 구현과 -241 실제 재생 |
+| v1.5 | 2026-11-05 | -236 워커 실행 형태를 별도 프로세스로 확정(§5.4·§11·§12). `registered` 회수 600초를 구현값으로 표기. §12에 채팅 경로 동기 임베딩 후속 추가. 근거는 `eval/results/worker-run-mode-2026-11-05.md` |
