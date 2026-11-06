@@ -11,4 +11,8 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     // 호출 예: findFirstByMemberIdAndPlanCodeNotAndExpiresAtAfterOrderByExpiresAtDesc(id, Subscription.FREE_PLAN_CODE, now)
     Optional<Subscription> findFirstByMemberIdAndPlanCodeNotAndExpiresAtAfterOrderByExpiresAtDesc(
             Long memberId, String planCode, OffsetDateTime now);
+
+    // 가장 늦게 끝나는 유료 이용 기간 (끝났어도 포함). 갱신 대기 중 "방금 끝난 기간"을 보여 줄 때 쓴다 (S15P31C109-299)
+    // 호출 예: findFirstByMemberIdAndPlanCodeNotOrderByExpiresAtDesc(id, Subscription.FREE_PLAN_CODE)
+    Optional<Subscription> findFirstByMemberIdAndPlanCodeNotOrderByExpiresAtDesc(Long memberId, String planCode);
 }

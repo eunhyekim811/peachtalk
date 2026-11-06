@@ -129,7 +129,22 @@ class SubscriptionApiTest {
                 .andExpect(jsonPath("$.expiresAt").value(nullValue()))
                 .andExpect(jsonPath("$.autoRenew").value(false))
                 .andExpect(jsonPath("$.nextBillingAt").value(nullValue()))
-                .andExpect(jsonPath("$.card").value(nullValue()));
+                .andExpect(jsonPath("$.card").value(nullValue()))
+                .andExpect(jsonPath("$.renewalPending").value(false));
+    }
+
+    // 갱신 대기 (S15P31C109-299): 기간이 끝났지만 갱신 전이면 유료 플랜 유지 + renewalPending
+    @Test
+    void me_renewalPending_keepsPaidPlan() throws Exception {
+        OffsetDateTime end = NOW.minusMinutes(5);
+        subscribePro(end.minusMonths(1), end);
+
+        call("/subscriptions/me", token())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.planCode").value("PRO"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.renewalPending").value(true))
+                .andExpect(jsonPath("$.expiresAt").value(endsWith("+09:00")));
     }
 
     @Test
