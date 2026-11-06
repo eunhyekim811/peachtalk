@@ -1,5 +1,5 @@
 import { Text } from './AppText';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   TextInput,
@@ -23,8 +23,14 @@ interface ChatInputProps {
   disabled?: boolean;
   sendDisabled?: boolean;
   onSendBlocked?: () => void;
-  remainingQuota?: number; // 남은 무료 대화 횟수 등
+  remainingQuota?: number; // 오늘 남은 대화 횟수 (S15P31C109-292)
   placeholder?: string;
+  // 보낸 글을 입력창에 되돌린다 (예: 한도 초과로 서버에 저장되지 않음). id가 바뀔 때마다 한 번 적용한다
+  // 그사이 새로 쓴 글이 있으면 지우지 않고 되돌린 글 뒤에 붙인다
+  restoreDraft?: { id: number; text: string };
+  // 입력을 잠그고 입력창 자리에 안내를 보여 준다 (예: 오늘 대화 횟수 소진, S15P31C109-292)
+  // 쓰던 글은 지우지 않고 남겨 두었다가 잠금이 풀리면 다시 보여 준다
+  lockedNotice?: { message: string; actionTitle?: string; onAction?: () => void };
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -37,6 +43,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onSendBlocked,
   remainingQuota,
   placeholder,
+  restoreDraft,
+  lockedNotice,
 }) => {
   const [text, setText] = useState(draftKey ? roomDrafts.get(draftKey) || '' : '');
   const updateDraft = (value: string) => {
@@ -47,6 +55,15 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       else roomDrafts.delete(draftKey);
     }
   };
+
+  useEffect(() => {
+    if (!restoreDraft?.text) return;
+    setText((current) => {
+      const restored = (current.trim() ? `${restoreDraft.text}\n${current}` : restoreDraft.text).slice(0, 500);
+      if (draftKey) roomDrafts.set(draftKey, restored);
+      return restored;
+    });
+  }, [restoreDraft?.id]);
 
   const handleSend = () => {
     if (disabled || sendDisabled) return;
@@ -60,6 +77,23 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const dynamicPlaceholder = placeholder || '메시지를 입력하세요…';
 
   const canSend = text.trim().length > 0 && !isLoading && !disabled && !sendDisabled;
+
+  if (lockedNotice) {
+    return (
+      <View style={styles.container}>
+        <View style={[styles.capsule, styles.lockedCapsule]} accessibilityRole="alert">
+          <Icon name="clock" size={18} color={colors.textMuted} />
+          <Text style={styles.lockedText} numberOfLines={2}>{lockedNotice.message}</Text>
+          {lockedNotice.actionTitle && lockedNotice.onAction && (
+            <TouchableOpacity style={styles.lockedAction} onPress={lockedNotice.onAction} hitSlop={5}
+              accessibilityRole="button" accessibilityLabel={lockedNotice.actionTitle}>
+              <Text style={styles.lockedActionText}>{lockedNotice.actionTitle}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -150,6 +184,30 @@ const styles = StyleSheet.create({
   },
   sendButtonActive: {
     backgroundColor: colors.peachPrimary,
+  },
+  lockedCapsule: {
+    backgroundColor: colors.white,
+    paddingLeft: spacing.md,
+    paddingRight: 6,
+    paddingVertical: 6,
+    gap: spacing.sm,
+  },
+  lockedText: {
+    flex: 1,
+    color: colors.textMuted,
+    fontSize: fontSize.body,
+  },
+  lockedAction: {
+    backgroundColor: colors.peachLight,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  lockedActionText: {
+    color: colors.peachHover,
+    fontSize: fontSize.sm,
+    fontWeight: '700',
   },
 });
 

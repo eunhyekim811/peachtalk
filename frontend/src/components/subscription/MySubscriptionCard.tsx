@@ -64,6 +64,8 @@ export const MySubscriptionCard: React.FC<Props> = ({ subscription: current, pla
 
   let title: string;
   let notice: string | null = null;
+  let badge: string | null = null;   // 제목 오른쪽 상태 표시
+  let subNote: string | null = null; // 안내 아래 작은 보조 문구
   const rows: { label: string; value: string }[] = [];
   if (current.renewalPending) {
     title = '갱신 결제를 확인하고 있어요';
@@ -76,9 +78,11 @@ export const MySubscriptionCard: React.FC<Props> = ({ subscription: current, pla
     rows.push({ label: '이용 기간', value: period }, { label: '다음 결제일', value: formatServerDate(current.nextBillingAt) },
       { label: '결제 카드', value: card });
   } else if (current.status === 'CANCEL_SCHEDULED') {
-    title = `${name} 플랜 이용 중 · 해지 예약됨`;
-    notice = `${formatServerDate(current.expiresAt)}까지 ${name} 플랜을 이용할 수 있고, 이후 Free 플랜으로 바뀌어요. 자동 결제는 더 이상 되지 않아요.`;
-    rows.push({ label: '이용 기간', value: period });
+    // 해지 여부가 먼저 보이도록 배지로 표시하고, 남은 기간과 이후 변화만 짧게 안내한다
+    title = `${name} 플랜`;
+    badge = '해지 예약';
+    notice = `${formatServerDate(current.expiresAt)}까지 이용 가능`;
+    subNote = '종료 후 Free 전환 · 추가 결제 없음';
   } else if (current.planCode !== 'FREE') {
     // 자동 결제 계약 없이 남은 유료 기간만 있는 경우
     title = `${name} 플랜 이용 중`;
@@ -92,8 +96,12 @@ export const MySubscriptionCard: React.FC<Props> = ({ subscription: current, pla
   return (
     <View style={styles.myBox}>
       <Text style={styles.myLabel}>내 구독</Text>
-      <Text style={styles.myTitle}>{title}</Text>
+      <View style={styles.titleRow}>
+        <Text style={styles.myTitle}>{title}</Text>
+        {badge && <Text style={styles.badge}>{badge}</Text>}
+      </View>
       {notice && <Text style={styles.myNotice}>{notice}</Text>}
+      {subNote && <Text style={styles.subNote}>{subNote}</Text>}
       {rows.map((row) => <InfoRow key={row.label} label={row.label} value={row.value} />)}
       {canCancel && (
         <PrimaryButton title="구독 해지" variant="secondary" size="sm" onPress={() => setIsConfirmVisible(true)}
@@ -130,11 +138,33 @@ const styles = StyleSheet.create({
     fontSize: fontSize.caption,
     color: colors.textSecondary,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
   myTitle: {
+    flexShrink: 1,
     fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
-    marginTop: 4,
+  },
+  badge: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    color: '#9A3412',
+    backgroundColor: '#FCE9DF',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+    overflow: 'hidden',
+    marginLeft: spacing.sm,
+  },
+  subNote: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
   },
   myNotice: {
     fontSize: fontSize.sm,
