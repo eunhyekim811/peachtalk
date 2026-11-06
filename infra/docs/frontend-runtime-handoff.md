@@ -8,11 +8,11 @@
 - **빌드:** 기준 소스는 `131460b459bd273a052fbcf02130f5d3f51a0b42`의 `frontend/`이다. 당시 작업본의 `src/utils/assistantText.ts`, `src/services/chatApi.ts`, `tests/assistantText.test.cjs` 변경을 얹고 `app.json`의 Android `versionCode`를 6으로 설정했다. 동일 APK 재현에는 당시 변경본과 서명 환경이 필요하다.
 - **실행 순서:** `frontend/`에서 `npm ci`, `npm run typecheck`, `npm test`, `npx expo prebuild --platform android --no-install`을 실행했다. 이어 `frontend/android/`에서 기존 릴리스 서명 설정을 사용해 `gradlew.bat :app:assembleRelease`로 빌드했다. 산출물은 `android/app/build/outputs/apk/release/app-release.apk`이며 배포 파일명은 `peachtalk-server-1.0.0-v6.apk`다.
 - **검증 기록:** 타입 검사와 프론트 테스트 70개가 통과했고, Gradle 릴리스 빌드·v5와 동일한 서명·APK SHA-256을 확인했다. 채원이 Android 실기기에서 운영 로그인과 실제 채팅을 확인했다. 이번 문서 갱신은 기존 검증 기록을 옮긴 것이다.
-- **확인 대기:** 이미지 표시·음성 재생은 테스트 화면, 데이터, 실행 절차를 FE 담당자에게 확인한다. APK v3에서 캐릭터 이미지 주소가 `null`로 내려온 기록은 이미지 URL 미등록 사례다. 회원 이미지 S3 저장·조회 검증과는 별개다.
+- **개발 중·후속 검증:** 회원 프로필·배경 이미지, 캐릭터 프로필 이미지 표시, 캐릭터 TTS 음성 재생은 개발 중이다(채원 확인). 각 기능이 준비되면 해당 화면과 테스트 데이터로 검증한다. APK v3의 캐릭터 이미지 주소 `null`은 URL 미등록 사례이며 회원 이미지 S3 저장·조회 검증과는 별개다.
 
 [아키텍처 v5](../../docs/architecture/architecture_latest.md)에서 회원 프로필·배경 이미지는 Spring 메인 API가 S3에 저장하고 앱은 반환된 URL을 표시한다. 운영 경로를 검증하려면 S3 권한·버킷·조회 경로와 서버 설정이 필요하다. 로컬의 `STORAGE_TYPE=fake`는 S3 없이 실행할 수 있다. 음성은 FastAPI의 TTS 합성, mp3 S3 저장, 앱에서 재생할 URL 전달과 재생 검증이 필요한 후속 범위다. S3 권한·구성은 183·185번, 실제 기능 연동은 175번(회원 이미지)·176번(TTS)에서 추적한다.
 
-[158번 Jira](https://ssafy.atlassian.net/browse/S15P31C109-158)의 완료 판단은 주소 적용·빌드 근거, 담당자 확인, 미수령 항목과 실행 자료 기록을 기준으로 한다. 모바일 설정과 로그인·채팅 증거는 확보했다. FE가 이미지·음성의 실행 자료를 안내하거나 현시점 검증 불가와 후속 담당을 확인해 주면, 그 답변을 남겨 158번 인수를 마무리할 수 있다.
+[158번 Jira](https://ssafy.atlassian.net/browse/S15P31C109-158)의 모바일 주소 적용·빌드 근거와 실기기 로그인·텍스트 채팅 결과를 확보했다. 이미지·음성 실행 자료는 기능 개발 후 확보하고 검증한다. 이 문서가 병합되면 모바일 실행 환경 인수 범위는 완료 처리할 수 있다.
 
 ## 기존 인수 기록
 
