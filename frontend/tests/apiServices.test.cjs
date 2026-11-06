@@ -379,12 +379,55 @@ test('card delete errors reload the list only when the server card state changed
   assert.deepEqual(describeCardDeleteError('oops'), { message: '카드를 삭제하지 못했어요.', shouldReload: false });
 });
 
+test('payment history calls GET /payments by page and parses items with nullable card', async () => {
+  const urls = [];
+  const h = createServices(async (url) => {
+    urls.push(url);
+    return response({ page: 1, size: 20, hasNext: true, items: [
+      { paymentId: 31, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'RENEWAL',
+        approvedAt: '2026-11-06T14:30:12+09:00', card: { company: '신한', maskedNumber: '1234****5678' } },
+      { paymentId: 30, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'FIRST',
+        approvedAt: '2026-10-06T09:05:00+09:00', card: null },
+      { paymentId: 29, orderName: '피치톡 Max 1개월', planCode: 'MAX', amount: 19900, type: 'FIRST',
+        approvedAt: '2026-09-06T09:05:00+09:00', card: { company: null, maskedNumber: '1111****2222' } },
+    ] });
+  });
+  const result = await h.load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory(1);
+  assert.ok(urls[0].endsWith('/payments?page=1&size=20'));
+  assert.equal(result.page, 1);
+  assert.equal(result.hasNext, true);
+  assert.deepEqual(result.items.map(item => [item.paymentId, item.type, item.amount]),
+    [['31', 'RENEWAL', 9900], ['30', 'FIRST', 9900], ['29', 'FIRST', 19900]]);
+  assert.equal(result.items[1].card, null);
+  assert.deepEqual(result.items[2].card, { company: null, maskedNumber: '1111****2222' });
+});
+
+test('payment history rejects unknown type, bad amount, missing hasNext and a bad page', async () => {
+  const item = { paymentId: 1, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'FIRST',
+    approvedAt: '2026-11-06T14:30:12+09:00', card: null };
+  const load = (body) => createServices(async () => response(body))
+    .load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory();
+  const invalid = error => error.code === 'INVALID_RESPONSE';
+  await assert.rejects(load({ items: [{ ...item, type: 'REFUND' }], hasNext: false }), invalid);
+  await assert.rejects(load({ items: [{ ...item, amount: '9,900원' }], hasNext: false }), invalid);
+  await assert.rejects(load({ items: [item] }), invalid);
+  const empty = await load({ items: [], page: 0, size: 20, hasNext: false });
+  assert.deepEqual(empty, { items: [], page: 0, hasNext: false });
+  const h = createServices(async () => assert.fail('must not call the server'));
+  await assert.rejects(h.load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory(-1), invalid);
+});
+
+test('server date time keeps the +09:00 wall clock', async () => {
+  const { formatServerDateTime } = createServices().load('src/services/subscriptionService.ts');
+  assert.equal(formatServerDateTime('2026-11-06T14:30:12+09:00'), '2026.11.06 14:30');
+  assert.equal(formatServerDateTime(null), '-');
+  assert.equal(formatServerDateTime('2026-11-06'), '-');
+});
+
 test('unimplemented pages keep mock data without calling a fabricated endpoint', async () => {
   const h = createServices();
   const report = await h.load('src/services/reportService.ts').reportService.reportMessage({ messageId: 'mock-message' });
   assert.equal(report.success, true); // 화면 시연용 모의 접수이며 실제 서버 결과가 아니다.
-  const history = await h.load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory();
-  assert.ok(history.length > 0);
   const chat = h.load('src/services/chatService.ts').chatService;
   await assert.rejects(chat.requestAudioUrl('42', '100'));
   assert.throws(() => chat.resetChat('42'));

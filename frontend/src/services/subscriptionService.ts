@@ -1,7 +1,9 @@
-import type { MySubscription, PaymentHistoryItem, PaymentOrder, PlanTier, SavedCard, StartSubscription, SubscriptionPlan } from '../types/subscription';
+import type { MySubscription, PaymentHistoryItem, PaymentHistoryPage, PaymentOrder, PlanTier, SavedCard, StartSubscription, SubscriptionPlan } from '../types/subscription';
 import { ApiError, apiRequest } from './apiClient';
 import { id, invalidResponse, record, string } from './apiValidation';
-import { MOCK_PAYMENT_HISTORY } from '../mocks/user';
+
+// 결제 내역 한 번에 불러오는 개수 (서버 기본 20, 최대 50)
+export const PAYMENT_HISTORY_PAGE_SIZE = 20;
 
 // 구독 시작은 서버가 토스에 빌링키 발급·결제를 차례로 요청한다 (토스 읽기 대기 각 60초).
 // 앱이 먼저 시간 초과로 끊어도 결제는 서버에서 계속될 수 있으므로 "결제 확인 중"으로 안내한다
@@ -76,6 +78,24 @@ export function formatServerDate(value: string | null): string {
   return match ? `${match[1]}.${match[2]}.${match[3]}` : '-';
 }
 
+// 서버 시각(+09:00)의 날짜·시각을 그대로 쓴다 (예: 2026-11-06T14:30:12+09:00 → 2026.11.06 14:30)
+export function formatServerDateTime(value: string | null): string {
+  const match = value ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value) : null;
+  return match ? `${match[1]}.${match[2]}.${match[3]} ${match[4]}:${match[5]}` : '-';
+}
+
+const nullableString = (value: unknown) => value === null ? null : string(value);
+
+function parsePaymentHistoryItem(value: unknown): PaymentHistoryItem {
+  const item = record(value);
+  if (typeof item.amount !== 'number' || !Number.isSafeInteger(item.amount) || item.amount < 0) return invalidResponse();
+  if (item.type !== 'FIRST' && item.type !== 'RENEWAL') return invalidResponse();
+  const card = item.card === null ? null : record(item.card);
+  return { paymentId: id(item.paymentId), orderName: string(item.orderName), planCode: planCode(item.planCode),
+    amount: item.amount, type: item.type, approvedAt: string(item.approvedAt),
+    card: card ? { company: nullableString(card.company), maskedNumber: nullableString(card.maskedNumber) } : null };
+}
+
 export const subscriptionService = {
   async getPlans(): Promise<SubscriptionPlan[]> {
     const data = record(await apiRequest('/plans'));
@@ -132,8 +152,11 @@ export const subscriptionService = {
   async deleteCard(cardId: string): Promise<void> {
     await apiRequest('/cards/' + id(cardId), { method: 'DELETE' });
   },
-  async getPaymentHistory(): Promise<PaymentHistoryItem[]> {
-    // 이 페이지는 API 연결 필수 — 현재 backend에는 GET /payments가 없어 기존 목업을 유지한다.
-    return MOCK_PAYMENT_HISTORY.map((item) => ({ ...item }));
+  // 내 결제 내역 (S15P31C109-291). 승인된 결제만 승인 시각 최신순, page는 0부터. 전체 개수 대신 hasNext로 다음 페이지를 안다
+  async getPaymentHistory(page = 0): Promise<PaymentHistoryPage> {
+    if (!Number.isSafeInteger(page) || page < 0) return invalidResponse();
+    const data = record(await apiRequest(`/payments?page=${page}&size=${PAYMENT_HISTORY_PAGE_SIZE}`));
+    if (!Array.isArray(data.items) || typeof data.hasNext !== 'boolean') return invalidResponse();
+    return { items: data.items.map(parsePaymentHistoryItem), page, hasNext: data.hasNext };
   },
 };
