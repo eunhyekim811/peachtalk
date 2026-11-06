@@ -141,9 +141,11 @@ class MySubscriptionServiceTest {
         assertThat(subscriptionService.hasActivePaidSubscription(memberId)).isFalse();
     }
 
+    // ── 갱신 대기 (S15P31C109-299) ─────────────────────────────
+
     @Test
-    void periodEnded_butRenewalNotYetPaid_isFree_withContractShown() {
-        // 기간이 끝났는데 스케줄러가 아직 갱신 결제를 안 한 잠깐 동안
+    void periodEnded_butRenewalNotYetPaid_keepsPaidPlan_andShowsEndedPeriod() {
+        // 기간이 끝났는데(KST 0시) 스케줄러가 아직 갱신 결제를 안 한 잠깐 동안
         OffsetDateTime start = NOW.minusMonths(1).minusMinutes(5);
         OffsetDateTime end = NOW.minusMinutes(5);
         paidPeriod("PRO", start, end);
@@ -151,13 +153,65 @@ class MySubscriptionServiceTest {
 
         MySubscriptionResponse me = subscriptionService.getMySubscription(memberId);
 
-        assertThat(me.planCode()).isEqualTo("FREE");
-        assertThat(me.startedAt()).isNull();
-        assertThat(me.expiresAt()).isNull();
+        assertThat(me.planCode()).isEqualTo("PRO");
+        assertThat(me.renewalPending()).isTrue();
+        assertThat(me.startedAt()).isAtSameInstantAs(start);
+        assertThat(me.expiresAt()).isAtSameInstantAs(end);
         assertThat(me.status()).isEqualTo("ACTIVE");
         assertThat(me.autoRenew()).isTrue();
         assertThat(me.nextBillingAt()).isAtSameInstantAs(end);
         assertThat(me.card()).isNotNull();
+        assertThat(subscriptionService.getCurrentPlanCode(memberId)).isEqualTo("PRO");
+        assertThat(subscriptionService.hasActivePaidSubscription(memberId)).isTrue();
+    }
+
+    @Test
+    void renewalPending_pastGracePeriod_isFree_butStillPending() {
+        // 토스 장애 등으로 기간 끝 후 24시간이 지나도 갱신이 반영되지 않음
+        OffsetDateTime start = NOW.minusMonths(1).minusHours(25);
+        OffsetDateTime end = NOW.minusHours(25);
+        paidPeriod("PRO", start, end);
+        contract(newCard(), start, end);
+
+        MySubscriptionResponse me = subscriptionService.getMySubscription(memberId);
+
+        assertThat(me.planCode()).isEqualTo("FREE");
+        assertThat(me.renewalPending()).isTrue();
+        assertThat(me.expiresAt()).isAtSameInstantAs(end);
+        assertThat(me.status()).isEqualTo("ACTIVE");
+        assertThat(subscriptionService.getCurrentPlanCode(memberId)).isEqualTo("FREE");
+        assertThat(subscriptionService.hasActivePaidSubscription(memberId)).isFalse();
+    }
+
+    @Test
+    void cancelScheduled_afterPeriodEnd_isFree_withoutGrace() {
+        // 해지 예약 계약은 갱신하지 않으므로 기간이 끝나면 스케줄러가 종료하기 전이라도 바로 FREE
+        OffsetDateTime start = NOW.minusMonths(1).minusMinutes(5);
+        OffsetDateTime end = NOW.minusMinutes(5);
+        paidPeriod("PRO", start, end);
+        AutoRenewal renewal = contract(newCard(), start, end);
+        renewal.cancel(end.minusDays(3));
+        autoRenewalRepository.saveAndFlush(renewal);
+
+        MySubscriptionResponse me = subscriptionService.getMySubscription(memberId);
+
+        assertThat(me.planCode()).isEqualTo("FREE");
+        assertThat(me.renewalPending()).isFalse();
+        assertThat(me.startedAt()).isNull();
+        assertThat(me.expiresAt()).isNull();
+        assertThat(me.status()).isEqualTo("CANCEL_SCHEDULED");
+        assertThat(subscriptionService.getCurrentPlanCode(memberId)).isEqualTo("FREE");
+    }
+
+    @Test
+    void activeOrFreeMember_isNotRenewalPending() {
+        assertThat(subscriptionService.getMySubscription(memberId).renewalPending()).isFalse();
+
+        OffsetDateTime start = NOW.minusDays(3);
+        paidPeriod("PRO", start, start.plusMonths(1));
+        contract(newCard(), start, start.plusMonths(1));
+
+        assertThat(subscriptionService.getMySubscription(memberId).renewalPending()).isFalse();
     }
 
     @Test
