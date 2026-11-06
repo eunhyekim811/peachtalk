@@ -1,15 +1,15 @@
 import { Text } from '../../components/common/AppText';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { SubscriptionPlan } from '../../types/subscription';
+import type { SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
-import { describeSubscribeError, subscriptionService } from '../../services/subscriptionService';
+import { subscriptionService } from '../../services/subscriptionService';
 import { clearPaymentPending, hasPendingPayment } from '../../services/paymentPending';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -17,19 +17,16 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
-import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 
-// 구독 멤버십: 플랜 목록과 현재 플랜. 유료 플랜을 고르면 결제 수단 선택 화면(SubscriptionCheckout)으로 이동한다 (S15P31C109-289)
+// 구독 멤버십: 플랜 목록. 유료 플랜을 고르면 결제 수단 선택 화면(SubscriptionCheckout)으로 이동한다 (S15P31C109-289)
+// 내 구독 정보와 해지 버튼은 결제 내역 화면 상단에 있다. Free 플랜 선택으로 해지하지 않는다 (S15P31C109-290)
 export const SubscriptionScreen: React.FC = () => {
   const navigation = useNavigation();
   const { currentPlan, setCurrentPlan } = useApp();
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
-  const [isCancelConfirmVisible, setIsCancelConfirmVisible] = useState(false);
-  const [isProcessing, setIsProcessing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isPaymentPending, setIsPaymentPending] = useState(hasPendingPayment);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const cancelLock = useRef(false);
 
   // 현재 플랜을 다시 불러온다. 유료 플랜이 확인되면 "결제 확인 중" 안내를 지운다
   const refreshSubscription = async () => {
@@ -68,26 +65,8 @@ export const SubscriptionScreen: React.FC = () => {
       alert('현재 이용 중인 멤버십 플랜입니다.');
       return;
     }
-    // FREE 선택은 지금 해지로 처리한다 (290에서 별도 해지 버튼으로 분리 예정)
-    if (plan.id === 'FREE') { setIsCancelConfirmVisible(true); return; }
+    if (plan.id === 'FREE') return; // Free 카드에는 버튼이 없다. 해지는 결제 내역 화면의 해지 버튼으로
     navigation.navigate('SubscriptionCheckout', { planCode: plan.id });
-  };
-
-  const handleConfirmCancel = async () => {
-    if (cancelLock.current) return;
-    cancelLock.current = true;
-    setIsProcessing(true);
-    try {
-      const res = await subscriptionService.requestSubscribe('FREE');
-      setCurrentPlan(res.subscription.planCode);
-      setIsCancelConfirmVisible(false);
-      alert(res.message);
-    } catch (failure) {
-      alert(describeSubscribeError(failure).message);
-    } finally {
-      cancelLock.current = false;
-      setIsProcessing(false);
-    }
   };
 
   return (
@@ -128,7 +107,6 @@ export const SubscriptionScreen: React.FC = () => {
               style={[
                 styles.planCard,
                 isCurrent && styles.planCardActive,
-                plan.id === 'MAX' && styles.planCardMax,
               ]}
             >
               <View style={styles.planHeader}>
@@ -159,28 +137,21 @@ export const SubscriptionScreen: React.FC = () => {
                 ))}
               </View>
 
-              <PrimaryButton
-                title={isCurrent ? '현재 이용 중인 플랜' : `${plan.name} 선택`}
-                variant={isCurrent ? 'secondary' : 'primary'}
-                disabled={isCurrent}
-                onPress={() => handleSelectPlan(plan)}
-                style={styles.planButton}
-              />
+              {plan.id === 'FREE' && !isCurrent ? (
+                <Text style={styles.freeHint}>구독 해지는 설정 &gt; 결제 내역에서 할 수 있어요. 해지하면 이용 기간이 끝난 뒤 Free 플랜으로 바뀌어요.</Text>
+              ) : (
+                <PrimaryButton
+                  title={isCurrent ? '현재 이용 중인 플랜' : `${plan.name} 선택`}
+                  variant={isCurrent ? 'secondary' : 'primary'}
+                  disabled={isCurrent}
+                  onPress={() => handleSelectPlan(plan)}
+                  style={styles.planButton}
+                />
+              )}
             </View>
           );
         })}
       </ScrollView>
-
-      <ConfirmDialog
-        visible={isCancelConfirmVisible}
-        title="멤버십 변경 확인"
-        message="자동 갱신을 해지하시겠습니까? 남은 유료 이용 기간에는 기존 플랜이 유지됩니다."
-        confirmText="해지하기"
-        cancelText="취소"
-        onConfirm={handleConfirmCancel}
-        isLoading={isProcessing}
-        onCancel={() => { if (!isProcessing) setIsCancelConfirmVisible(false); }}
-      />
     </View>
   );
 };
@@ -240,9 +211,6 @@ const styles = StyleSheet.create({
   },
   planCardActive: {
     borderColor: colors.peachPrimary,
-  },
-  planCardMax: {
-    borderColor: '#C4B5FD',
   },
   planHeader: {
     flexDirection: 'row',
@@ -307,6 +275,11 @@ const styles = StyleSheet.create({
     marginLeft: spacing.sm,
   },
   planButton: {
+    marginTop: spacing.md,
+  },
+  freeHint: {
+    fontSize: fontSize.caption,
+    color: colors.textSecondary,
     marginTop: spacing.md,
   },
 });

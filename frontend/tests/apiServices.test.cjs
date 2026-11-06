@@ -267,18 +267,49 @@ test('subscription wrappers use actual routes and require explicit billing autho
   // 서버 한도 키 ttsDaily를 음성 한도로 표시하고, 모르는 키는 표시하지 않는다 (S15P31C109-293)
   assert.deepEqual(plan.benefits, ['하루 채팅 100회', '하루 음성 20회']);
   assert.equal('billingKey' in (await sub.getCards())[0], false);
-  await assert.rejects(sub.requestSubscribe('PRO'));
-  assert.equal(calls.length, 2);
-  assert.equal((await sub.requestSubscribe('PRO', '3')).subscription.planCode, 'PRO');
+  assert.equal((await sub.subscribeWithSavedCard('PRO', '3')).planCode, 'PRO');
   assert.deepEqual(JSON.parse(calls[3].options.body), { orderId: 'order-1', cardId: '3' });
   await sub.getMySubscription();
-  await sub.cancelSubscription();
+  const cancelled = await sub.cancelSubscription();
   await sub.deleteCard('3');
   assert.ok(calls[5].url.endsWith('/subscriptions/me/cancel'));
+  assert.equal(calls[5].options.method, 'POST');
+  assert.equal(cancelled.planCode, 'PRO'); // 남은 유료 기간을 임의로 FREE로 바꾸지 않는다.
   assert.equal(calls[6].options.method, 'DELETE');
-  const cancelled = await sub.requestSubscribe('FREE');
-  assert.ok(calls[7].url.endsWith('/subscriptions/me/cancel'));
-  assert.equal(cancelled.subscription.planCode, 'PRO'); // 남은 유료 기간을 임의로 FREE로 바꾸지 않는다.
+  // Free 선택으로 해지하던 requestSubscribe는 없앴다 (S15P31C109-290)
+  assert.equal('requestSubscribe' in sub, false);
+});
+
+test('my subscription keeps renewalPending and treats an older server without it as false', async () => {
+  let body = { ...current, renewalPending: true, expiresAt: '2026-11-06T00:00:00+09:00' };
+  const h = createServices(async () => response(body));
+  const { subscriptionService } = h.load('src/services/subscriptionService.ts');
+  const pending = await subscriptionService.getMySubscription();
+  assert.equal(pending.renewalPending, true);
+  assert.equal(pending.planCode, 'PRO');
+  body = { ...current };
+  assert.equal((await subscriptionService.getMySubscription()).renewalPending, false);
+  body = { ...current, renewalPending: 'yes' };
+  await assert.rejects(subscriptionService.getMySubscription());
+});
+
+test('cancel errors reload the subscription only when the server state differs from the screen', async () => {
+  const h = createServices();
+  const { describeCancelError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  assert.deepEqual(describeCancelError(new ApiError('NO_PAID_SUBSCRIPTION', 'm', 409)), { message: '해지할 유료 구독이 없어요.', shouldReload: true });
+  assert.deepEqual(describeCancelError(new ApiError('ALREADY_CANCELED', 'm', 409)), { message: '이미 해지 예약된 구독이에요.', shouldReload: true });
+  assert.deepEqual(describeCancelError(new ApiError('MEMBER_SUSPENDED', '이용이 제한된 회원입니다.', 403)), { message: '이용이 제한된 회원입니다.', shouldReload: false });
+  assert.deepEqual(describeCancelError('oops'), { message: '구독을 해지하지 못했어요.', shouldReload: false });
+});
+
+test('server dates show the +09:00 calendar date as sent, not converted to the device time zone', async () => {
+  const h = createServices();
+  const { formatServerDate } = h.load('src/services/subscriptionService.ts');
+  assert.equal(formatServerDate('2026-11-06T00:00:00+09:00'), '2026.11.06'); // UTC로 바꾸면 11.05가 된다
+  assert.equal(formatServerDate('2026-12-06T23:59:59+09:00'), '2026.12.06');
+  assert.equal(formatServerDate(null), '-');
+  assert.equal(formatServerDate('invalid'), '-');
 });
 
 test('new card subscription sends the order customerKey with the authKey and waits longer than normal requests', async () => {

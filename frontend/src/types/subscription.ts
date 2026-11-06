@@ -32,6 +32,8 @@ export interface MySubscription {
   autoRenew: boolean;
   nextBillingAt: string | null;
   card: Omit<SavedCard, 'inUse'> | null;
+  // 갱신 대기 중 (S15P31C109-299). 기간이 끝났는데 갱신 결제가 아직 반영되지 않았다. 이때 expiresAt은 방금 끝난 기간의 끝
+  renewalPending: boolean;
 }
 export interface PaymentOrder {
   orderId: string;
