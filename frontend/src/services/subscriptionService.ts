@@ -1,4 +1,4 @@
-import type { MySubscription, PaymentHistoryItem, PaymentHistoryPage, PaymentOrder, PlanTier, SavedCard, StartSubscription, SubscriptionPlan } from '../types/subscription';
+import type { MySubscription, PaymentHistoryItem, PaymentHistoryPage, PaymentOrder, PlanTier, SavedCard, StartSubscription, SubscriptionPlan, TodayUsage } from '../types/subscription';
 import { ApiError, apiRequest } from './apiClient';
 import { id, invalidResponse, record, string } from './apiValidation';
 
@@ -151,6 +151,15 @@ export const subscriptionService = {
   },
   async deleteCard(cardId: string): Promise<void> {
     await apiRequest('/cards/' + id(cardId), { method: 'DELETE' });
+  },
+  // 오늘 사용량 (S15P31C109-292). usages 중 CHAT만 쓴다. 다른 종류(TTS 등)는 나중에 추가돼도 무시한다
+  async getTodayUsage(): Promise<TodayUsage> {
+    const data = record(await apiRequest('/subscriptions/me/usage'));
+    if (!Array.isArray(data.usages)) return invalidResponse();
+    const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : invalidResponse();
+    const chat = data.usages.map(record).find((usage) => usage.usageType === 'CHAT');
+    return { planCode: planCode(data.planCode), resetsAt: string(data.resetsAt),
+      chat: chat ? { limit: count(chat.limit), used: count(chat.used), remaining: count(chat.remaining) } : null };
   },
   // 내 결제 내역 (S15P31C109-291). 승인된 결제만 승인 시각 최신순, page는 0부터. 전체 개수 대신 hasNext로 다음 페이지를 안다
   async getPaymentHistory(page = 0): Promise<PaymentHistoryPage> {

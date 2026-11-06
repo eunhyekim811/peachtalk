@@ -214,6 +214,38 @@ test('send request preserves clientMessageId, returns both server messages and r
   assert.equal(result.aiMessage.emotion, 'happy');
 });
 
+test('send response remainingQuota is read when present and rejected when malformed', async () => {
+  let quota;
+  const h = createServices(async () => response({ clientMessageId: 'client-17', userMessage: message('100', 'user'),
+    aiMessage: message('101'), ...(quota === undefined ? {} : { remainingQuota: quota }) }));
+  const chat = h.load('src/services/chatService.ts').chatService;
+  const send = () => chat.sendMessage({ characterId: '42', text: '안녕', clientMessageId: 'client-17' });
+  quota = 7;
+  assert.equal((await send()).remainingQuota, 7);
+  quota = 0;
+  assert.equal((await send()).remainingQuota, 0);
+  quota = undefined;
+  assert.equal((await send()).remainingQuota, null);
+  quota = -1;
+  await assert.rejects(send(), error => error.code === 'INVALID_RESPONSE');
+});
+
+test('today usage reads the CHAT limit and treats a plan without one as zero', async () => {
+  let usages;
+  const h = createServices(async (url) => {
+    assert.ok(url.endsWith('/subscriptions/me/usage'));
+    return response({ planCode: 'PRO', usageDate: '2026-11-06', resetsAt: '2026-11-07T00:00:00+09:00', usages });
+  });
+  const service = h.load('src/services/subscriptionService.ts').subscriptionService;
+  usages = [{ usageType: 'TTS', limit: 20, used: 1, remaining: 19 }, { usageType: 'CHAT', limit: 100, used: 98, remaining: 2 }];
+  assert.deepEqual(await service.getTodayUsage(),
+    { planCode: 'PRO', resetsAt: '2026-11-07T00:00:00+09:00', chat: { limit: 100, used: 98, remaining: 2 } });
+  usages = [];
+  assert.equal((await service.getTodayUsage()).chat, null);
+  usages = [{ usageType: 'CHAT', limit: 100, used: 1, remaining: '99' }];
+  await assert.rejects(service.getTodayUsage(), error => error.code === 'INVALID_RESPONSE');
+});
+
 test('explicit message retry reuses the original ID and is unavailable after session change', async () => {
   const sent = [];
   const h = createServices(async (_url, options) => {

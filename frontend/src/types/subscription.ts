@@ -45,6 +45,13 @@ export interface MySubscription {
   // 갱신 대기 중 (S15P31C109-299). 기간이 끝났는데 갱신 결제가 아직 반영되지 않았다. 이때 expiresAt은 방금 끝난 기간의 끝
   renewalPending: boolean;
 }
+// 오늘 사용량 (GET /subscriptions/me/usage, 서버 SUB-3·S15P31C109-222)
+// chat: 하루 채팅 한도. 지금 플랜에 채팅 한도가 없으면(기능 미제공) null → 0회로 본다
+export interface TodayUsage {
+  planCode: PlanTier;
+  resetsAt: string;            // 다음 날 0시 (+09:00). 이 시각부터 사용량이 0에서 다시 시작
+  chat: { limit: number; used: number; remaining: number } | null;
+}
 export interface PaymentOrder {
   orderId: string;
   orderName: string;
