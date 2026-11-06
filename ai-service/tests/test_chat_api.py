@@ -608,3 +608,15 @@ def test_invalid_chat_timeout_cannot_exceed_spring_budget(seconds):
     from app.persona.runtime import PersonaRuntime
     with pytest.raises(ValidationError):
         PersonaRuntime(_env_file=None, chat_timeout_seconds=seconds)
+
+
+@pytest.mark.parametrize('emotion', ['neutral', 'happy', 'shy', 'worried', 'surprised'])
+def test_empty_output_artifact_cleanup_preserves_emotion(body, harness, emotion):
+    import json
+    state, client = harness
+    raw = '내가 잘못 봤네.\n{"oops":""}'
+    state.text = json.dumps({'text': raw, 'emotion': emotion}, ensure_ascii=False)
+    response = client.post('/chat', json=body)
+    assert response.status_code == 200
+    assert response.json()['answer'] == {'text': '내가 잘못 봤네.', 'emotion': emotion}
+    assert state.output_text == raw

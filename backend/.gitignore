@@ -34,3 +34,4 @@ build/
 
 ### 환경변수 (견본 .env.example만 올린다) ###
 api/.env
+batch/.env

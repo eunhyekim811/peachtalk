@@ -3,6 +3,7 @@ import json
 import re
 
 from app.persona.schemas import Answer
+from app.persona.output_style import strip_output_artifact_tail
 
 EMOTIONS = frozenset({'neutral', 'happy', 'shy', 'worried', 'surprised'})
 
@@ -10,7 +11,7 @@ CHAT_OUTPUT_RULES = """[이 API 호출의 최종 출력 형식]
 대화 내용·말투는 앞선 캐릭터 규칙을 그대로 따른다. 다만 이 API에서는 대사와 표정 정보를 분리해야 하므로
 최종 응답의 포장 형식은 아래 JSON 객체 하나로 한다. 코드 블록·앞뒤 설명은 붙이지 않는다.
 {"text": "팬에게 보내는 실제 채팅 대사", "emotion": "neutral"}
-앞의 '채팅 말만 출력' 규칙은 text 값에 적용한다. text 안에 JSON·감정 태그·분석·행동지문을 넣지 않는다.
+앞의 '채팅 말만 출력' 규칙은 text 값에 적용한다. text 안에 JSON·감정 태그·분석·행동지문을 넣지 않는다. 대사 뒤에 오류 필드나 빈 객체 등 추가 JSON 조각을 붙이지 않는다.
 emotion은 사용자의 감정이나 진단이 아니라, 방금 만든 캐릭터 대사에 어울리는 자신의 표정이다.
 현재 사용자 메시지 한 줄만 보지 말고 전달된 최근 대화·관련 기억·캐릭터 성격을 함께 참고한다.
 대화 전체에 감정 하나를 고정하는 것이 아니라 이번 답변을 말하는 순간의 주된 표정 하나를 고른다.
@@ -30,7 +31,7 @@ def parse_chat_answer(raw: str) -> Answer:
 
     JSON처럼 시작한 잘못된 출력은 대사로 노출하지 않고 호출자가 오류로 처리한다.
     """
-    text = raw.strip()
+    text = strip_output_artifact_tail(raw.strip())
     if text.startswith('```'):
         lines = text.splitlines()
         if len(lines) < 3 or lines[-1].strip() != '```':

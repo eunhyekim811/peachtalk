@@ -3,16 +3,17 @@ FROM eclipse-temurin:21-jdk AS build
 
 WORKDIR /app
 
-# Maven 멀티모듈 (S15P31C109-266): 부모 pom + common·api 모듈. batch 모듈이 생기면 같은 방식으로 한 쌍 추가
+# Maven reads all module POMs before selecting the API and its dependencies.
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY common/pom.xml common/pom.xml
 COPY common/src/ common/src/
 COPY api/pom.xml api/pom.xml
 COPY api/src/ api/src/
+COPY batch/pom.xml batch/pom.xml
 
 RUN bash ./mvnw --batch-mode --no-transfer-progress \
-    -DskipTests package
+    -pl api -am -DskipTests package
 
 # 실행: 빌드한 JAR만 포함
 FROM eclipse-temurin:21-jre
