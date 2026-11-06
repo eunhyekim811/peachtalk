@@ -26,9 +26,9 @@ const SearchPreview: React.FC<{ text: string; query: string }> = ({ text, query 
   const start = Math.max(0, index - 24);
   const end = Math.min(normalizedText.length, index + query.length + 64);
   return (
-    <Text style={styles.preview} numberOfLines={3}>
+    <Text preserveEmoji style={styles.preview} numberOfLines={3}>
       {start > 0 ? '…' : ''}{normalizedText.slice(start, index)}
-      <Text style={styles.match}>{normalizedText.slice(index, index + query.length)}</Text>
+      <Text preserveEmoji style={styles.match}>{normalizedText.slice(index, index + query.length)}</Text>
       {normalizedText.slice(index + query.length, end)}{end < normalizedText.length ? '…' : ''}
     </Text>
   );

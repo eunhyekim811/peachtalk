@@ -70,7 +70,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         </View>
 
         <View style={styles.bottomRow}>
-          <Text style={styles.previewText} numberOfLines={1}>
+          <Text preserveEmoji style={styles.previewText} numberOfLines={1}>
             {previewText}
           </Text>
           {unreadCount > 0 && (

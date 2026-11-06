@@ -84,7 +84,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
             keyboardShouldPersistTaps="handled"
           >
             {isLoading ? <ReplyPendingIndicator characterName={character.name} delayed={isReplyDelayed} /> : <Pressable onLongPress={() => message && onLongPress(message)} delayLongPress={350} accessibilityLabel="시네마 대사">
-              <Text style={styles.dialogueText} accessibilityLiveRegion="polite">
+              <Text preserveEmoji style={styles.dialogueText} accessibilityLiveRegion="polite">
                 {message?.text || '대화를 시작해 보세요.'}
               </Text>
             </Pressable>}

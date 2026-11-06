@@ -45,6 +45,16 @@ function find(tree, predicate) {
 const portrait = tree => find(tree, node => node.type === 'CinemaCharacterPortrait').props;
 const message = (id, emotion, sender = 'ai') => ({ id, emotion, sender, text: id, voiceState: 'none', status: 'sent' });
 
+test('cinema dialogue preserves user and AI emoji content', () => {
+  for (const sender of ['user', 'ai']) {
+    const text = '안녕 💖 👨‍👩‍👧‍👦 👍🏽';
+    const tree = harness()([{ ...message('10', 'happy', sender), text }]);
+    const dialogue = find(tree, node => node.props.accessibilityLiveRegion === 'polite');
+    assert.equal(dialogue.props.preserveEmoji, true);
+    assert.deepEqual(dialogue.children, [text]);
+  }
+});
+
 test('cinema passes each server emotion to the matching portrait and removes manual controls', () => {
   for (const [index, emotion] of assets.CINEMA_EXPRESSION_KEYS.entries()) {
     const tree = harness()([message('10', emotion)]);

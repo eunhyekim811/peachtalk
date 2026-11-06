@@ -38,3 +38,50 @@ test('shared Text filters server strings and accessibility text without changing
   assert.equal(tree.props.selectable, true);
   assert.equal(original, '반가워요 🎵');
 });
+
+test('message Text preserves emoji sequences, whitespace and accessibility text', () => {
+  const React = require('react');
+  const { Text } = load('src/components/common/AppText.tsx', {
+    react: React, 'react-native': { Text: 'NativeText' }, '../../utils/displayText': display,
+  });
+  const original = '안녕  👨‍👩‍👧‍👦 👍🏽 🇰🇷 1️⃣\n💖🎵';
+  const tree = Text.render({ children: original, accessibilityLabel: original, preserveEmoji: true }, null);
+  assert.equal(tree.props.children, original);
+  assert.equal(tree.props.accessibilityLabel, original);
+  assert.equal(Object.hasOwn(tree.props, 'preserveEmoji'), false);
+});
+
+test('user and AI message bubbles render emoji-only and mixed messages intact', () => {
+  const React = require('react');
+  const { createServices } = require('./helpers/loadServices.cjs');
+  const services = createServices();
+  const { Text } = load('src/components/common/AppText.tsx', {
+    react: React, 'react-native': { Text: 'NativeText' }, '../../utils/displayText': display,
+  });
+  const { MessageBubble } = load('src/components/common/MessageBubble.tsx', {
+    react: React,
+    './AppText': { Text },
+    'react-native': { View: 'View', TouchableOpacity: 'Button', StyleSheet: { create: styles => styles },
+      useWindowDimensions: () => ({ width: 390 }) },
+    '../../theme/colors': services.load('src/theme/colors.ts'),
+    '../../theme/spacing': services.load('src/theme/spacing.ts'),
+    '../../theme/typography': services.load('src/theme/typography.ts'),
+    '../chat/ReplyPendingIndicator': { ReplyPendingIndicator: 'Pending' },
+    './Avatar': { Avatar: 'Avatar' },
+    './Icon': { Icon: 'Icon' },
+  });
+  function messageText(node) {
+    if (!React.isValidElement(node)) return undefined;
+    if (node.type === Text && node.props.preserveEmoji) return Text.render(node.props, null).props.children;
+    return React.Children.toArray(node.props.children).map(messageText).find(value => value !== undefined);
+  }
+  for (const sender of ['user', 'ai']) {
+    for (const text of ['😀💖👍🏽🇰🇷1️⃣👨‍👩‍👧‍👦', '반가워요  🎵\n오늘도 좋아요 💖']) {
+      const tree = MessageBubble({
+        character: { id: '1', name: '캐릭터' },
+        message: { id: '1', sender, text, status: 'sent', voiceState: 'none', createdAt: '2026-11-06T00:00:00Z' },
+      });
+      assert.equal(messageText(tree), text);
+    }
+  }
+});
