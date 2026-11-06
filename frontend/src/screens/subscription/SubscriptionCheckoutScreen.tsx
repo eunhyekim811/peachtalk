@@ -5,7 +5,7 @@ import { usePreventRemove } from '@react-navigation/native';
 import type { PaymentOrder, PlanTier, SavedCard, SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
-import { describeSubscribeError, subscriptionService } from '../../services/subscriptionService';
+import { describeCardDeleteError, describeSubscribeError, subscriptionService } from '../../services/subscriptionService';
 import { TOSS_CLIENT_KEY } from '../../services/apiConfig';
 import { clearPaymentPending, hasPendingPayment, markPaymentPending } from '../../services/paymentPending';
 import type { BillingResult } from '../../services/tossBilling';
@@ -39,6 +39,9 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
   const [isPaymentPending, setIsPaymentPending] = useState(hasPendingPayment);
   // 결제를 마치고 구독 화면으로 돌아가야 할 때 true. 처리 중 표시가 꺼진 다음에 돌아간다
   const [shouldLeave, setShouldLeave] = useState(false);
+  // 삭제 확인 창에 띄운 카드 (S15P31C109-293). 값이 있으면 확인 창이 열려 있다
+  const [cardToDelete, setCardToDelete] = useState<SavedCard | null>(null);
+  const [isDeletingCard, setIsDeletingCard] = useState(false);
   const paymentLock = useRef(false);
 
   // 결제 처리 중(등록창·구독 시작 대기)에는 뒤로가기·제스처로 화면을 떠나지 않게 한다
@@ -130,6 +133,37 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
     }
   };
 
+  // 서버 기준으로 카드 목록을 다시 받는다. 선택했던 카드가 사라졌으면 선택을 해제한다
+  const reloadCards = async () => {
+    const savedCards = await subscriptionService.getCards();
+    setCards(savedCards);
+    setSelectedCard((current) => current && current !== NEW_CARD && !savedCards.some((card) => card.cardId === current) ? null : current);
+  };
+
+  // 저장 카드 삭제 (S15P31C109-293). 자동 결제에 쓰는 카드(inUse)는 버튼을 막아 두고, 그 사이 상태가 바뀌면 서버의 409로 안내한다
+  const handleConfirmDeleteCard = async () => {
+    const card = cardToDelete;
+    if (!card || isDeletingCard) return;
+    setIsDeletingCard(true);
+    try {
+      await subscriptionService.deleteCard(card.cardId);
+      setCardToDelete(null);
+      alert(`${card.company} ${card.maskedNumber} 카드를 삭제했어요.`);
+      // 삭제는 끝났으므로 목록 갱신이 실패해도 삭제한 카드만 화면에서 뺀다
+      await reloadCards().catch(() => {
+        setCards((current) => current.filter((item) => item.cardId !== card.cardId));
+        setSelectedCard((current) => current === card.cardId ? null : current);
+      });
+    } catch (failure) {
+      const { message, shouldReload } = describeCardDeleteError(failure);
+      setCardToDelete(null);
+      alert(message);
+      if (shouldReload) await reloadCards().catch(() => {});
+    } finally {
+      setIsDeletingCard(false);
+    }
+  };
+
   const selectedSavedCard = cards.find((card) => card.cardId === selectedCard);
   const payButtonTitle = !plan ? '결제하기'
     : selectedCard === NEW_CARD ? `카드 등록하고 ${plan.priceText} 결제하기` : `${plan.priceText} 결제하기`;
@@ -164,11 +198,19 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
             <>
               <Text style={styles.sectionTitle}>결제 카드</Text>
               {cards.map((card) => (
-                <TouchableOpacity key={card.cardId} onPress={() => setSelectedCard(card.cardId)} accessibilityRole="radio"
-                  accessibilityState={{ selected: selectedCard === card.cardId }}
-                  style={[styles.cardOption, selectedCard === card.cardId && styles.cardOptionSelected]}>
-                  <Text style={styles.cardText}>{selectedCard === card.cardId ? '●' : '○'} {card.company} {card.maskedNumber}</Text>
-                </TouchableOpacity>
+                <View key={card.cardId} style={[styles.cardOption, styles.cardRow, selectedCard === card.cardId && styles.cardOptionSelected]}>
+                  <TouchableOpacity onPress={() => setSelectedCard(card.cardId)} accessibilityRole="radio"
+                    accessibilityState={{ selected: selectedCard === card.cardId }} style={styles.cardSelectArea}>
+                    <Text style={styles.cardText}>{selectedCard === card.cardId ? '●' : '○'} {card.company} {card.maskedNumber}</Text>
+                    {card.inUse && <Text style={styles.cardHint}>자동 결제에 사용 중이라 삭제할 수 없어요.</Text>}
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setCardToDelete(card)} disabled={card.inUse || isProcessing || isDeletingCard}
+                    accessibilityRole="button" accessibilityLabel={`${card.company} ${card.maskedNumber} 카드 삭제`}
+                    accessibilityState={{ disabled: card.inUse || isProcessing || isDeletingCard }}
+                    style={styles.cardDeleteButton}>
+                    <Text style={[styles.cardDeleteText, (card.inUse || isProcessing || isDeletingCard) && styles.cardDeleteTextDisabled]}>삭제</Text>
+                  </TouchableOpacity>
+                </View>
               ))}
               {canRegisterCard ? (
                 <TouchableOpacity onPress={() => setSelectedCard(NEW_CARD)} accessibilityRole="radio"
@@ -203,6 +245,18 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
         onConfirm={handleConfirmSavedCard}
         isLoading={isProcessing}
         onCancel={() => { if (!isProcessing) setIsConfirmVisible(false); }}
+      />
+
+      <ConfirmDialog
+        visible={cardToDelete !== null}
+        title="카드 삭제"
+        message={cardToDelete ? `${cardToDelete.company} ${cardToDelete.maskedNumber} 카드를 삭제할까요? 다음 결제부터 이 카드를 쓸 수 없어요.` : ''}
+        confirmText="삭제"
+        cancelText="취소"
+        isDestructive
+        onConfirm={handleConfirmDeleteCard}
+        isLoading={isDeletingCard}
+        onCancel={() => { if (!isDeletingCard) setCardToDelete(null); }}
       />
 
       {billingOrder && (
@@ -253,6 +307,11 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
   },
   cardOptionSelected: { borderColor: colors.peachPrimary },
+  cardRow: { flexDirection: 'row', alignItems: 'center' },
+  cardSelectArea: { flex: 1 },
+  cardDeleteButton: { paddingVertical: spacing.xs, paddingLeft: spacing.md },
+  cardDeleteText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textSecondary },
+  cardDeleteTextDisabled: { color: colors.borderLight },
   cardText: { fontSize: fontSize.base, color: colors.textPrimary },
   cardHint: { fontSize: fontSize.caption, color: colors.textSecondary, marginTop: 4 },
   footer: {

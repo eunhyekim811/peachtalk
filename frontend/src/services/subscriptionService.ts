@@ -33,6 +33,18 @@ export function describeSubscribeError(error: unknown): { kind: SubscribeErrorKi
   return { kind: 'other', message: error instanceof Error && error.message ? error.message : '결제 처리에 실패했어요.' };
 }
 
+// 저장 카드 삭제 실패 안내 (S15P31C109-293). 사용 중·이미 없음은 목록이 바뀐 것이므로 다시 불러온다
+export function describeCardDeleteError(error: unknown): { message: string; shouldReload: boolean } {
+  const code = error instanceof ApiError ? error.code : '';
+  if (code === 'CARD_IN_USE') {
+    return { message: '자동 결제에 사용 중인 카드는 삭제할 수 없어요.', shouldReload: true };
+  }
+  if (code === 'CARD_NOT_FOUND') {
+    return { message: '이미 삭제된 카드예요.', shouldReload: true };
+  }
+  return { message: error instanceof Error && error.message ? error.message : '카드를 삭제하지 못했어요.', shouldReload: false };
+}
+
 const planCode = (value: unknown): PlanTier => ['FREE', 'PRO', 'MAX'].includes(string(value)) ? value as PlanTier : invalidResponse();
 const date = (value: unknown) => value === null ? null : string(value);
 
@@ -58,7 +70,8 @@ export const subscriptionService = {
       if (typeof plan.monthlyPrice !== 'number' || !Number.isSafeInteger(plan.monthlyPrice) || plan.monthlyPrice < 0) return invalidResponse();
       const benefits = Object.entries(limits).flatMap(([key, value]) => {
         if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return invalidResponse();
-        const label = key === 'chatDaily' ? '하루 채팅' : key === 'voiceDaily' ? '하루 음성' : null;
+        // 한도 키는 서버 PlanService 기준 (chatDaily·ttsDaily). 모르는 키는 표시하지 않는다
+        const label = key === 'chatDaily' ? '하루 채팅' : key === 'ttsDaily' ? '하루 음성' : null;
         return label ? [label + ' ' + value + '회'] : [];
       });
       return { id: planCode(plan.planCode), name: string(plan.name), priceText: plan.monthlyPrice.toLocaleString('ko-KR') + '원 / 월',

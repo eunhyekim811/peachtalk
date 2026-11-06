@@ -255,14 +255,17 @@ test('subscription wrappers use actual routes and require explicit billing autho
   const calls = [];
   const h = createServices(async (url, options) => {
     calls.push({ url, options });
-    if (url.endsWith('/plans')) return response({ plans: [{ planCode: 'PRO', name: 'Pro', monthlyPrice: 9900, limits: { chatDaily: 100 } }] });
+    if (url.endsWith('/plans')) return response({ plans: [{ planCode: 'PRO', name: 'Pro', monthlyPrice: 9900, limits: { chatDaily: 100, ttsDaily: 20, unknownDaily: 5 } }] });
     if (url.endsWith('/cards') && options.method === 'GET') return response({ cards: [{ cardId: 3, company: '카드', maskedNumber: '1234-****', inUse: false, billingKey: 'discard' }] });
     if (url.endsWith('/cards/3')) return response(null, 204);
     if (url.endsWith('/payments/orders')) return response({ orderId: 'order-1', orderName: 'Pro', planCode: 'PRO', amount: 9900, customerKey: 'customer-test' });
     return response(current);
   });
   const sub = h.load('src/services/subscriptionService.ts').subscriptionService;
-  assert.equal((await sub.getPlans())[0].priceText, '9,900원 / 월');
+  const [plan] = await sub.getPlans();
+  assert.equal(plan.priceText, '9,900원 / 월');
+  // 서버 한도 키 ttsDaily를 음성 한도로 표시하고, 모르는 키는 표시하지 않는다 (S15P31C109-293)
+  assert.deepEqual(plan.benefits, ['하루 채팅 100회', '하루 음성 20회']);
   assert.equal('billingKey' in (await sub.getCards())[0], false);
   await assert.rejects(sub.requestSubscribe('PRO'));
   assert.equal(calls.length, 2);
@@ -332,6 +335,17 @@ test('subscribe errors are grouped by how the screen should react', async () => 
   const other = describeSubscribeError(new ApiError('PLAN_NOT_FOUND', '플랜을 찾을 수 없습니다.', 404));
   assert.deepEqual(other, { kind: 'other', message: '플랜을 찾을 수 없습니다.' });
   assert.equal(describeSubscribeError('oops').kind, 'other');
+});
+
+test('card delete errors reload the list only when the server card state changed', async () => {
+  const h = createServices();
+  const { describeCardDeleteError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  const describe = (code, status, message = 'server message') => describeCardDeleteError(new ApiError(code, message, status));
+  assert.deepEqual(describe('CARD_IN_USE', 409), { message: '자동 결제에 사용 중인 카드는 삭제할 수 없어요.', shouldReload: true });
+  assert.deepEqual(describe('CARD_NOT_FOUND', 404), { message: '이미 삭제된 카드예요.', shouldReload: true });
+  assert.deepEqual(describe('PG_UNAVAILABLE', 502, '결제사 응답이 없습니다.'), { message: '결제사 응답이 없습니다.', shouldReload: false });
+  assert.deepEqual(describeCardDeleteError('oops'), { message: '카드를 삭제하지 못했어요.', shouldReload: false });
 });
 
 test('unimplemented pages keep mock data without calling a fabricated endpoint', async () => {
