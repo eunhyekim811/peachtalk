@@ -1,5 +1,5 @@
 import type { MySubscription, PaymentHistoryItem, PaymentOrder, PlanTier, SavedCard, StartSubscription, SubscriptionPlan } from '../types/subscription';
-import { ApiError, apiRequest, unsupported } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
 import { id, invalidResponse, record, string } from './apiValidation';
 import { MOCK_PAYMENT_HISTORY } from '../mocks/user';
 
@@ -52,12 +52,28 @@ function parseSubscription(value: unknown): MySubscription {
   const data = record(value);
   if (data.status !== null && !['ACTIVE', 'CANCEL_SCHEDULED'].includes(string(data.status))) return invalidResponse();
   if (typeof data.autoRenew !== 'boolean') return invalidResponse();
+  // renewalPending은 299에서 추가됐다. 그 전 서버는 보내지 않으므로 없으면 false로 본다
+  if (data.renewalPending !== undefined && typeof data.renewalPending !== 'boolean') return invalidResponse();
   const card = data.card === null ? null : record(data.card);
   return { planCode: planCode(data.planCode), status: data.status as MySubscription['status'],
     startedAt: date(data.startedAt), expiresAt: date(data.expiresAt), autoRenew: data.autoRenew,
     nextBillingAt: date(data.nextBillingAt), card: card ? {
       cardId: id(card.cardId), company: string(card.company), maskedNumber: string(card.maskedNumber),
-    } : null };
+    } : null, renewalPending: data.renewalPending === true };
+}
+
+// 구독 해지 실패 안내 (S15P31C109-290). 409 두 가지는 서버 상태가 화면과 달라진 것이므로 구독 정보를 다시 불러온다
+export function describeCancelError(error: unknown): { message: string; shouldReload: boolean } {
+  const code = error instanceof ApiError ? error.code : '';
+  if (code === 'NO_PAID_SUBSCRIPTION') return { message: '해지할 유료 구독이 없어요.', shouldReload: true };
+  if (code === 'ALREADY_CANCELED') return { message: '이미 해지 예약된 구독이에요.', shouldReload: true };
+  return { message: error instanceof Error && error.message ? error.message : '구독을 해지하지 못했어요.', shouldReload: false };
+}
+
+// 서버 시각(+09:00)의 날짜 부분을 그대로 쓴다. 기기 시간대로 바꾸지 않는다 (예: 2026-11-06T00:00:00+09:00 → 2026.11.06)
+export function formatServerDate(value: string | null): string {
+  const match = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
+  return match ? `${match[1]}.${match[2]}.${match[3]}` : '-';
 }
 
 export const subscriptionService = {
@@ -115,15 +131,6 @@ export const subscriptionService = {
   },
   async deleteCard(cardId: string): Promise<void> {
     await apiRequest('/cards/' + id(cardId), { method: 'DELETE' });
-  },
-  async requestSubscribe(code: PlanTier, cardId?: string): Promise<{ success: boolean; message: string; subscription: MySubscription }> {
-    if (code === 'FREE') {
-      const subscription = await this.cancelSubscription();
-      return { success: true, message: '자동 갱신을 해지했습니다. 남은 이용 기간에는 기존 플랜이 유지됩니다.', subscription };
-    }
-    if (!cardId) return unsupported('결제할 카드를 선택해주세요.');
-    const subscription = await this.subscribeWithSavedCard(code, cardId);
-    return { success: true, message: '구독이 처리되었습니다.', subscription };
   },
   async getPaymentHistory(): Promise<PaymentHistoryItem[]> {
     // 이 페이지는 API 연결 필수 — 현재 backend에는 GET /payments가 없어 기존 목업을 유지한다.
