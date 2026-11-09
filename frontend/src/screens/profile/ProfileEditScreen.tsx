@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
-import { useNotice } from '../../state/NoticeContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { pickProfileImage } from '../../services/profileImageService';
 import type { ProfileImageKind } from '../../services/profileImageService';
@@ -28,8 +27,6 @@ import { AUTH_LIMITS, validateNickname } from '../../utils/authValidation';
 export const ProfileEditScreen: React.FC = () => {
   const { user, updateUserProfile } = useApp();
   const navigation = useNavigation();
-  // 저장 실패는 앱 테마 안내창, 사진 불러오기 실패는 짧은 안내로 띄운다 (S15P31C109-307)
-  const notice = useNotice();
   const [name, setName] = useState(user.name);
   const [statusMessage, setStatusMessage] = useState(user.statusMessage);
   const [avatarImageUri, setAvatarImageUri] = useState(user.avatarImageUri || null);

@@ -1,4 +1,5 @@
-// 앱 공통 안내(안내창·짧은 안내) 테스트 (S15P31C109-307)
+// 확인 버튼 하나짜리 앱 테마 안내창 테스트 (S15P31C109-307)
+// 짧은 안내(showNotice)는 noticeStore 쪽 기능이라 여기서 다루지 않는다
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -41,28 +42,23 @@ function createHookRuntime() {
 }
 
 const ConfirmDialog = 'ConfirmDialog';
-const SlideDownNotice = 'SlideDownNotice';
 
 function loadNotice(fakeReact = React) {
   return load('src/state/NoticeContext.tsx', {
     react: fakeReact,
-    'react-native': { View: 'View', StyleSheet: { create: (styles) => styles } },
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24 }) },
     '../components/common/ConfirmDialog': { ConfirmDialog },
-    '../components/common/SlideDownNotice': { SlideDownNotice },
   });
 }
 
 function mountProvider() {
   const runtime = createHookRuntime();
   const notice = loadNotice(runtime.fakeReact);
-  const render = () => {
+  return () => {
     runtime.reset();
     const tree = notice.NoticeProvider({ children: 'screen' });
-    const [screen, dialog, toastLayer] = tree.props.children;
-    return { api: tree.props.value, screen, dialog, toastLayer };
+    const [screen, dialog] = tree.props.children;
+    return { api: tree.props.value, screen, dialog };
   };
-  return render;
 }
 
 const { noticeReducer, initialNoticeState } = loadNotice();
@@ -75,22 +71,14 @@ test('reducer: 안내창은 들어온 순서대로 쌓이고, 닫은 것만 빠�
   assert.deepEqual(state.dialogs.map((dialog) => dialog.message), ['둘째']);
 });
 
-test('reducer: 짧은 안내는 새 것으로 바뀌고, 사라진 안내가 지금 것일 때만 지운다', () => {
-  let state = noticeReducer(initialNoticeState, { type: 'toast', id: 1, message: '저장됨' });
-  state = noticeReducer(state, { type: 'toast', id: 2, message: '삭제됨' });
-  assert.deepEqual(state.toast, { id: 2, message: '삭제됨' });
-  assert.equal(noticeReducer(state, { type: 'toastHidden', id: 1 }), state);
-  assert.equal(noticeReducer(state, { type: 'toastHidden', id: 2 }).toast, null);
-});
-
-test('Provider: 처음에는 화면만 있고 안내창은 숨김, 짧은 안내 층도 없다', () => {
+test('Provider: 처음에는 화면만 있고 안내창은 숨김, 버튼은 하나', () => {
   const render = mountProvider();
-  const { screen, dialog, toastLayer } = render();
+  const { screen, dialog, api } = render();
   assert.equal(screen, 'screen');
   assert.equal(dialog.type, ConfirmDialog);
   assert.equal(dialog.props.visible, false);
   assert.equal(dialog.props.cancelText, null);
-  assert.ok(!toastLayer);
+  assert.deepEqual(Object.keys(api), ['alert']);
 });
 
 test('Provider: alert는 하나씩 보여 주고, 확인을 누르면 그 안내의 Promise가 끝난다', async () => {
@@ -124,30 +112,5 @@ test('Provider: 빈 문구는 띄우지 않고 바로 끝난다', async () => {
   const render = mountProvider();
   const { api } = render();
   await api.alert('');
-  api.toast('');
-  const { dialog, toastLayer } = render();
-  assert.equal(dialog.props.visible, false);
-  assert.ok(!toastLayer);
-});
-
-test('Provider: toast는 상태바 아래에 띄우고, 새 안내마다 처음부터 다시 내려온다', () => {
-  const render = mountProvider();
-  const { api } = render();
-  api.toast('카드를 삭제했어요.');
-  let { toastLayer } = render();
-  assert.equal(toastLayer.props.pointerEvents, 'none');
-  assert.equal(toastLayer.props.style[1].top, 24);
-  const first = toastLayer.props.children;
-  assert.equal(first.type, SlideDownNotice);
-  assert.equal(first.props.message, '카드를 삭제했어요.');
-
-  api.toast('구독 상태를 확인했어요.');
-  ({ toastLayer } = render());
-  const second = toastLayer.props.children;
-  assert.notEqual(second.key, first.key);
-
-  first.props.onHidden(); // 이전 안내가 늦게 사라져도 새 안내는 남는다
-  assert.ok(render().toastLayer);
-  second.props.onHidden();
-  assert.ok(!render().toastLayer);
+  assert.equal(render().dialog.props.visible, false);
 });

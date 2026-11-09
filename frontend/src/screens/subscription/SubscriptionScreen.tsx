@@ -8,7 +8,6 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import type { SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
-import { useNotice } from '../../state/NoticeContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { subscriptionService } from '../../services/subscriptionService';
 import { clearPaymentPending, hasPendingPayment } from '../../services/paymentPending';
@@ -25,8 +24,6 @@ import { showNotice } from '../../state/noticeStore';
 export const SubscriptionScreen: React.FC = () => {
   const navigation = useNavigation();
   const { currentPlan, setCurrentPlan } = useApp();
-  // 실패는 앱 테마 안내창, 가벼운 확인은 짧은 안내로 띄운다 (S15P31C109-307)
-  const notice = useNotice();
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isPaymentPending, setIsPaymentPending] = useState(hasPendingPayment);
