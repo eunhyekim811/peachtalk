@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 import { colors } from '../theme/colors';
 import { chatService } from '../services/chatService';
+import { pushService } from '../services/pushService';
 
 const backgroundStorageKey = (memberId: string, characterId: CharacterId) => `chat-background-${memberId}-${characterId}`;
 
@@ -114,6 +115,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setCurrentPlan(session.user?.membershipTier || 'FREE');
     setIsAuthenticated(true);
     void loadCharacters();
+    // 로그인·회원가입·자동 로그인 모두 여기를 지난다. 이 기기로 선제발화 알림을 받도록 FCM 토큰을 등록한다 (S15P31C109-280)
+    void pushService.register();
   };
 
   // 자동 로그인: 기기에 저장된 Refresh Token이 있으면 로그인 화면 없이 바로 들어간다.
@@ -135,6 +138,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const logout = async () => {
+    // 로그아웃 뒤에는 이 기기로 알림이 오면 안 된다. 토큰 삭제는 로그인 상태에서만 할 수 있어 먼저 한다 (실패해도 진행)
+    await pushService.unregister();
     try { await authService.logout(); }
     finally {
       charactersRequest.current++;

@@ -20,6 +20,7 @@ import { useApp } from '../../state/AppContext';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { chatService } from '../../services/chatService';
 import { ApiError } from '../../services/apiClient';
+import { sendWaitingForProactive } from '../../utils/proactiveRetry';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -62,6 +63,12 @@ const ChatRoomContent: React.FC = () => {
   const [hasNewReply, setHasNewReply] = useState(false);
   const [showLatestButton, setShowLatestButton] = useState(false);
   const [isReplyDelayed, setIsReplyDelayed] = useState(false);
+  // 화면을 떠나면 선제발화 대기 중인 자동 재전송을 멈춘다
+  const isMounted = useRef(true);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => { isMounted.current = false; };
+  }, []);
   useEffect(() => {
     setIsReplyDelayed(false);
     if (!isLoading) return;
@@ -359,11 +366,11 @@ const ChatRoomContent: React.FC = () => {
     }]);
 
     try {
-      const result = await chatService.sendMessage({
-        characterId: character.id,
-        text,
-        clientMessageId,
-      });
+      // 캐릭터가 먼저 말을 거는 중(409)이면 "입력 중" 표시를 둔 채 기다렸다 같은 메시지로 다시 보낸다.
+      // 성공 뒤 refreshMessages가 그사이 저장된 선제발화 메시지도 함께 불러온다
+      const result = await sendWaitingForProactive((attempt) => attempt === 0
+        ? chatService.sendMessage({ characterId: character.id, text, clientMessageId })
+        : chatService.retryMessage(character.id, clientMessageId), { isActive: () => isMounted.current });
       showSentReply(result);
       setIsLoading(false);
       await refreshMessages();
@@ -405,7 +412,8 @@ const ChatRoomContent: React.FC = () => {
     setMessages((previous) => previous.map((message) =>
       message.id === failedMsg.id ? { ...message, status: 'sending' } : message));
     try {
-      const result = await chatService.retryMessage(character.id, failedMsg.id);
+      const result = await sendWaitingForProactive(() => chatService.retryMessage(character.id, failedMsg.id),
+        { isActive: () => isMounted.current });
       showSentReply(result);
       setIsLoading(false);
       await refreshMessages();

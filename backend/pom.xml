@@ -28,6 +28,8 @@
 		<java.version>21</java.version>
 		<jjwt.version>0.12.6</jjwt.version>
 		<awssdk.version>2.55.16</awssdk.version>
+		<!-- FCM 푸시 (batch). 2026-11-09 Maven Central 최신 -->
+		<firebase-admin.version>9.9.0</firebase-admin.version>
 	</properties>
 
 	<dependencyManagement>

@@ -347,6 +347,7 @@ test('Context creates settings for new IDs and ignores an older response after r
     '../types/user': { EMPTY_USER_PROFILE: {} },
     '../services/apiConfig': { API_CONFIG: {}, subscribeSession: () => () => {}, getSessionVersion: () => 0 },
     '../services/chatService': { chatService: {} },
+    '../services/pushService': { pushService: { register: async () => {}, unregister: async () => {} } },
     '@react-native-async-storage/async-storage': {}, 'expo-file-system': {}, '../theme/colors': { colors },
   }).AppProvider;
   const value = () => render(provider, {}).props.value;

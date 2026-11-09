@@ -38,11 +38,12 @@ backend/
 
 | 항목 | 값 |
 | --- | --- |
-| 의존성 | `peachtalk-common`, `spring-boot-starter-batch` + `spring-boot-batch-jdbc`(메타 테이블을 DB에 두는 JDBC 저장소. Boot 4.1부터 starter에서 빠져 따로 넣는다), Redis |
+| 의존성 | `peachtalk-common`, `spring-boot-starter-batch` + `spring-boot-batch-jdbc`(메타 테이블을 DB에 두는 JDBC 저장소. Boot 4.1부터 starter에서 빠져 따로 넣는다), Redis, `firebase-admin`(FCM 푸시, 280) |
 | 잡 실행 기록 | Spring Batch 메타 테이블(`BATCH_JOB_INSTANCE` 등)을 **`batch` 스키마**에 둔다. `public`은 메인 API의 Flyway가, `ai`는 AI 서비스가 소유하므로 섞지 않는다 |
 | 메타 테이블 생성 | 서버가 뜰 때 `batch/src/main/resources/db/batch/schema-postgresql.sql`을 실행한다 (Spring Batch 원본 스크립트에 `CREATE SCHEMA`와 `batch.` 접두사를 붙인 복사본). Boot는 `table-prefix`를 스크립트에 반영해 주지 않아서 복사본이 필요하다 |
-| 잡 등록·실행 | 스캔 잡 `proactiveScanJob`(278): 매시간 정각(`peachtalk.proactive.scan-cron`) `ProactiveScanScheduler`가 실행 시각을 `runAt` 파라미터로 넣어 띄운다. Reader(SQL로 대상 대화방 조회) → Processor(`SendTimeRule`로 보낼 시각 계산) → Writer(`proactive_plans`에 저장). 발송 잡 `proactiveSendJob`(279): 매분(`send-cron`) `ProactiveSendScheduler`가 "시각 지난 PLANNED 있나"만 보고 있을 때만 띄운다. Tasklet이 계획을 하나씩 잠금(`chat:lock`) → FastAPI `POST /proactive` → ASSISTANT 메시지 저장(SENT) / SKIPPED / CANCELED. 서버는 스케줄러 스레드 덕에 종료하지 않고 상주한다 |
+| 잡 등록·실행 | 스캔 잡 `proactiveScanJob`(278): 매시간 정각(`peachtalk.proactive.scan-cron`) `ProactiveScanScheduler`가 실행 시각을 `runAt` 파라미터로 넣어 띄운다. Reader(SQL로 대상 대화방 조회) → Processor(`SendTimeRule`로 보낼 시각 계산) → Writer(`proactive_plans`에 저장). 발송 잡 `proactiveSendJob`(279): 매분(`send-cron`) `ProactiveSendScheduler`가 "시각 지난 PLANNED 있나"만 보고 있을 때만 띄운다. Tasklet이 계획을 하나씩 잠금(`chat:lock`) → FastAPI `POST /proactive` → ASSISTANT 메시지 저장(SENT) / SKIPPED / CANCELED → SENT면 커밋 뒤 FCM 푸시(280, `ProactivePushService`). 서버는 스케줄러 스레드 덕에 종료하지 않고 상주한다 |
 | 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
+| 푸시 설정 | `peachtalk.push.client`(`.env`의 `PUSH_CLIENT`): `fake`(기본. 보내지 않고 로그만) / `fcm`(Firebase Admin SDK로 실제 발송). `fcm`이면 `FCM_SERVICE_ACCOUNT_FILE`에 Firebase 서비스 계정 키(JSON) 절대 경로가 필요하고, 비어 있으면 서버가 뜨지 않는다. 키 파일은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다. 기기 토큰은 `public.push_tokens`(V16, 메인 API가 등록·삭제), "새 메시지 수신 알림"은 `members.push_enabled`(V16). 설계는 [docs/proactive-message.md](docs/proactive-message.md) 10절 |
 | Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다. Redis가 없으면 그 계획은 실패한다 |
 | Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다 |
 
@@ -73,7 +74,7 @@ java -jar batch/target/peachtalk-batch-0.0.1-SNAPSHOT.jar --spring.batch.job.ena
 docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c 'SELECT id, conversation_id, status, send_at, sent_message_id FROM proactive_plans'
 ```
 
-테스트: `./mvnw -pl batch test` (DB·Redis 필요). `SendTimeRuleTest`(규칙)·`ProactiveSendServiceTest`(발송 상태 전이, Mockito)는 순수 단위 테스트라 DB 없이 돈다. 테스트 중 스캔·발송 cron은 surefire 설정으로 꺼 둔다.
+테스트: `./mvnw -pl batch test` (DB·Redis 필요). `SendTimeRuleTest`(규칙)·`ProactiveSendServiceTest`(발송 상태 전이, Mockito)·`ProactivePushServiceTest`(커밋 뒤 푸시, Mockito)는 순수 단위 테스트라 DB 없이 돈다. 테스트 중 스캔·발송 cron은 surefire 설정으로 꺼 둔다.
 
 테스트 `PeachtalkBatchApplicationTests`도 같은 것을 확인한다 (`./mvnw -pl batch test`, DB 실행 중이어야 한다).
 

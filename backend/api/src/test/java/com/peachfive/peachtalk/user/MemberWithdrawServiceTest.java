@@ -18,7 +18,10 @@ import com.peachfive.peachtalk.user.dto.WithdrawMemberRequest;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.entity.MemberImageType;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
+import com.peachfive.peachtalk.user.entity.PushPlatform;
+import com.peachfive.peachtalk.user.entity.PushToken;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import com.peachfive.peachtalk.user.repository.PushTokenRepository;
 import com.peachfive.peachtalk.user.service.FakeAiMemberEventClient;
 import com.peachfive.peachtalk.user.service.MemberService;
 import com.peachfive.peachtalk.user.service.RefreshTokenService;
@@ -52,6 +55,7 @@ class MemberWithdrawServiceTest {
     @Autowired private MemberRepository memberRepository;
     @Autowired private SubscriptionRepository subscriptionRepository;
     @Autowired private PaymentRepository paymentRepository;
+    @Autowired private PushTokenRepository pushTokenRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private RefreshTokenService refreshTokenService;
     @Autowired private StringRedisTemplate redisTemplate;
@@ -172,6 +176,31 @@ class MemberWithdrawServiceTest {
         Member withdrawn = reload();
         assertThat(withdrawn.getProfileImageKey()).isNull();
         assertThat(withdrawn.getBackgroundImageKey()).isNull();
+    }
+
+    @Test
+    void withdraw_deletesPushTokens() {
+        // 탈퇴한 회원의 기기에는 더 이상 푸시가 가지 않아야 한다 (S15P31C109-280)
+        pushTokenRepository.saveAndFlush(new PushToken(member.getId(), "fcm:" + UUID.randomUUID(), PushPlatform.ANDROID));
+        pushTokenRepository.saveAndFlush(new PushToken(member.getId(), "fcm:" + UUID.randomUUID(), PushPlatform.IOS));
+
+        memberService.withdraw(member.getId(), request(PASSWORD, null));
+
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(pushTokenRepository.findAllByMemberId(member.getId())).isEmpty();
+    }
+
+    @Test
+    void withdrawRejected_keepsPushTokens() {
+        // 유료 구독 미확인(409)으로 끝나면 토큰 삭제도 같이 롤백된다
+        givenPaidSubscription();
+        pushTokenRepository.saveAndFlush(new PushToken(member.getId(), "fcm:" + UUID.randomUUID(), PushPlatform.ANDROID));
+
+        assertErrorCode(() -> memberService.withdraw(member.getId(), request(PASSWORD, null)),
+                ErrorCode.ACTIVE_SUBSCRIPTION_NOT_CONFIRMED);
+
+        assertThat(pushTokenRepository.findAllByMemberId(member.getId())).hasSize(1);
     }
 
     // ===== 실패 (회원 상태는 그대로) =====

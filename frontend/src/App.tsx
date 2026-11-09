@@ -1,5 +1,5 @@
 import { Text } from './components/common/AppText';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -11,6 +11,7 @@ import { colors } from './theme/colors';
 import { AuthBackground } from './components/auth/AuthBrand';
 import { StartupScreen } from './screens/auth/StartupScreen';
 import { NoticeHost } from './components/common/NoticeHost';
+import { pushService } from './services/pushService';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -18,6 +19,8 @@ function AppContent() {
   const { isAuthenticated, isRestoringSession, characters, charactersLoading, charactersError, refreshCharacters } = useApp();
   const [isSplashDone, setIsSplashDone] = useState(false);
   const finishStartup = useCallback(() => setIsSplashDone(true), []);
+  // 알림을 눌러 앱이 열린 경우도 처리해야 하므로 시작하자마자 듣는다. 이동은 AppNavigator가 준비된 뒤에 한다
+  useEffect(() => pushService.listenForNotificationOpens(), []);
   // 시작 화면은 로고 표시가 끝나고 자동 로그인 확인도 끝나야 넘어간다 (로그인 화면이 잠깐 보였다 사라지지 않게).
   const isStarting = !isSplashDone || isRestoringSession;
   const showAuthBackground = isStarting || !isAuthenticated;

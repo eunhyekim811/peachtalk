@@ -104,6 +104,7 @@ async function main() {
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }),
       useNavigation: () => ({ navigate: (...args) => navigationCalls.push(args) }) },
     '../../services/apiClient': { ApiError },
+    '../../utils/proactiveRetry': createServices().load('src/utils/proactiveRetry.ts'),
     '../../services/chatService': { chatService: {
       sendMessage: (payload) => {
         calls++;

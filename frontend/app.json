@@ -16,7 +16,8 @@
         "foregroundImage": "./assets/peachtalk-adaptive-icon.png",
         "backgroundColor": "#FFF8FA"
       },
-      "package": "com.peachtalk.app"
+      "package": "com.peachtalk.app",
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
       [
@@ -28,7 +29,14 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#F45B98",
+          "defaultChannel": "default"
+        }
+      ]
     ]
   }
 }

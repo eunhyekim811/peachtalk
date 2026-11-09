@@ -28,10 +28,15 @@ CSV는 경로·메서드 목록이며 본문 DTO를 포함하지 않는다. CSV�
 | GET | `/members/me` | Bearer | MemberResponse → UserProfile |
 | PATCH | `/members/me` | multipart request(선택), profileImage/backgroundImage(선택) | 수정된 MemberResponse |
 | POST | `/members/me/withdrawal` | password, confirmActiveSubscription(선택), reason(선택) | 204 후 세션 제거 |
+| POST | `/members/me/push-tokens` | `{token, platform: ANDROID\|IOS}` | 204. 로그인·가입·자동 로그인 뒤 FCM 토큰 등록. 같은 토큰이면 서버가 현재 회원으로 옮긴다 |
+| DELETE | `/members/me/push-tokens/{token}` | Bearer | 204(없어도 204). 로그아웃 직전에 호출. 탈퇴는 서버가 지운다 |
+| GET | `/members/me/notification-settings` | Bearer | `{pushEnabled, proactiveEnabled}` |
+| PATCH | `/members/me/notification-settings` | 바꿀 값만 `{pushEnabled}` 또는 `{proactiveEnabled}` | 바뀐 전체 설정. 둘 다 없으면 400 VALIDATION_FAILED |
 
 `tokens`의 accessToken·refreshToken을 보관한다. MemberResponse의 memberId→id, nickname→name, profileImageUrl→avatarImageUri, planCode→membershipTier로 변환한다.
 비밀번호는 영문·숫자를 포함한 공백 없는 8~64자, 닉네임은 2~12자다. 생일은 오늘 이전 날짜이며 가입 후 수정하지 않는다.
 약관은 TERMS_OF_SERVICE·PRIVACY_POLICY에 각각 실제 게시된 version과 사용자가 선택한 agreed 값을 보낸다. 본문 URL과 버전은 환경변수로 제공하며 값이 없으면 가입 완료를 만들지 않는다.
+푸시(S15P31C109-280): pushEnabled는 "새 메시지 수신 알림"(끄면 메시지는 오고 푸시만 안 옴), proactiveEnabled는 "캐릭터 선제 발화 알림"(끄면 선제발화 자체를 안 만듦)이다. 알림 data는 `{conversationId, characterId, messageId}`(문자열)이며 앱은 characterId로 채팅방을 연다.
 프로필 수정의 nickname·statusMessage는 생략하면 유지한다. 상태 메시지의 빈 문자열은 삭제다. 사진 삭제는 removeProfileImage/removeBackgroundImage=true이며 기기의 사진 URI를 서버 JSON에 저장하지 않는다.
 
 ## 캐릭터
@@ -71,6 +76,7 @@ role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면
 - context는 선택한 메시지와 앞뒤 limit개를 오래된 순으로 반환한다. 앞·뒤 개수를 따로 보내지 않는다. 다른 회원·차단 메시지·없는 방은 NOT_FOUND다.
 - context.previousCursor는 이력의 cursor로, context.nextCursor는 이력의 after로 전달한다. after 조회의 nextCursor는 다시 after로 사용한다.
 - 차단 메시지는 모든 목록에서 제외된다. 입력 차단은 MESSAGE_BLOCKED, 출력 차단은 AI_REPLY_BLOCKED 등 백엔드 오류 코드로 처리하며 앱이 임의의 AI 답변을 생성하지 않는다.
+- 409 `CHAT_PROACTIVE_IN_PROGRESS`(캐릭터가 먼저 말을 거는 중)는 "입력 중" 표시를 둔 채 3초마다 같은 clientMessageId로 자동 재전송한다(최대 12회). 성공 뒤 이력 조회로 그사이 저장된 선제발화 메시지도 함께 보인다. 다른 409·오류는 기존처럼 실패 표시와 재전송 버튼이다.
 - 입력 차단 공지는 서버의 오류 message를 캐릭터 쪽 말풍선으로 표시한다. 공지는 열린 채팅방의 로컬 표시용이며 서버 대화 이력으로 저장하지 않는다. 통신 오류는 입력창 위 오류 안내로 구분한다.
 
 ChatSearchModal은 서버 검색을 사용한다. 검색어가 바뀌면 이전 요청을 취소하고 늦게 도착한 결과를 무시한다. 이미 불러온 결과는 스크롤만 하고, 없는 결과는 context로 메시지 창을 교체한다. 이전·이후 페이지는 중복 ID를 제거해 앞·뒤에 붙인다.

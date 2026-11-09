@@ -4,7 +4,8 @@ const path = require('node:path');
 const ts = require('typescript');
 
 // 실제 fetch 대신 주어진 모의 전송만 사용한다. 각 harness의 모듈·세션 상태는 격리한다.
-function createServices(fetcher = () => assert.fail('Unexpected network request'), platform = 'web') {
+// modules: 테스트가 직접 넣는 모듈 대역 (예: expo-notifications). 이름이 같으면 아래 기본 대역보다 먼저 쓴다
+function createServices(fetcher = () => assert.fail('Unexpected network request'), platform = 'web', modules = {}) {
   const cache = new Map();
   // 기기 암호화 저장소(expo-secure-store) 대역. harness마다 비어 있는 상태로 시작한다.
   const secureStore = new Map();
@@ -24,6 +25,7 @@ function createServices(fetcher = () => assert.fail('Unexpected network request'
       module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true,
     } }).outputText;
     new Function('require', 'module', 'exports', 'fetch', js)((name) => {
+      if (name in modules) return modules[name];
       if (name === 'react-native') return { Platform: { OS: platform } };
       if (name === 'expo-file-system') return {};
       if (name === 'expo-secure-store') return secureStoreModule;
