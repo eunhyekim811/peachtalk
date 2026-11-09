@@ -24,6 +24,7 @@ import com.peachfive.peachtalk.proactive.ProactiveSendService.Outcome;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlanStatus;
 import com.peachfive.peachtalk.proactive.entity.ProactiveTriggerType;
+import com.peachfive.peachtalk.proactive.push.ProactivePushService;
 import com.peachfive.peachtalk.proactive.repository.ProactivePlanRepository;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
@@ -53,11 +54,15 @@ class ProactiveSendServiceTest {
     private final MessageRepository messageRepository = mock(MessageRepository.class);
     private final ProactivePlanRepository planRepository = mock(ProactivePlanRepository.class);
     private final ProactiveAiClient aiClient = mock(ProactiveAiClient.class);
+    private final ProactivePushService pushService = mock(ProactivePushService.class);
 
     private final ProactiveSendService service = new ProactiveSendService(lock, conversationRepository,
-            characterRepository, groupRepository, memberRepository, messageRepository, planRepository, aiClient);
+            characterRepository, groupRepository, memberRepository, messageRepository, planRepository, aiClient,
+            pushService);
 
     private ProactivePlan plan;
+    private Character character;
+    private Member member;
 
     @BeforeEach
     void setUp() {
@@ -70,7 +75,7 @@ class ProactiveSendServiceTest {
         when(conversation.getCharacterId()).thenReturn(2L);
         when(conversationRepository.findById(CONVERSATION_ID)).thenReturn(Optional.of(conversation));
 
-        Character character = mock(Character.class);
+        character = mock(Character.class);
         when(character.getId()).thenReturn(2L);
         when(character.getGroupId()).thenReturn(3L);
         when(character.getName()).thenReturn("아야");
@@ -82,7 +87,7 @@ class ProactiveSendServiceTest {
         when(group.getContext()).thenReturn("세계관");
         when(groupRepository.findById(3L)).thenReturn(Optional.of(group));
 
-        Member member = mock(Member.class);
+        member = mock(Member.class);
         when(member.getId()).thenReturn(1L);
         when(member.getNickname()).thenReturn("복숭아");
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
@@ -125,6 +130,8 @@ class ProactiveSendServiceTest {
         assertThat(captor.getValue().getEmotion()).isEqualTo(MessageEmotion.HAPPY);
         assertThat(plan.getStatus()).isEqualTo(ProactivePlanStatus.SENT);
         assertThat(plan.getSentMessageId()).isEqualTo(501L);
+        // 푸시는 저장한 메시지로 커밋 뒤 발송을 예약한다 (280). 설정·토큰 확인은 ProactivePushService가 한다
+        verify(pushService).sendAfterCommit(member, character, captor.getValue());
         verify(lock).unlock(CONVERSATION_ID, HOLDER);
     }
 
@@ -153,6 +160,7 @@ class ProactiveSendServiceTest {
         assertThat(outcome).isEqualTo(Outcome.SKIPPED);
         assertThat(plan.getStatus()).isEqualTo(ProactivePlanStatus.SKIPPED);
         verify(messageRepository, never()).save(any());
+        verify(pushService, never()).sendAfterCommit(any(), any(), any());
         verify(lock).unlock(CONVERSATION_ID, HOLDER);
     }
 
@@ -176,6 +184,7 @@ class ProactiveSendServiceTest {
         assertThat(outcome).isEqualTo(Outcome.CANCELED);
         assertThat(plan.getStatus()).isEqualTo(ProactivePlanStatus.CANCELED);
         verify(messageRepository, never()).save(any());
+        verify(pushService, never()).sendAfterCommit(any(), any(), any());
         verify(lock).unlock(CONVERSATION_ID, HOLDER);
     }
 }

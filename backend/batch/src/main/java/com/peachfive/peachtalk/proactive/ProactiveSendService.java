@@ -16,6 +16,7 @@ import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.chat.service.ChatReplyLock;
 import com.peachfive.peachtalk.proactive.ProactiveRequest.Trigger;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
+import com.peachfive.peachtalk.proactive.push.ProactivePushService;
 import com.peachfive.peachtalk.proactive.repository.ProactivePlanRepository;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
@@ -32,7 +33,8 @@ import org.springframework.stereotype.Service;
  * 1. 대화방 잠금(chat:lock, 값 proactive:{planId}) → 못 잡으면 사용자가 대화 중이므로 CANCELED
  * 2. 페르소나·닉네임·최근 이력을 public에서 조회해 요청 조립 (/chat과 같은 조립, 사용자 메시지 없음)
  * 3. FastAPI 호출 → MESSAGE면 ASSISTANT 메시지 저장·SENT, SKIP·BLOCKED면 SKIPPED, 실패면 CANCELED
- * 4. finally 잠금 해제
+ * 4. SENT면 커밋 뒤 푸시 (ProactivePushService, 280. 실패해도 SENT 유지)
+ * 5. finally 잠금 해제
  * 트랜잭션은 이 메서드를 부르는 Tasklet 스텝이 건다 (호출 1번 = 계획 1건 = 트랜잭션 1개).
  */
 @Service
@@ -51,12 +53,14 @@ public class ProactiveSendService {
     private final MessageRepository messageRepository;
     private final ProactivePlanRepository planRepository;
     private final ProactiveAiClient aiClient;
+    private final ProactivePushService pushService;
 
     public ProactiveSendService(ChatReplyLock chatReplyLock, ConversationRepository conversationRepository,
                                 CharacterRepository characterRepository,
                                 CharacterGroupRepository characterGroupRepository,
                                 MemberRepository memberRepository, MessageRepository messageRepository,
-                                ProactivePlanRepository planRepository, ProactiveAiClient aiClient) {
+                                ProactivePlanRepository planRepository, ProactiveAiClient aiClient,
+                                ProactivePushService pushService) {
         this.chatReplyLock = chatReplyLock;
         this.conversationRepository = conversationRepository;
         this.characterRepository = characterRepository;
@@ -65,6 +69,7 @@ public class ProactiveSendService {
         this.messageRepository = messageRepository;
         this.planRepository = planRepository;
         this.aiClient = aiClient;
+        this.pushService = pushService;
     }
 
     public Outcome send(ProactivePlan plan) {
@@ -123,6 +128,8 @@ public class ProactiveSendService {
             plan.markSent(saved.getId());
             planRepository.save(plan);
             log.info("선제발화 전송: plan={}, message={}", plan.getId(), saved.getId());
+            // 앱이 알림을 눌렀을 때 메시지가 조회돼야 하므로 커밋 뒤에 보낸다. 수신 알림을 껐거나 기기가 없으면 안에서 생략
+            pushService.sendAfterCommit(member, character, saved);
             return Outcome.SENT;
         }
         if (ProactiveResponse.SKIP.equals(response.result()) || ProactiveResponse.BLOCKED.equals(response.result())) {

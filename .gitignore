@@ -9,3 +9,8 @@ CLAUDE.local.md
 
 # Claude 데스크톱 앱 산출물 폴더 (개인용)
 /Claude outputs/
+
+# Firebase 비밀 파일 (FCM 푸시, S15P31C109-280). 서비스 계정 키는 서버 전체 권한이라 절대 올리지 않는다
+*firebase-adminsdk*.json
+google-services.json
+GoogleService-Info.plist
