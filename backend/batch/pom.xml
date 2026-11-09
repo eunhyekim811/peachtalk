@@ -50,6 +50,16 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
+			<plugin>
+				<!-- 테스트 실행 설정. 스캔 잡 스케줄은 테스트 중에 저절로 돌지 않게 끈다 -->
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<systemPropertyVariables>
+						<peachtalk.proactive.scan-cron>-</peachtalk.proactive.scan-cron>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
 		</plugins>
 	</build>
 </project>

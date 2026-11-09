@@ -34,13 +34,17 @@
 
 ## 3. 스캔 잡 규칙 (278)
 
-- 대상: 대화별 마지막 메시지 시각이 N시간 이상 지난 대화. 본문은 보지 않는다.
-- 보낼 시각 = 마지막 메시지 시각 + random(N, M). N·M은 캐릭터 테이블 컬럼(수다스러운 캐릭터는 짧게). 하드코딩 금지.
-- 야간(예: 23~08시)에 걸리면 아침으로 미룸.
-- 사용자당 하루 1건.
-- 무응답 배수: 선제발화에 답이 없으면 다음 간격 2배 → 4배, 3회 연속 무응답이면 사용자가 먼저 말 걸 때까지 중단. 답하면 원래대로.
-- 알림 끈 회원 제외.
-- 같은 대화에 PLANNED가 이미 있으면 만들지 않는다.
+역할 분담: **거르기는 SQL(DB), 보낼 시각 계산은 Java(`SendTimeRule`, 순수 클래스·단위 테스트)**. Reader가 DB에서 거른 대상만 읽어야 청크·커밋이 낭비되지 않는다 (대화방 전부 읽고 Processor에서 거르는 안은 버림).
+
+- 대상: 메시지가 있는 대화 중 아래 조건을 만족하는 것. 본문은 보지 않는다.
+- **기준 시각 = max(마지막 메시지 시각, 마지막 선제발화 계획의 send_at)**. 마지막 메시지만 기준으로 하면 SKIPPED·무응답 뒤 다음 스캔에 바로 다시 걸려 매시간 FastAPI를 부르게 된다. 시도 시각을 기준에 넣으면 SKIP 뒤에도 N~M시간 쉬고, 무응답 배수도 이 위에서 계산된다.
+- 보낼 시각 = 기준 시각 + random(N, M) × 무응답 배수. N·M은 캐릭터 테이블 컬럼(수다스러운 캐릭터는 짧게). 하드코딩 금지.
+- 무응답 배수: "마지막 사용자 메시지 이후 SENT인데 `replied = false`인 계획 수"가 연속 무응답 횟수. 1회면 ×2, 2회면 ×4, 3회면 계획을 만들지 않는다(사용자가 먼저 말 걸 때까지 중단). 사용자가 답하면 그 뒤 계획만 세므로 자동으로 0.
+- 계산한 시각이 이미 지났으면 **지금으로 당긴다**. 정상 운영에선 생기지 않고 첫 배포·서버 다운 뒤 첫 스캔에서만 생긴다 (오래 방치된 사용자일수록 먼저 말을 건다).
+- 야간(기본 23~08시, 설정값)에 걸리면 그날 또는 다음날 08시로 미룬다. 지금으로 당긴 뒤에도 적용.
+- 사용자당 하루 1건(회원당 최근 24시간 안에 만든 계획이 없을 때. 같은 회원의 대화방이 여럿이면 가장 최근 대화 하나만). 알림 끈 회원(`members.proactive_enabled = false`)·탈퇴·정지 회원 제외. N·M은 `characters.proactive_min_hours`·`proactive_max_hours` (V15). 같은 대화에 PLANNED가 이미 있으면 만들지 않는다 (DB 부분 고유 인덱스가 최종 보장).
+
+구현(batch 모듈 `proactive` 패키지): `ProactiveScanScheduler`(매시간 정각 `peachtalk.proactive.scan-cron`, 실행 시각을 `runAt` 파라미터로 넣어 매번 새 JobInstance) → `proactiveScanJob` → `scanStep`(chunk 100): `JdbcCursorItemReader`(위 조건을 SQL로 거름. 커서라 Writer가 PLANNED를 넣어도 읽을 목록이 안 밀림) → `ItemProcessor`(`SendTimeRule.decide` → `ProactivePlan`) → `ItemWriter`(`ProactivePlanRepository.saveAll`). 규칙은 `SendTimeRuleTest` 10개로 검증.
 
 ## 4. 발송 잡 (279)
 
@@ -80,7 +84,8 @@ POST /proactive  (이름은 합의)
 | replied | 사용자가 답했는지 (무응답 배수·효과 측정용) |
 | created_at | |
 
-어느 스키마에 둘지 미정: 메인 API(관리자 페이지)가 읽으면 `public`, 배치만 쓰면 `batch`. 278에서 결정.
+**스키마는 `public`** (278에서 결정, `V14__create_proactive_plans.sql`). 이유: 발송 잡·관리자 API가 `messages`·`conversations`와 같이 읽고 `sent_message_id`가 `messages`를 참조한다. `batch` 스키마는 Spring Batch 메타 테이블 전용으로 남긴다. 엔티티 `ProactivePlan`은 api·batch가 같이 쓰므로 common에 둔다.
+DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE status = 'PLANNED'`), SENT면 `sent_message_id` 필수, 발송 폴링용 `(status, send_at)` 인덱스.
 
 ## 7. batch 스키마 (277)
 
