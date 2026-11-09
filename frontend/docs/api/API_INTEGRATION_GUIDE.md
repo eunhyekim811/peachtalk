@@ -16,6 +16,7 @@ frontend/.env.example을 참고해 .env에 EXPO_PUBLIC_API_BASE_URL을 지정한
 푸시 알림(S15P31C109-280)은 Expo Go에서 동작하지 않는다(Android는 SDK 53부터 원격 푸시 미지원). Expo Go에서는 토큰 등록·알림 처리를 건너뛰고 나머지 기능은 그대로 쓴다. 알림까지 확인하려면 개발용 빌드를 설치한다.
 
 - `google-services.json`(Firebase 앱 설정, APK에 그대로 들어가는 공개 값)은 frontend에 커밋돼 있고 app.json `android.googleServicesFile`로 연결된다.
+- 개발용 빌드에는 JDK 17이 따로 필요하다. React Native의 Gradle 플러그인이 JDK 17로 컴파일하도록 고정돼 있기 때문이다(백엔드는 JDK 21 그대로). Gradle이 17을 자동으로 받으려다 GitHub 다운로드가 막히면, Microsoft OpenJDK 17을 받아 풀고 빌드 명령에 `-Porg.gradle.java.installations.paths=<JDK 17 폴더>`를 붙인다.
 - 개발용 빌드: `ANDROID_HOME`을 Android SDK 경로로 지정한 뒤 `npx.cmd expo run:android`. app.json으로 `android/` 폴더를 만들고(.gitignore) APK를 설치한 뒤 Metro를 띄운다. `npm.cmd run android`는 Expo Go용이라 그대로 둔다.
 - 알림 채널 이름은 `default`(app.json의 expo-notifications `defaultChannel`과 pushService의 채널 ID가 같아야 한다).
 
