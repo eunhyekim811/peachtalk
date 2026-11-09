@@ -109,7 +109,6 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 
 - 일정 기반 선제발화: 성용 님 81(기간 내 일정 조회 + 보내기 직전 최신성 확인). 계획 테이블의 schedule_* 칸을 쓴다.
 - 가만히 있는 사용자에게 "입력 중" 먼저 알리기 (FCM 데이터 신호).
-- 앱 쪽 푸시 작업(FE 티켓, 10절 끝 참고): 토큰 등록·삭제 호출, 알림 탭 → 대화 이동, 알림 설정 화면 연결.
 - 효과 측정: `replied` 비율로 N·M 조정.
 - 통계 집계 잡 (통계 대시보드 에픽). 결과 테이블은 public, 날짜별 삭제+삽입을 한 트랜잭션으로.
 
@@ -140,6 +139,6 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 | 실패 정책 | 푸시 실패(인증·네트워크·토큰별 일시 오류)는 WARN 로그만, 계획은 SENT 유지. FCM이 `UNREGISTERED`·`INVALID_ARGUMENT`로 답한 토큰은 지운다 | 메시지는 이미 저장돼 앱을 열면 보인다. 죽은 토큰을 두면 매번 실패 로그가 쌓인다 |
 | 죽은 토큰 삭제 | `PushTokenCleanupService`(`REQUIRES_NEW`)로 새 트랜잭션에서 지운다 | afterCommit 안에서 쓴 DB 변경은 더 이상 커밋되지 않는다 (Spring 규칙) |
 
-- 서비스 계정 키: `batch/.env`의 `FCM_SERVICE_ACCOUNT_FILE`(절대 경로). `PUSH_CLIENT=fcm`인데 비어 있으면 서버가 뜨지 않는다. 키 파일·`google-services.json`은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다.
+- 서비스 계정 키: `batch/.env`의 `FCM_SERVICE_ACCOUNT_FILE`(절대 경로). `PUSH_CLIENT=fcm`인데 비어 있으면 서버가 뜨지 않는다. 키 파일은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다. 앱용 `frontend/google-services.json`은 APK에 그대로 들어가는 공개 설정이라 커밋한다 (비밀 키와 다르다).
 - 테스트: `ProactivePushServiceTest`(커밋 전 미발송·커밋 뒤 발송, 설정 끔·기기 없음 생략, 실패 무시, 죽은 토큰 삭제, 본문 자르기), `ProactiveSendServiceTest`(SENT일 때만 푸시 예약), api `MemberNotificationTest`(토큰 등록·이동·삭제, 설정 조회·수정), `MemberWithdrawServiceTest`(탈퇴 시 토큰 삭제·409면 유지). 모두 FCM 없이 돈다.
-- 앱 쪽(FE 티켓으로 분리): 앱 시작·로그인 뒤 FCM 토큰을 받아 등록, 로그아웃 때 삭제, 알림 탭 → `conversationId`로 대화 화면 이동, 알림 설정 화면을 설정 API에 연결, 채팅 409 `CHAT_PROACTIVE_IN_PROGRESS`면 "입력 중" 표시 + 자동 재전송.
+- 앱 쪽(같은 280에서 구현, `frontend/src/services/pushService.ts`): `expo-notifications`로 FCM 기기 토큰을 받아 로그인·가입·자동 로그인 뒤 등록하고 토큰이 바뀌면 다시 등록, 로그아웃 직전에 삭제. 알림 탭 → `characterId`로 채팅방 이동(앱이 꺼져 있었으면 로그인·캐릭터 목록 준비 뒤). 알림 설정 화면의 토글 2개를 설정 API에 연결. 채팅 409 `CHAT_PROACTIVE_IN_PROGRESS`면 "입력 중" 표시를 둔 채 3초마다 자동 재전송. Expo Go(Android)는 원격 푸시를 지원하지 않아 푸시만 건너뛰며, 알림 확인은 개발용 빌드(`npx expo run:android`)에서 한다.
