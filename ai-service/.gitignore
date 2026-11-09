@@ -20,3 +20,6 @@ eval/results/*.json
 # 평가 실행 도구의 채점표·재생 원본(답변 원문 포함). 요약 .md만 올린다 (S15P31C109-83)
 eval/results/*.csv
 eval/results/*.jsonl
+
+# 운영 확인 도구가 띄운 워커의 로그 (S15P31C109-264)
+eval/results/*.log
