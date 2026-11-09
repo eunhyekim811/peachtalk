@@ -36,6 +36,15 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-redis</artifactId>
 		</dependency>
+		<!-- FastAPI 선제발화 호출용 RestClient + JSON. 웹 서버는 띄우지 않는다 (S15P31C109-279) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-restclient</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-jackson</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
@@ -57,6 +66,7 @@
 				<configuration>
 					<systemPropertyVariables>
 						<peachtalk.proactive.scan-cron>-</peachtalk.proactive.scan-cron>
+						<peachtalk.proactive.send-cron>-</peachtalk.proactive.send-cron>
 					</systemPropertyVariables>
 				</configuration>
 			</plugin>
