@@ -22,17 +22,7 @@ export const CharacterListScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      {/* 상단 헤더: 목록 + 설정 진입 버튼 */}
-      <AppHeader
-        title="목록"
-        rightActions={[
-          {
-            icon: 'settings',
-            onPress: () => navigation.navigate('Settings'),
-            accessibilityLabel: '설정 화면 이동',
-          },
-        ]}
-      />
+      <AppHeader title="목록" />
 
       <ScrollView
         style={styles.scrollView}

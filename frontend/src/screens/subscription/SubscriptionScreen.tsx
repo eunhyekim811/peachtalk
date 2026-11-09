@@ -18,6 +18,7 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
+import { showNotice } from '../../state/noticeStore';
 
 // 구독 멤버십: 플랜 목록. 유료 플랜을 고르면 결제 수단 선택 화면(SubscriptionCheckout)으로 이동한다 (S15P31C109-289)
 // 내 구독 정보와 해지 버튼은 결제 내역 화면 상단에 있다. Free 플랜 선택으로 해지하지 않는다 (S15P31C109-290)
@@ -55,9 +56,9 @@ export const SubscriptionScreen: React.FC = () => {
     setIsRefreshing(true);
     try {
       await refreshSubscription();
-      notice.toast(hasPendingPayment() ? '아직 결제 결과가 반영되지 않았어요. 잠시 후 다시 확인해 주세요.' : '구독 상태를 확인했어요.');
+      showNotice(hasPendingPayment() ? '아직 결제 결과가 반영되지 않았어요. 잠시 후 다시 확인해 주세요.' : '구독 상태를 확인했어요.');
     } catch (failure) {
-      void notice.alert(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.');
+      showNotice(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.', { kind: 'error' });
     } finally {
       setIsRefreshing(false);
     }
@@ -65,7 +66,7 @@ export const SubscriptionScreen: React.FC = () => {
 
   const handleSelectPlan = (plan: SubscriptionPlan) => {
     if (plan.id === currentPlan) {
-      notice.toast('현재 이용 중인 멤버십 플랜입니다.');
+      showNotice('현재 이용 중인 멤버십 플랜입니다.');
       return;
     }
     if (plan.id === 'FREE') return; // Free 카드에는 버튼이 없다. 해지는 결제 내역 화면의 해지 버튼으로

@@ -21,6 +21,7 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { Avatar } from '../../components/common/Avatar';
 import { Icon } from '../../components/common/Icon';
+import { showNotice } from '../../state/noticeStore';
 import { FieldError } from '../../components/common/FieldError';
 import { AUTH_LIMITS, validateNickname } from '../../utils/authValidation';
 
@@ -56,7 +57,7 @@ export const ProfileEditScreen: React.FC = () => {
       if (kind === 'avatar') setAvatarImageUri(uri);
       else setBackgroundImageUri(uri);
     } catch {
-      notice.toast('사진을 불러오지 못했습니다. 다시 시도해주세요.');
+      showNotice('사진을 불러오지 못했습니다. 다시 시도해주세요.', { kind: 'error' });
     }
   };
 
@@ -82,7 +83,7 @@ export const ProfileEditScreen: React.FC = () => {
         setNicknameServerError(err.message);
         return;
       }
-      void notice.alert(err?.message || '프로필 저장에 실패했습니다.');
+      showNotice(err?.message || '프로필 저장에 실패했습니다.', { kind: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -178,7 +179,6 @@ export const ProfileEditScreen: React.FC = () => {
                 maxLength={10}
                 accessibilityLabel="가입 시 등록한 생일"
               />
-              <Text style={styles.fieldHint}>생일은 가입 시 등록한 정보이며 변경할 수 없습니다.</Text>
             </View>
           </View>
         </View>
@@ -220,7 +220,6 @@ const styles = StyleSheet.create({
   fieldLabel: { color: colors.textMuted, fontSize: fontSize.sm, marginBottom: 10 },
   fieldInput: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium, paddingVertical: 0 },
   fieldValue: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
-  fieldHint: { color: colors.textMuted, fontSize: fontSize.xs, marginTop: 12 },
   fieldErrorRow: { marginTop: 12 },
 });
 

@@ -18,6 +18,7 @@ import { SectionCard } from '../../components/common/SectionCard';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { authService } from '../../services/authService';
 import { REGISTRATION_TERMS } from '../../services/apiConfig';
+import { showNotice } from '../../state/noticeStore';
 
 export const SettingsScreen: React.FC = () => {
   const { user, logout } = useApp();
@@ -42,7 +43,7 @@ export const SettingsScreen: React.FC = () => {
   const handleLogout = async () => {
     setIsLogoutDialogVisible(false);
     try { await logout(); }
-    catch { alert('기기에서 로그아웃했습니다. 서버 로그아웃 요청은 완료하지 못했습니다.'); }
+    catch { showNotice('기기에서 로그아웃했습니다. 서버 로그아웃 요청은 완료하지 못했습니다.', { kind: 'error' }); }
   };
 
   const handleDeleteAccount = async () => {
@@ -100,7 +101,7 @@ export const SettingsScreen: React.FC = () => {
           <SettingsRow
             label="알림음"
             valueText="기본음"
-            onPress={() => alert('알림음 선택은 실제 푸시 연동 시 지원됩니다.')}
+            onPress={() => showNotice('알림음 선택은 실제 푸시 연동 시 지원됩니다.')}
           />
           <SettingsRow
             label="채팅 알림 설정"
@@ -126,19 +127,19 @@ export const SettingsScreen: React.FC = () => {
         </SectionCard>
 
         <SectionCard title="개인 정보 보호">
-          <SettingsRow label="e-mail 계정" valueText={user.email} onPress={() => alert(user.email)} />
+          <SettingsRow label="e-mail 계정" valueText={user.email} onPress={() => showNotice(user.email)} />
           <SettingsRow label="암호 잠금" hasSwitch switchValue={appLockEnabled} onSwitchChange={setAppLockEnabled} />
           <SettingsRow label="개인 정보 관리" onPress={() => navigation.navigate('ProfileEdit')} />
           <SettingsRow label="개인정보처리방침" onPress={() => {
             const url = REGISTRATION_TERMS.find((term) => term.termsType === 'PRIVACY_POLICY')?.url;
-            if (url && /^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => alert('개인정보처리방침을 열지 못했습니다.'));
-            else alert('개인정보처리방침을 준비 중입니다.');
+            if (url && /^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => showNotice('개인정보처리방침을 열지 못했습니다.', { kind: 'error' }));
+            else showNotice('개인정보처리방침을 준비 중입니다.');
           }} />
-          <SettingsRow label="연결된 서비스 관리" borderBottom={false} onPress={() => alert('연결된 서비스가 없습니다.')} />
+          <SettingsRow label="연결된 서비스 관리" borderBottom={false} onPress={() => showNotice('연결된 서비스가 없습니다.')} />
         </SectionCard>
 
         <SectionCard title="기타">
-          <SettingsRow label="버전정보" valueText="1.0.0" onPress={() => alert('현재 PeachTalk 목업 버전 1.0.0입니다.')} />
+          <SettingsRow label="버전정보" valueText="1.0.0" onPress={() => showNotice('현재 PeachTalk 목업 버전 1.0.0입니다.')} />
           <SettingsRow label="문의하기" onPress={() => navigation.navigate('CustomerSupport')} />
           <SettingsRow
             label="로그아웃"
@@ -158,7 +159,7 @@ export const SettingsScreen: React.FC = () => {
             label="배터리 사용량 최적화 제외"
             subLabel="실제 푸시 연동 시 기기 설정에서 변경합니다"
             borderBottom={false}
-            onPress={() => alert('배터리 최적화 설정은 실제 푸시 기능 연동 시 지원됩니다.')}
+            onPress={() => showNotice('배터리 최적화 설정은 실제 푸시 기능 연동 시 지원됩니다.')}
           />
         </SectionCard>
 

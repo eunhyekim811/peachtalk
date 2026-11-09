@@ -1,7 +1,7 @@
 import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
-import { View, TextInput, Image, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, TextInput, Keyboard, Modal, Pressable, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useApp } from '../../state/AppContext';
@@ -11,11 +11,12 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
+import { Icon } from '../../components/common/Icon';
 import { SettingsRow } from '../../components/common/SettingsRow';
 import { SectionCard } from '../../components/common/SectionCard';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
-
-const BACKGROUNDS = [colors.chatBackground, colors.background, colors.peachLight, colors.backgroundTertiary, '#EEF3F8'];
+import { showNotice } from '../../state/noticeStore';
+import { BackgroundColorPicker } from '../../components/chat/BackgroundColorPicker';
 
 export const ChatRoomSettingsScreen: React.FC = () => {
   const { characters, chatRoomSettings, updateChatRoomSettings, leaveChatRoom } = useApp();
@@ -23,17 +24,18 @@ export const ChatRoomSettingsScreen: React.FC = () => {
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
   const settings = chatRoomSettings[character.id];
+  const defaultRoomName = `${character.name}와의 대화방`;
   const [roomName, setRoomName] = useState(settings.roomName);
   const [leaveVisible, setLeaveVisible] = useState(false);
+  const [backgroundVisible, setBackgroundVisible] = useState(false);
+  const [colorPickerVisible, setColorPickerVisible] = useState(false);
 
   const saveName = () => {
-    const value = roomName.trim();
-    if (!value) {
-      alert('채팅방 이름을 입력해주세요.');
-      return;
-    }
+    const value = roomName.trim() || defaultRoomName;
+    setRoomName(value);
     updateChatRoomSettings(character.id, { roomName: value });
-    alert('채팅방 이름이 저장되었습니다.');
+    Keyboard.dismiss();
+    showNotice('채팅방 이름이 저장되었습니다.', { kind: 'success' });
   };
 
   const chooseBackgroundImage = async () => {
@@ -53,94 +55,135 @@ export const ChatRoomSettingsScreen: React.FC = () => {
       await new File(source.uri).copy(saved);
       updateChatRoomSettings(character.id, { backgroundImageUri: saved.uri });
     } catch {
-      alert('사진을 불러오지 못했습니다. 다시 시도해주세요.');
+      showNotice('사진을 불러오지 못했습니다. 다시 시도해주세요.', { kind: 'error' });
     }
   };
 
   return (
     <KeyboardScreen style={styles.container}>
-      <AppHeader title="채팅방 설정" onBack={() => navigation.goBack()} />
+      <AppHeader title="채팅방 설정" onBack={() => navigation.goBack()} borderBottom={false} backgroundColor={colors.backgroundSecondary} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        <Text style={styles.intro}>{character.name}와의 대화방</Text>
-        <SectionCard title="채팅방 이름">
+        <SectionCard title="채팅방 이름" titleStyle={styles.sectionTitle} cardStyle={styles.settingsCard} bordered={false}>
           <View style={styles.nameRow}>
-            <TextInput
-              style={styles.nameInput}
-              value={roomName}
-              onChangeText={setRoomName}
-              maxLength={30}
-              placeholder="채팅방 이름"
-              accessibilityLabel="채팅방 이름 입력"
-            />
+            <View style={styles.nameField}>
+              <TextInput
+                style={styles.nameInput}
+                value={roomName}
+                onChangeText={setRoomName}
+                maxLength={30}
+                placeholder={defaultRoomName}
+                returnKeyType="done"
+                onSubmitEditing={saveName}
+                accessibilityLabel="채팅방 이름 입력"
+              />
+            </View>
             <TouchableOpacity style={styles.nameSave} onPress={saveName} accessibilityRole="button">
               <Text style={styles.nameSaveText}>저장</Text>
             </TouchableOpacity>
           </View>
         </SectionCard>
 
-        <SectionCard title="대화 설정">
+        <SectionCard title="대화 설정" titleStyle={styles.sectionTitle} cardStyle={styles.settingsCard} bordered={false}>
           <SettingsRow
             label="애칭 설정"
-            subLabel="캐릭터가 나를 부를 이름"
+            style={styles.settingRow}
+            labelStyle={styles.settingLabel}
             hasSwitch
+            borderBottom={false}
             switchValue={settings.nicknameEnabled}
             onSwitchChange={(value) => updateChatRoomSettings(character.id, { nicknameEnabled: value })}
           />
           {settings.nicknameEnabled && (
             <View style={styles.nicknameSection}>
-              <TextInput
-                style={styles.nicknameInput}
-                value={settings.nickname}
-                onChangeText={(value) => updateChatRoomSettings(character.id, { nickname: value })}
-                placeholder="애칭을 입력하세요"
-                placeholderTextColor={colors.textMuted}
-                maxLength={20}
-                accessibilityLabel="애칭 입력"
-              />
+              <View style={styles.nicknameField}>
+                <TextInput
+                  style={[styles.nicknameInput, !settings.nickname && styles.nicknamePlaceholder]}
+                  value={settings.nickname}
+                  onChangeText={(value) => updateChatRoomSettings(character.id, { nickname: value })}
+                  placeholder="애칭을 입력하세요"
+                  placeholderTextColor={colors.textMuted}
+                  maxLength={20}
+                  returnKeyType="done"
+                  onSubmitEditing={() => Keyboard.dismiss()}
+                  accessibilityLabel="애칭 입력"
+                />
+                {!!settings.nickname.length && <TouchableOpacity style={styles.clearInputButton}
+                  onPress={() => updateChatRoomSettings(character.id, { nickname: '' })}
+                  accessibilityRole="button" accessibilityLabel="애칭 지우기">
+                  <View style={styles.clearInputCircle}>
+                    <Icon name="close" size={12} color={colors.white} strokeWidth={2} />
+                  </View>
+                </TouchableOpacity>}
+              </View>
             </View>
           )}
-          <View style={styles.backgroundSection}>
-            <Text style={styles.sectionText}>배경 설정</Text>
-            <View style={styles.swatches}>
-              {BACKGROUNDS.map((color) => (
-                <TouchableOpacity
-                  key={color}
-                  style={[styles.swatch, { backgroundColor: color }, !settings.backgroundImageUri && settings.backgroundColor === color && styles.selectedSwatch]}
-                  onPress={() => updateChatRoomSettings(character.id, { backgroundColor: color, backgroundImageUri: null })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${color} 배경 선택`}
-                  accessibilityState={{ selected: !settings.backgroundImageUri && settings.backgroundColor === color }}
-                />
-              ))}
-            </View>
-            <TouchableOpacity style={styles.photoButton} onPress={chooseBackgroundImage} accessibilityRole="button">
-              {settings.backgroundImageUri ? (
-                <Image source={{ uri: settings.backgroundImageUri }} style={styles.photoPreview} />
-              ) : null}
-              <Text style={styles.photoButtonText}>{settings.backgroundImageUri ? '배경 사진 변경' : '휴대폰 사진 선택'}</Text>
-            </TouchableOpacity>
-            {settings.backgroundImageUri ? (
-              <TouchableOpacity
-                style={styles.removePhotoButton}
-                onPress={() => updateChatRoomSettings(character.id, { backgroundImageUri: null })}
-                accessibilityRole="button"
-              >
-                <Text style={styles.removePhotoText}>사진 배경 해제</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        </SectionCard>
-
-        <SectionCard>
+          <View style={styles.divider} />
+          <SettingsRow label="배경 설정"
+            showChevron={false}
+            style={styles.settingRow}
+            labelStyle={styles.settingLabel}
+            valueTextStyle={styles.settingValue}
+            valueText={settings.backgroundImageUri ? '사진' : settings.backgroundColor === colors.white ? '기본 배경' : '색상'}
+            borderBottom={false} onPress={() => {
+              Keyboard.dismiss();
+              setColorPickerVisible(false);
+              setBackgroundVisible(true);
+            }} />
+          <View style={styles.divider} />
           <SettingsRow
             label="채팅방 나가기"
-            subLabel="채팅 목록에서 숨깁니다. 캐릭터 프로필에서 다시 열 수 있습니다"
+            style={styles.settingRow}
+            labelStyle={styles.settingLabel}
             isDestructive
             borderBottom={false}
             onPress={() => setLeaveVisible(true)}
           />
         </SectionCard>
       </ScrollView>
+      {backgroundVisible && <Modal visible transparent animationType="fade" onRequestClose={() => setBackgroundVisible(false)}>
+        <View style={styles.backgroundOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setBackgroundVisible(false)}
+            accessibilityRole="button" accessibilityLabel="배경 설정 창 닫기" />
+          <View style={styles.backgroundDialog} accessibilityViewIsModal>
+            <View style={styles.backgroundHeader}>
+              <Text style={styles.backgroundTitle} accessibilityRole="header">배경 설정</Text>
+              <TouchableOpacity style={styles.dialogCloseButton} onPress={() => setBackgroundVisible(false)}
+                accessibilityRole="button" accessibilityLabel="배경 설정 닫기">
+                <Icon name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView contentContainerStyle={styles.backgroundContent} style={styles.backgroundScroll}>
+              <TouchableOpacity style={styles.backgroundOption} onPress={() => {
+                updateChatRoomSettings(character.id, { backgroundColor: colors.white, backgroundImageUri: null });
+                setBackgroundVisible(false);
+              }} accessibilityRole="button" accessibilityLabel="기본 배경, 흰 배경 선택"
+                accessibilityState={{ selected: !settings.backgroundImageUri && settings.backgroundColor === colors.white }}>
+                <Text style={styles.optionText}>기본 배경 (흰배경)</Text>
+                {!settings.backgroundImageUri && settings.backgroundColor === colors.white &&
+                  <Icon name="check" size={20} color={colors.peachPrimary} />}
+              </TouchableOpacity>
+              <View style={styles.photoRow}>
+                <TouchableOpacity style={styles.photoButton} onPress={() => {
+                  setBackgroundVisible(false);
+                  void chooseBackgroundImage();
+                }} accessibilityRole="button" accessibilityLabel="사진 선택">
+                  <Text style={styles.optionText}>사진 선택</Text>
+                </TouchableOpacity>
+              </View>
+              <View>
+                <TouchableOpacity style={styles.backgroundOption} onPress={() => setColorPickerVisible((visible) => !visible)}
+                  accessibilityRole="button" accessibilityLabel="색상 선택" accessibilityState={{ expanded: colorPickerVisible }}>
+                  <Text style={styles.optionText}>색상 선택</Text>
+                </TouchableOpacity>
+                {colorPickerVisible && <BackgroundColorPicker value={settings.backgroundColor} onApply={(color) => {
+                  updateChatRoomSettings(character.id, { backgroundColor: color, backgroundImageUri: null });
+                  setBackgroundVisible(false);
+                }} />}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>}
       <ConfirmDialog
         visible={leaveVisible}
         title="채팅방 나가기"
@@ -161,23 +204,34 @@ export const ChatRoomSettingsScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.backgroundSecondary },
   content: { paddingVertical: spacing.lg, paddingBottom: spacing.xxl },
-  intro: { marginHorizontal: spacing.lg, marginBottom: spacing.md, color: colors.textSecondary, fontSize: fontSize.sm },
-  nameRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.lg, gap: spacing.sm },
-  nameInput: { flex: 1, padding: spacing.sm, color: colors.textPrimary, borderBottomWidth: 1, borderBottomColor: colors.borderMedium, fontSize: fontSize.base },
-  nameSave: { backgroundColor: colors.peachPrimary, borderRadius: 8, paddingHorizontal: spacing.md, paddingVertical: spacing.md, minHeight: 44 },
-  nameSaveText: { color: '#FFFFFF', fontWeight: fontWeight.bold },
-  nicknameSection: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
-  nicknameInput: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: colors.borderMedium, borderRadius: 10, color: colors.textPrimary, fontSize: fontSize.base },
-  backgroundSection: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
-  sectionText: { fontSize: fontSize.base, color: colors.textPrimary, fontWeight: fontWeight.medium },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.md },
-  swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.borderMedium },
-  selectedSwatch: { borderWidth: 3, borderColor: colors.peachPrimary },
-  photoButton: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md, minHeight: 48 },
-  photoPreview: { width: 48, height: 48, borderRadius: 8 },
-  photoButtonText: { color: colors.peachPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
-  removePhotoButton: { alignSelf: 'flex-start', paddingVertical: spacing.sm },
-  removePhotoText: { color: colors.textSecondary, fontSize: fontSize.sm },
+  sectionTitle: { fontSize: fontSize.subtitle, color: '#777777', marginBottom: spacing.xs },
+  settingsCard: { borderRadius: 24 },
+  settingRow: { minHeight: 56, paddingVertical: spacing.xs, backgroundColor: 'transparent' },
+  settingLabel: { fontSize: fontSize.title, color: '#222222', fontWeight: fontWeight.regular },
+  settingValue: { fontSize: fontSize.base, color: '#777777' },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: '#ECECEC', marginHorizontal: spacing.lg },
+  nameRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, gap: spacing.xs },
+  nameField: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  nameInput: { flex: 1, minWidth: 0, minHeight: 44, padding: spacing.xs, color: '#222222', fontSize: fontSize.title },
+  nameSave: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 44, justifyContent: 'center' },
+  nameSaveText: { color: colors.peachPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.title },
+  nicknameSection: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  nicknameField: { flexDirection: 'row', alignItems: 'center' },
+  nicknameInput: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: '#222222', fontSize: fontSize.title },
+  nicknamePlaceholder: { fontSize: fontSize.body },
+  clearInputButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  clearInputCircle: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
+  backgroundOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
+  backgroundDialog: { width: '100%', maxWidth: 360, maxHeight: '80%', borderRadius: 20, backgroundColor: colors.card, overflow: 'hidden' },
+  backgroundHeader: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.xs },
+  backgroundTitle: { flex: 1, color: colors.textPrimary, fontSize: fontSize.title, fontWeight: fontWeight.bold },
+  dialogCloseButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backgroundScroll: { flexShrink: 1 },
+  backgroundContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  backgroundOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  optionText: { flex: 1, color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  photoButton: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
 });
 
 export default ChatRoomSettingsScreen;

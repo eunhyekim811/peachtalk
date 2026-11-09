@@ -13,7 +13,7 @@ function compile(file, requireModule) {
   return module.exports;
 }
 const assets = compile('src/assets/cinemaCharacters.ts', file => path.resolve(root, 'src/assets', file));
-function harness(keyboard = { visible: false, focused: false }) {
+function harness(keyboard = { visible: false, focused: false }, character = { id: '1', code: 'ayaa', name: '아야' }) {
   const slots = [];
   let cursor = 0;
   const React = {
@@ -34,8 +34,8 @@ function harness(keyboard = { visible: false, focused: false }) {
   });
   return (messages, isLoading = false) => {
     cursor = 0;
-    return CinemaChatView({ character: { id: '1', code: 'ayaa', name: '아야' }, user: { name: '팬' },
-      settings: {}, messages, isLoading, onRetry() {}, onLongPress() {}, onPlayAudio() {} });
+    return CinemaChatView({ character, user: { name: '팬' },
+      messages, isLoading, onRetry() {}, onLongPress() {}, onPlayAudio() {} });
   };
 }
 function find(tree, predicate) {
@@ -44,6 +44,28 @@ function find(tree, predicate) {
 }
 const portrait = tree => find(tree, node => node.type === 'CinemaCharacterPortrait').props;
 const message = (id, emotion, sender = 'ai') => ({ id, emotion, sender, text: id, voiceState: 'none', status: 'sent' });
+
+test('cinema uses its character preset background and color independently of chat room settings', () => {
+  for (const code of ['ayaa', 'komi', 'niah']) {
+    const preset = assets.getCinemaPresentation(code);
+    const tree = harness(undefined, { id: code, code, name: code })([]);
+    assert.equal(tree.props.style[1].backgroundColor, preset.backgroundColor);
+    assert.equal(find(tree, node => node.type === 'Image').props.source, preset.roomBackground);
+  }
+  const external = harness(undefined, { id: '99', code: 'external', name: '새 캐릭터', themeColor: '#123456' })([]);
+  assert.equal(external.props.style[1].backgroundColor, '#123456');
+  assert.equal(find(external, node => node.type === 'Image'), undefined);
+});
+
+test('cinema dialogue preserves user and AI emoji content', () => {
+  for (const sender of ['user', 'ai']) {
+    const text = '안녕 💖 👨‍👩‍👧‍👦 👍🏽';
+    const tree = harness()([{ ...message('10', 'happy', sender), text }]);
+    const dialogue = find(tree, node => node.props.accessibilityLiveRegion === 'polite');
+    assert.equal(dialogue.props.preserveEmoji, true);
+    assert.deepEqual(dialogue.children, [text]);
+  }
+});
 
 test('cinema passes each server emotion to the matching portrait and removes manual controls', () => {
   for (const [index, emotion] of assets.CINEMA_EXPRESSION_KEYS.entries()) {

@@ -6,6 +6,7 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
+  AppState,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -26,10 +27,12 @@ export const ChatListScreen: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const latestRequest = useRef(0);
+  const activeRequests = useRef(0);
 
   // 진입 조회와 새로고침이 같은 순번을 사용해 최신 요청만 화면 상태를 바꾼다.
   const loadLatestMessages = useCallback(async (refreshing = false) => {
     const request = ++latestRequest.current;
+    activeRequests.current++;
     setIsRefreshing(refreshing);
     try {
       const nextSessions = await chatService.getChats();
@@ -39,13 +42,23 @@ export const ChatListScreen: React.FC = () => {
     } catch {
       if (request === latestRequest.current) setLoadError('대화 목록을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.');
     } finally {
+      activeRequests.current--;
       if (request === latestRequest.current) setIsRefreshing(false);
     }
   }, []);
 
   useFocusEffect(useCallback(() => {
     void loadLatestMessages();
-    return () => { latestRequest.current++; };
+    const refreshWhenActive = (state = AppState.currentState) => {
+      if (state === 'active' && activeRequests.current === 0) void loadLatestMessages();
+    };
+    const timer = setInterval(refreshWhenActive, 5000);
+    const subscription = AppState.addEventListener('change', refreshWhenActive);
+    return () => {
+      latestRequest.current++;
+      clearInterval(timer);
+      subscription.remove();
+    };
   }, [characters, loadLatestMessages]));
 
   const onRefresh = () => loadLatestMessages(true);
@@ -87,12 +100,6 @@ export const ChatListScreen: React.FC = () => {
             );
           })}
         </View>
-
-        <View style={styles.infoFooter}>
-          <Text style={styles.infoFooterText}>
-            나간 대화방은 캐릭터 프로필에서 다시 열 수 있습니다.
-          </Text>
-        </View>
       </ScrollView>
     </View>
   );
@@ -110,15 +117,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   errorText: { padding: spacing.lg, color: colors.error, fontSize: fontSize.sm },
-  infoFooter: {
-    marginTop: spacing.xxl,
-    paddingHorizontal: spacing.lg,
-    alignItems: 'center',
-  },
-  infoFooterText: {
-    fontSize: fontSize.caption,
-    color: colors.textMuted,
-  },
 });
 
 export default ChatListScreen;

@@ -10,6 +10,7 @@ import { AppNavigator } from './navigation/AppNavigator';
 import { colors } from './theme/colors';
 import { AuthBackground } from './components/auth/AuthBrand';
 import { StartupScreen } from './screens/auth/StartupScreen';
+import { NoticeHost } from './components/common/NoticeHost';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -45,6 +46,7 @@ function AppContent() {
           )}
         </View>
       </SafeAreaView>
+      <NoticeHost />
     </View>
   );
 }
