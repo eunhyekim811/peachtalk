@@ -20,6 +20,7 @@ import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { AppHeader } from '../../components/common/AppHeader';
 import { REGISTRATION_TERMS } from '../../services/apiConfig';
+import { ApiError } from '../../services/apiClient';
 
 // 달력이 돌려주는 Date는 기기 시간대 기준이므로 연·월·일도 기기 시간대로 꺼낸다.
 const toDateString = (date: Date) =>
@@ -48,6 +49,13 @@ export const RegisterScreen: React.FC = () => {
   const termsReady = REGISTRATION_TERMS.every((term) => /^https?:\/\//i.test(term.url) && !!term.version.trim() && term.version.length <= 20);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  // 서버가 닉네임을 거부한 경우(가드레일 차단 NICKNAME_NOT_ALLOWED) 닉네임 칸 아래에 따로 보여 준다. S15P31C109-303
+  const [nicknameError, setNicknameError] = useState('');
+
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (nicknameError) setNicknameError('');
+  };
 
   // 생일은 오늘 이전 날짜만 고를 수 있다 (서버 규칙과 같음).
   const now = new Date();
@@ -99,6 +107,7 @@ export const RegisterScreen: React.FC = () => {
     }
 
     setErrorMessage('');
+    setNicknameError('');
     setIsLoading(true);
     submitting.current = true;
 
@@ -106,6 +115,10 @@ export const RegisterScreen: React.FC = () => {
       await register(email.trim(), password, name.trim(), { birthday,
         agreements: REGISTRATION_TERMS.map((term, index) => ({ termsType: term.termsType, version: term.version, agreed: agreements[index] })) });
     } catch (err: any) {
+      if (err instanceof ApiError && err.code === 'NICKNAME_NOT_ALLOWED') {
+        setNicknameError(err.message);
+        return;
+      }
       setErrorMessage(err?.message || '회원가입에 실패했습니다.');
     } finally {
       submitting.current = false;
@@ -133,16 +146,22 @@ export const RegisterScreen: React.FC = () => {
 
         <View style={styles.formContainer}>
           <Text style={styles.inputLabel}>대화명 (닉네임)</Text>
-          <View style={styles.inputWrapper}>
+          <View style={[styles.inputWrapper, nicknameError ? styles.inputWrapperError : null]}>
             <Icon name="user" size={18} color={colors.textSecondary} />
             <TextInput
               style={styles.textInput}
               placeholder="예: USER"
               placeholderTextColor={colors.textMuted}
               value={name}
-              onChangeText={setName}
+              onChangeText={handleNameChange}
             />
           </View>
+          {nicknameError ? (
+            <View style={styles.errorContainer}>
+              <Icon name="alert" size={14} color={colors.error} />
+              <Text style={styles.errorText}>{nicknameError}</Text>
+            </View>
+          ) : null}
 
           <Text style={styles.inputLabel}>이메일 주소</Text>
           <View style={styles.inputWrapper}>
@@ -319,6 +338,9 @@ const styles = StyleSheet.create({
     height: 50,
     borderWidth: 1,
     borderColor: colors.borderLight,
+  },
+  inputWrapperError: {
+    borderColor: colors.error,
   },
   textInput: {
     flex: 1,
