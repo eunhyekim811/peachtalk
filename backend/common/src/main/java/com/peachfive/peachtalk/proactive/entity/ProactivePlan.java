@@ -68,6 +68,32 @@ public class ProactivePlan {
         this.createdAt = OffsetDateTime.now();
     }
 
+    /** 발송 잡: FastAPI가 준 메시지를 ASSISTANT로 저장한 뒤 */
+    public void markSent(Long sentMessageId) {
+        requirePlanned();
+        this.status = ProactivePlanStatus.SENT;
+        this.sentMessageId = sentMessageId;
+    }
+
+    /** 발송 잡: FastAPI가 SKIP(할 말 없음) 또는 출력 차단으로 답한 경우. 메시지는 저장하지 않는다 */
+    public void markSkipped() {
+        requirePlanned();
+        this.status = ProactivePlanStatus.SKIPPED;
+    }
+
+    /** 발송 잡: 잠금 실패(사용자가 대화 중)·FastAPI 오류·시간 초과. 다음 스캔이 이 send_at 기준으로 다시 계획한다 */
+    public void cancel() {
+        requirePlanned();
+        this.status = ProactivePlanStatus.CANCELED;
+    }
+
+    // 한 계획을 두 번 처리하는 버그를 바로 드러내기 위한 방어
+    private void requirePlanned() {
+        if (status != ProactivePlanStatus.PLANNED) {
+            throw new IllegalStateException("PLANNED 계획만 상태를 바꿀 수 있습니다: id=" + id + ", status=" + status);
+        }
+    }
+
     public Long getId() {
         return id;
     }
