@@ -7,6 +7,8 @@ export const colors = {
   cardSubtle: '#FFFAFC',
   surfaceGlass: 'rgba(255, 250, 252, 0.92)',
   white: '#FFFFFF',
+  noticeBackground: '#FFFFFF',
+  noticeText: '#000000',
   authAccent: '#FF478B',
   authLabel: '#6F626A',
   authCopyright: '#BD8FA3',

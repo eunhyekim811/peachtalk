@@ -1,7 +1,6 @@
 import { Text } from '../../components/common/AppText';
 import React from 'react';
-import { Image, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-import { characterMiniImages, characterProfileImageScales } from '../../assets/characterImages';
+import { ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { CharacterImage } from '../../components/common/CharacterImage';
 import { Icon } from '../../components/common/Icon';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
@@ -12,14 +11,10 @@ import { colors } from '../../theme/colors';
 export const CharacterProfileScreen: React.FC = () => {
   const { characters } = useApp();
   const { width } = useWindowDimensions();
+  const portraitSize = Math.min(160, Math.max(112, width * 0.34));
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
-  // 이 페이지는 API 연결 필수 — 기본 프로필은 API, 미니 이미지 API가 없어 로컬 이미지를 유지한다.
-  const contentCode = character.code || character.id;
-  const miniUrl = character.miniImageUrl || character.profileImageUrl;
-  const localMini = Object.prototype.hasOwnProperty.call(characterMiniImages, contentCode) ? characterMiniImages[contentCode] : undefined;
-  const miniImage = localMini || (miniUrl ? { uri: miniUrl } : undefined);
   const openOfficialChannel = () => navigation.navigate('MainTabs', {
     screen: 'CharactersTab',
     params: { screen: 'PeachGirls', initial: false },
@@ -27,142 +22,111 @@ export const CharacterProfileScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <CharacterImage character={character} resizeMode="contain" imageScale={characterProfileImageScales[character.code || character.id] ?? 1} style={[styles.portrait, { height: width / 0.88 }]} accessibilityLabel={`${character.name} 프로필 사진`} />
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.headerButton}
-            onPress={() => navigation.goBack()}
-            accessibilityRole="button"
-            accessibilityLabel="캐릭터 목록으로 돌아가기"
-          >
-            <Icon name="chevron-down" size={28} color={colors.textPrimary} />
-          </TouchableOpacity>
-        </View>
-
+      <View style={StyleSheet.absoluteFill} pointerEvents="none"
+        accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <CharacterImage character={character} resizeMode="cover" style={StyleSheet.absoluteFill} />
+        <View style={[StyleSheet.absoluteFill, styles.backgroundShade]} />
+      </View>
+      <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.headerButton}
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel="캐릭터 목록으로 돌아가기"
+        >
+          <Icon name="chevron-down" size={28} color={colors.white} />
+        </TouchableOpacity>
+      </View>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.topSpace} />
         <View style={styles.profile}>
-          <View style={[styles.profileHeading, width < 360 && styles.profileHeadingCompact]}>
-            <View style={styles.nameRow}>
-              <Text style={styles.name}>{character.name}</Text>
-              <Text style={styles.englishName}>{character.englishName}</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.channelPreview}
-              onPress={() => navigation.navigate('CharacterChannel', { characterId: character.id })}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel={`${character.name} 미니 캐릭터와 말풍선으로 소개 보기`}
-              accessibilityHint={`${character.name}의 소개 페이지로 이동합니다`}
-            >
-              <View style={styles.speechBubble}>
-                <Text style={styles.speechText}>{character.channelPreviewText || '새로운 소식\n보러 와요!'}</Text>
-                <View style={styles.speechTail} />
-              </View>
-              <View style={styles.miniFrame}>
-                {miniImage ? (
-                  <Image source={miniImage} style={styles.miniCharacter} resizeMode="contain" accessibilityLabel={`${character.name} 미니 캐릭터`} />
-                ) : (
-                  <CharacterImage character={character} style={styles.miniCharacter} />
-                )}
-              </View>
-            </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('CharacterChannel', { characterId: character.id })}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`${character.name} 소개 보기`}
+            accessibilityHint={`${character.name}의 소개 페이지로 이동합니다`}
+          >
+            <CharacterImage character={character} resizeMode="cover"
+              style={[styles.portrait, { width: portraitSize, height: portraitSize, borderRadius: portraitSize / 2 }]}
+              accessibilityLabel={`${character.name} 프로필 사진`} />
+          </TouchableOpacity>
+          <View style={styles.nameRow}>
+            <Text style={styles.name}>{character.name}</Text>
+            <Text style={styles.bio}>{character.shortBio}</Text>
+            {!!character.role && <Text style={styles.role}>{character.role}</Text>}
           </View>
-          <Text style={styles.bio}>{character.shortBio}</Text>
         </View>
-
-        <View style={styles.actions}>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.channelButton]}
-            onPress={openOfficialChannel}
-            accessibilityRole="button"
-            accessibilityLabel={`${character.name} 프로필에서 피치걸스 공식 채널 바로가기`}
-          >
-            <Text style={styles.actionText}>채널 바로가기</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.chatButton]}
-            onPress={() => navigation.navigate('ChatRoom', { characterId: character.id })}
-            accessibilityRole="button"
-            accessibilityLabel={`${character.name}와 1:1 대화하기`}
-          >
-            <Text style={styles.actionText}>1:1 대화하기</Text>
-          </TouchableOpacity>
-        </View>
+        <View style={styles.bottomSpace} />
       </ScrollView>
+      <View style={styles.actions}>
+        <TouchableOpacity
+          style={[styles.actionButton, styles.channelButton]}
+          onPress={openOfficialChannel}
+          accessibilityRole="button"
+          accessibilityLabel={`${character.name} 프로필에서 피치걸스 공식 채널 바로가기`}
+        >
+          <Text style={styles.actionText}>채널 바로가기</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.actionButton, styles.chatButton]}
+          onPress={() => navigation.navigate('ChatRoom', { characterId: character.id })}
+          accessibilityRole="button"
+          accessibilityLabel={`${character.name}와 1:1 대화하기`}
+        >
+          <Text style={styles.actionText}>1:1 대화하기</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { flexGrow: 1, paddingBottom: 16 },
-  portrait: { width: '100%', flexGrow: 1, backgroundColor: colors.backgroundTertiary },
+  container: { flex: 1, backgroundColor: '#05080D' },
+  backgroundShade: { backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingHorizontal: 24 },
+  topSpace: { flexGrow: 1, minHeight: 96 },
+  portrait: { backgroundColor: colors.backgroundTertiary },
   header: {
-    position: 'absolute', top: 12, left: 16,
+    paddingTop: 8, paddingHorizontal: 16,
   },
   headerButton: {
     width: 48,
     height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.surfaceGlass,
     alignItems: 'center',
     justifyContent: 'center',
   },
   profile: {
-    paddingHorizontal: 24,
-    paddingTop: 26,
-    paddingBottom: 24,
-    backgroundColor: colors.background,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    marginTop: -24,
+    alignItems: 'center',
+    paddingVertical: 16,
   },
-  profileHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  profileHeadingCompact: { flexDirection: 'column', alignItems: 'stretch', gap: 12 },
-  nameRow: { flexShrink: 1, flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' },
-  channelPreview: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-end', minHeight: 60 },
-  speechBubble: {
-    borderWidth: 1.5, borderColor: colors.peachPrimary, backgroundColor: colors.card,
-    borderRadius: 22, paddingHorizontal: 12, paddingVertical: 8,
-  },
-  speechText: { fontSize: 12, lineHeight: 16, color: colors.peachPrimary, fontWeight: '700', textAlign: 'center' },
-  speechTail: {
-    position: 'absolute', right: -5, top: '50%', width: 8, height: 8,
-    backgroundColor: colors.card, borderTopWidth: 1.5, borderRightWidth: 1.5,
-    borderColor: colors.peachPrimary, transform: [{ rotate: '45deg' }],
-  },
-  miniFrame: {
-    width: 58, height: 58, borderRadius: 29, backgroundColor: colors.peachLight,
-    borderWidth: 1, borderColor: colors.peachBorder, overflow: 'hidden',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  miniCharacter: { width: 54, height: 54 },
+  nameRow: { alignItems: 'center', gap: 8, marginTop: 18, width: '100%' },
   name: {
-    color: colors.textPrimary,
-    fontSize: 32,
+    color: colors.white,
+    fontSize: 28,
     fontWeight: '700',
-  },
-  englishName: {
-    color: colors.textSecondary,
-    fontSize: 20,
-    fontWeight: '600',
+    textAlign: 'center',
   },
   bio: {
-    marginTop: 12,
-    color: colors.textSecondary,
+    color: colors.white,
     fontSize: 14,
-    lineHeight: 22,
+    lineHeight: 21,
+    textAlign: 'center',
   },
+  role: { color: '#C7CBD2', fontSize: 14, lineHeight: 22, textAlign: 'center' },
+  bottomSpace: { flexGrow: 0.45, minHeight: 24 },
   actions: {
     flexDirection: 'row',
     gap: 10,
     paddingHorizontal: 18,
-    paddingBottom: 14,
+    paddingTop: 12,
+    paddingBottom: 24,
   },
   actionButton: {
     flex: 1,
     minHeight: 62,
-    borderRadius: 18,
+    borderRadius: 10,
     paddingHorizontal: 8,
     paddingVertical: 14,
     alignItems: 'center',

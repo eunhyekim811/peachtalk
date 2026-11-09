@@ -127,6 +127,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             ]}
           >
             {isPending ? <ReplyPendingIndicator characterName={character.name} delayed={isReplyDelayed} /> : <Text
+              preserveEmoji
               textBreakStrategy="simple"
               lineBreakStrategyIOS="none"
               android_hyphenationFrequency="none"

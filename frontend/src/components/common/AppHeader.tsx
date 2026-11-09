@@ -27,6 +27,7 @@ interface AppHeaderProps {
   textColor?: string;
   transparent?: boolean;
   compact?: boolean;
+  borderBottom?: boolean;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -40,6 +41,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   textColor = colors.textPrimary,
   transparent = false,
   compact = false,
+  borderBottom = true,
 }) => {
   return (
     <View
@@ -49,6 +51,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {
           backgroundColor: transparent ? 'transparent' : backgroundColor,
           borderBottomColor: transparent ? 'transparent' : colors.borderLight,
+          borderBottomWidth: borderBottom ? StyleSheet.hairlineWidth : 0,
         },
       ]}
     >
@@ -127,7 +130,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   containerCompact: { minHeight: 48, paddingVertical: spacing.xxs },
   leftContainer: {

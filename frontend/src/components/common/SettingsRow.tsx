@@ -1,6 +1,6 @@
 import { Text } from './AppText';
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity, Switch } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Switch, type ViewStyle, type TextStyle } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -19,6 +19,10 @@ interface SettingsRowProps {
   isDestructive?: boolean;
   borderBottom?: boolean;
   disabled?: boolean;
+  style?: ViewStyle;
+  labelStyle?: TextStyle;
+  subLabelStyle?: TextStyle;
+  valueTextStyle?: TextStyle;
 }
 
 export const SettingsRow: React.FC<SettingsRowProps> = ({
@@ -34,9 +38,13 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   isDestructive = false,
   borderBottom = true,
   disabled = false,
+  style,
+  labelStyle,
+  subLabelStyle,
+  valueTextStyle,
 }) => {
   const content = (
-    <View style={[styles.container, borderBottom && styles.borderBottom]}>
+    <View style={[styles.container, borderBottom && styles.borderBottom, style]}>
       <View style={styles.left}>
         {icon && (
           <View style={styles.iconWrapper}>
@@ -51,17 +59,18 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
           <Text
             style={[
               styles.label,
+              labelStyle,
               isDestructive && styles.destructiveText,
             ]}
           >
             {label}
           </Text>
-          {subLabel && <Text style={styles.subLabel}>{subLabel}</Text>}
+          {subLabel && <Text style={[styles.subLabel, subLabelStyle]}>{subLabel}</Text>}
         </View>
       </View>
 
       <View style={styles.right}>
-        {valueText && <Text style={styles.valueText}>{valueText}</Text>}
+        {valueText && <Text style={[styles.valueText, valueTextStyle]}>{valueText}</Text>}
 
         {hasSwitch ? (
           <Switch
