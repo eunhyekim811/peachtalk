@@ -140,6 +140,6 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 | 실패 정책 | 푸시 실패(인증·네트워크·토큰별 일시 오류)는 WARN 로그만, 계획은 SENT 유지. FCM이 `UNREGISTERED`·`INVALID_ARGUMENT`로 답한 토큰은 지운다 | 메시지는 이미 저장돼 앱을 열면 보인다. 죽은 토큰을 두면 매번 실패 로그가 쌓인다 |
 | 죽은 토큰 삭제 | `PushTokenCleanupService`(`REQUIRES_NEW`)로 새 트랜잭션에서 지운다 | afterCommit 안에서 쓴 DB 변경은 더 이상 커밋되지 않는다 (Spring 규칙) |
 
-- 서비스 계정 키: `batch/.env`의 `FCM_SERVICE_ACCOUNT_FILE`(절대 경로). `PUSH_CLIENT=fcm`인데 비어 있으면 서버가 뜨지 않는다. 키 파일·`google-services.json`은 `.gitignore`에 있고 절대 커밋하지 않는다.
+- 서비스 계정 키: `batch/.env`의 `FCM_SERVICE_ACCOUNT_FILE`(절대 경로). `PUSH_CLIENT=fcm`인데 비어 있으면 서버가 뜨지 않는다. 키 파일·`google-services.json`은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다.
 - 테스트: `ProactivePushServiceTest`(커밋 전 미발송·커밋 뒤 발송, 설정 끔·기기 없음 생략, 실패 무시, 죽은 토큰 삭제, 본문 자르기), `ProactiveSendServiceTest`(SENT일 때만 푸시 예약), api `MemberNotificationTest`(토큰 등록·이동·삭제, 설정 조회·수정), `MemberWithdrawServiceTest`(탈퇴 시 토큰 삭제·409면 유지). 모두 FCM 없이 돈다.
 - 앱 쪽(FE 티켓으로 분리): 앱 시작·로그인 뒤 FCM 토큰을 받아 등록, 로그아웃 때 삭제, 알림 탭 → `conversationId`로 대화 화면 이동, 알림 설정 화면을 설정 API에 연결, 채팅 409 `CHAT_PROACTIVE_IN_PROGRESS`면 "입력 중" 표시 + 자동 재전송.
