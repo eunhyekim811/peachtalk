@@ -38,6 +38,7 @@ CSV는 경로·메서드 목록이며 본문 DTO를 포함하지 않는다. CSV�
 약관은 TERMS_OF_SERVICE·PRIVACY_POLICY에 각각 실제 게시된 version과 사용자가 선택한 agreed 값을 보낸다. 본문 URL과 버전은 환경변수로 제공하며 값이 없으면 가입 완료를 만들지 않는다.
 푸시(S15P31C109-280): pushEnabled는 "새 메시지 수신 알림"(끄면 메시지는 오고 푸시만 안 옴), proactiveEnabled는 "캐릭터 선제 발화 알림"(끄면 선제발화 자체를 안 만듦)이다. 알림 data는 `{conversationId, characterId, messageId}`(문자열)이며 앱은 characterId로 채팅방을 연다.
 프로필 수정의 nickname·statusMessage는 생략하면 유지한다. 상태 메시지의 빈 문자열은 삭제다. 사진 삭제는 removeProfileImage/removeBackgroundImage=true이며 기기의 사진 URI를 서버 JSON에 저장하지 않는다.
+profileImageUrl·backgroundImageUrl은 이미지 조회 API `GET /images/{키}` 주소다(비공개 저장소, S15P31C109-207). 본인 이미지만 조회되며 Authorization 헤더가 필요하다. 앱은 `useAuthImageSource`로 API 주소의 이미지에만 토큰을 붙이고 `expo-image`로 그린다(S15P31C109-319. `react-native` `Image`는 Android에서 헤더를 싣지 않는다). 키는 사진을 바꿀 때마다 새로 생기므로 같은 주소의 내용은 바뀌지 않는다.
 
 ## 캐릭터
 

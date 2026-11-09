@@ -43,6 +43,8 @@ npx.cmd expo start --tunnel
 
 실행 전에 `frontend/.env.example`을 참고해 `.env`에 `EXPO_PUBLIC_API_BASE_URL`을 지정하세요. `/api`를 포함한 실제 주소가 필요합니다. 회원가입의 약관 URL·버전도 실제 게시된 값으로 지정합니다. 새 카드로 구독 결제를 하려면 `EXPO_PUBLIC_TOSS_CLIENT_KEY`(토스 API 개별 연동 키 `test_ck_...`)도 지정합니다. 로그인하면 Refresh Token을 기기 암호화 저장소에 저장해, 앱을 다시 켜도 자동으로 로그인됩니다(최대 14일, 웹 제외).
 
+회원 프로필·배경 사진은 비공개 저장소에 있어 서버 이미지 조회 API(`GET /api/images/{키}`)로 받습니다. 앱은 `EXPO_PUBLIC_API_BASE_URL` + `/images/`로 시작하는 주소에만 로그인 토큰을 붙이므로(`src/state/useAuthImageSource.ts`), 백엔드 `STORAGE_BASE_URL`을 같은 주소 + `/images`로 맞춰야 사진이 보입니다. 예를 들어 에뮬레이터에서 `http://10.0.2.2:8080/api`를 쓰면 백엔드는 `http://10.0.2.2:8080/api/images`입니다. 다르면 토큰 없이 요청해 기본 이미지로 표시됩니다. 토큰을 붙이는 서버 이미지는 `react-native`의 `Image`가 아니라 `expo-image`로 그립니다. Expo Go Android의 `react-native` `Image`는 source에 headers를 넣어도 실제 요청에 싣지 않아 401이 납니다(S15P31C109-319에서 로컬 접속 기록으로 확인). 새 화면에서 회원 이미지를 보여 줄 때는 공통 `Avatar`를 쓰거나 `useAuthImageSource` + `expo-image`를 함께 씁니다.
+
 타입 검사와 모의 회귀 검증은 `npm.cmd run typecheck`, `npm.cmd test`로 실행합니다.
 
 ## API 연동 문서
