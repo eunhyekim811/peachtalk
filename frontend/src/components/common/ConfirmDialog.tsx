@@ -8,12 +8,15 @@ import { PrimaryButton } from './PrimaryButton';
 
 interface ConfirmDialogProps {
   visible: boolean;
-  title: string;
+  // 비우면 제목 없이 문구만 보여 준다 (안내창, S15P31C109-307)
+  title?: string;
   message: string;
   confirmText?: string;
-  cancelText?: string;
+  // null이면 취소 버튼 없이 확인 버튼 하나만 보여 준다 (안내창)
+  cancelText?: string | null;
   isDestructive?: boolean;
   onConfirm: () => void;
+  // 취소 버튼과 Android 뒤로가기에 쓴다. 버튼 하나일 때는 뒤로가기로 닫을 때만 쓴다
   onCancel: () => void;
   children?: React.ReactNode;
   isLoading?: boolean;
@@ -32,6 +35,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   isLoading = false,
 }) => {
   if (!visible) return null;
+  const hasCancel = cancelText !== null;
 
   return (
     <Modal
@@ -41,20 +45,22 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       onRequestClose={onCancel}
     >
       <View style={styles.overlay}>
-        <View style={styles.dialog}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.message}>{message}</Text>
+        <View style={styles.dialog} accessibilityViewIsModal accessibilityLiveRegion="polite">
+          {title ? <Text style={styles.title} accessibilityRole="header">{title}</Text> : null}
+          <Text style={[styles.message, !title && styles.messageOnly]}>{message}</Text>
           {children}
 
           <View style={styles.btnRow}>
-            <PrimaryButton
-              title={cancelText}
-              variant="secondary"
-              size="sm"
-              onPress={onCancel}
-              disabled={isLoading}
-              style={{ flex: 1, marginRight: spacing.sm }}
-            />
+            {hasCancel && (
+              <PrimaryButton
+                title={cancelText}
+                variant="secondary"
+                size="sm"
+                onPress={onCancel}
+                disabled={isLoading}
+                style={{ flex: 1, marginRight: spacing.sm }}
+              />
+            )}
             <PrimaryButton
               title={confirmText}
               variant={isDestructive ? 'danger' : 'primary'}
@@ -99,6 +105,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
     marginBottom: spacing.lg,
+  },
+  // 제목이 없을 때는 문구가 본문이므로 진하게, 줄 간격을 넉넉하게
+  messageOnly: {
+    color: colors.textPrimary,
+    lineHeight: 22,
   },
   btnRow: {
     flexDirection: 'row',
