@@ -2,7 +2,7 @@
 
 - 관련 Jira: [S15P31C109-32](https://ssafy.atlassian.net/browse/S15P31C109-32) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신)
 - 제공: 윤성용(기억) / 사용: 김신정(페르소나·답변 생성)
-- 상태: v2.4 (2026-11-03). **설계 기준은 `memory-strategy.md`(v1.4)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다. Spring ↔ FastAPI 연동에서 확인된 항목은 10절, 회원 탈퇴 이벤트 초안은 11절(담당자 확인 전).
+- 상태: v2.5 (2026-11-09). **설계 기준은 `memory-strategy.md`(v1.4)이며, 이 문서와 어긋나면 그쪽을 따른다.** v2에서 바뀐 필드는 7절에 모아 두었고 페르소나 담당 확인 전이다. Spring ↔ FastAPI 연동에서 확인된 항목은 10절, 회원 탈퇴 이벤트 초안은 11절(담당자 확인 전), 선제발화용 확인은 12절(-81, 배치·페르소나 담당 확인 전).
 - 코드: `app/memory/schemas.py` (`ContextRequest`, `MemoryContext`, `MemoryFact`), 조회 함수는 `app/memory/context.py`의 `get_context` (-149 기본 경로, -80에서 의미 검색·거리 하한 연결). -146에서 이 문서의 필드(`event_date`·`event_time`·`event_state`)에 맞췄다. JSON에서 `event_time`은 `"14:00"`(시:분)으로 나간다.
 
 ## 1. 호출 방식
@@ -237,7 +237,7 @@ v1은 2026-10-19 김신정 확인을 받았다(8절). v2에서 아래가 바뀌�
 ## 9. 추후 협의할 것
 
 - 7절 항목의 페르소나 담당 확인 (v2 확정)
-- 선제발화 메시지 생성 시 기억 조회 방식과 시각 없는 일정의 발송 시각 (배치 연동 계약, 오양호)
+- 선제발화: 12절의 함수·주소를 오양호(배치 계획·`/proactive` 계약)·김신정(-305 `/proactive` 구현)이 확인. 시각 없는 일정을 당일 몇 시에 알릴지는 배치 계약
 - 모델 연결 후 예산 기본값 재조정 (거리 하한은 -82에서 0.70 제안, 전략 §6.1. 페르소나 쪽 계약은 바뀌지 않는다)
 - 보류(`pending_review`)를 사용자에게 되묻는 형식
 - 11절 회원 탈퇴 이벤트의 오양호(클라이언트)·김은혜(탈퇴 -231) 확인. `withdrawn_users` 보관 기간
@@ -334,6 +334,62 @@ POST /memory/users/2/withdrawal
 - `public.messages`의 원문은 Spring 소유라 이 절의 범위 밖이다(회원 행도 지우지 않고 `WITHDRAWN`만 표시하는 것과 같은 결).
 - 실제 삭제 구현은 별도 티켓. 이 절은 양호님 클라이언트와 은혜님 탈퇴 흐름이 먼저 맞출 수 있도록 형식만 정한다.
 
+## 12. 선제발화용 확인 (-81, 2026-11-09, 담당자 확인 전)
+
+배치 서버의 선제발화(`backend/docs/proactive-message.md`, Notion API 명세서 `/proactive`)에 기억 모듈이 제공하는 두 가지. 코드는 `app/memory/proactive.py`, 설계는 전략 §6.4. 양호님 계약을 바꾸지 않고 그 안에 들어가는 쪽으로 맞췄다.
+
+### 12.1 일정 조회 (배치가 계획을 세울 때)
+
+```
+GET /memory/schedules?user_id=&character_id=&from=&to=
+응답 200: { user_id, character_id, from_date, to_date, facts: [MemoryFact…] }
+오류: 422 VALIDATION_ERROR(to가 from보다 앞), 503 DB_UNAVAILABLE
+```
+
+- `from` 기본은 서비스 시간대의 오늘, `to` 기본은 `from` + 7일(시간 창과 같다). 둘 다 포함 범위, 날짜만.
+- `facts`는 current·scheduled·삭제 안 된 일정만, 날짜 → 시각(없음이 먼저) → 사건 ID 순. 취소·완료된 일정은 없다. 최대 100건.
+- 배치는 `facts[].version_id`를 계획에 저장해 두었다가 발화 직전 확인(12.2)에 넘긴다. `event_time`이 없는 일정(날짜만 아는 일정)을 당일 몇 시에 알릴지는 배치 계약이 정한다.
+
+### 12.2 발화 직전 확인 (`/proactive`가 생성 전에 부른다)
+
+같은 프로세스라 **함수 호출이 기본**이고, HTTP 주소는 배치·디버깅용이다.
+
+```python
+from app.memory.proactive import check_proactive
+
+result = check_proactive(session, user_id, character_id, version_id=plan.version_id)  # IDLE 트리거면 version_id 없이
+```
+
+```
+GET /memory/proactive-check?user_id=&character_id=&version_id=
+응답 200: { status, reason, user_id, character_id, facts: [MemoryFact…], unfinished_jobs, pending_review, version_fresh, checked_at }
+```
+
+| status | 뜻 | `/proactive`(-305) 처리 |
+| --- | --- | --- |
+| `ready` | 말 걸어도 됨. `facts`는 시간 창의 예정 일정(선제발화 경로 조회, 임베딩 없음). 없으면 빈 목록이어도 ready | `facts`를 프롬프트에 넣고 생성. IDLE 트리거에서 `facts`가 비면 최근 대화만으로 |
+| `stale` | 계획의 `version_id`가 더는 current·scheduled가 아님(정정·취소·완료·삭제) | `SKIP`. 기다려도 살아나지 않으니 그 계획은 닫는다 |
+| `hold` | 같은 범위에 끝나지 않은 기억 작업(registered·queued·running·retry·failed)이 있거나 보류 중인 사건이 있음 | `SKIP(reason "기억 처리 중 …")`. 배치가 다음 회차에 새 계획을 만든다 |
+| `unavailable` | DB 장애로 알 수 없음 | `SKIP`. 기억 없이 말 걸지 않는다 |
+
+- 판정 순서는 stale → hold → ready다. 정정·취소가 이미 반영된 계획은 기다려도 소용없기 때문에 stale을 먼저 본다.
+- `version_fresh`만으로는 "취소됐어"가 아직 작업 큐에 있을 때를 못 잡아서 `unfinished_jobs`·`pending_review`가 따로 있다(전략 §6.4).
+- 확인 직후 새 사용자 메시지가 들어오는 틈은 기억 모듈이 못 막는다. 배치가 `chat:lock:{conversationId}`를 잡은 채 `/proactive`를 부르는 것으로 막는다(-215·-279). `checked_at` 뒤의 메시지는 반영되지 않았다.
+- `reason`은 그대로 `SKIP.reason`으로 써도 된다(로그·효과 측정용, 사용자에게는 안 보임).
+
+### 12.3 양호님 "미정" 3개에 대한 기억 쪽 답
+
+| 미정 | 답 | 이유 |
+| --- | --- | --- |
+| 장기기억 검색을 써서 말 걸지 | **예정 일정만**(12.2의 `facts`). 의미 검색은 쓰지 않는다 | 질문이 없어 임베딩할 것이 없다. "내일 면접이지?"처럼 일정을 꺼내 먼저 말하는 것이 선제발화의 핵심이고, 그 밖의 기억을 무작위로 넣으면 뜬금없는 말이 된다 |
+| 선제발화를 기억 추출(`memory_jobs`)에 넣을지 | **넣지 않는다** | 추출은 사용자 메시지에서 사용자 사실을 뽑는다. 캐릭터가 한 말에는 새 사실이 없고, 넣으면 GMS 호출만 늘고 캐릭터 말을 사용자 사실로 오인할 위험이 생긴다. 다음 사용자 답장은 평소대로 `/chat`에서 추출된다 |
+| usage 필드 | 기억 범위 아님 | 페르소나 담당 판단 |
+
+### 12.4 보장하는 것 / 하지 않는 것
+
+- 보장: `ready`의 `facts`는 호출 시점에 current·scheduled·삭제 안 된 일정뿐이다. `hold`·`stale`이면 `facts`는 비어 있다.
+- 하지 않는 것: 발송 시각 결정, 계획 저장, 잠금. 확인 뒤 들어온 메시지 반영. 캐릭터 간 기억 공유(가정: 공유 안 함).
+
 ## 변경 이력
 
 | 버전 | 일자 | 내용 |
@@ -344,3 +400,4 @@ POST /memory/users/2/withdrawal
 | v2.2 | 2026-10-30 | -80 구현에 맞춤. `embedder` 인자, 질문 임베딩 비용 조건, 의미 검색 실패 시 동작(최근 언급순, unavailable 아님), 벡터 없는 기억의 노출 경로. 필드는 그대로 |
 | v2.3 | 2026-11-03 | -85 잔여 항목을 10절에 기록. 재시도 메시지 ID(-216 설계), `queued` 전환 주체(-151), 20턴 정의, ID 타입. 코드와 -241 실제 재생으로 확인. 필드는 그대로 |
 | v2.4 | 2026-11-03 | -239 회원 탈퇴 이벤트 초안을 11절에 추가. `POST /memory/users/{userId}/withdrawal` 요청·응답·오류, 한 트랜잭션 정리 순서, 진행 중 작업 처리, 탈퇴 기록 보관. 담당자 확인 전 |
+| v2.5 | 2026-11-09 | -81 선제발화용 확인을 12절에 추가. `GET /memory/schedules`(계획용 일정 조회), `check_proactive`/`GET /memory/proactive-check`(ready·stale·hold·unavailable), 양호님 `/proactive` 미정 3개에 대한 기억 쪽 답(예정 일정만·추출 안 함). 기존 필드는 그대로. 담당자 확인 전 |
