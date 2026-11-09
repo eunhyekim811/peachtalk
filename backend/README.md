@@ -88,7 +88,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 ```text
 com.peachfive.peachtalk
 ├── PeachtalkApplication.java
-├── common/          공용. config(설정 클래스) · exception(공통 오류 처리) · response(공통 응답 규격) · security(JWT 인증) · storage(이미지 저장소 fake/S3)
+├── common/          공용. config(설정 클래스) · controller(여러 기능이 같이 쓰는 API. 이미지 조회) · exception(공통 오류 처리) · response(공통 응답 규격) · security(JWT 인증) · storage(이미지 저장소 fake/S3)
 ├── user/            회원·인증 (김은혜)                      ...
 ├── subscription/    플랜·구독·결제·저장 카드 (김은혜). config(빌링키 암호화)·exception을 추가로 둠
 ├── character/       캐릭터·페르소나 조회 (관리자가 등록, 채팅이 읽음)   ...
@@ -116,6 +116,14 @@ com.peachfive.peachtalk
 ## 오류 응답
 
 오류는 `{"code", "message"}` 두 필드로 응답한다 (앱·FastAPI와 합의, S15P31C109-105). 기능 코드는 `throw new BusinessException(ErrorCode.X)`만 하고, 응답 변환은 `common/exception/GlobalExceptionHandler`가 맡는다. 새 오류는 `ErrorCode`에 대문자 스네이크 케이스로 한 줄 추가한다.
+
+## 이미지 저장소
+
+S3 버킷은 비공개다. DB에는 키(예: `members/1/profile-ab12cd34.png`)만 저장하고, 앱에 내보내는 주소는 `STORAGE_BASE_URL` + 키 = 이미지 조회 API `GET /api/images/{키}`다 (S15P31C109-207). 앱은 이 주소를 로그인 토큰과 함께 불러야 이미지를 받는다.
+
+- 조회 API(`common/controller/ImageController`)는 키 앞부분을 보고 맞는 `ImageAccessPolicy`에 볼 권한을 묻는다. 맞는 규칙이 없거나 권한이 없으면 404다 (남의 이미지가 있는지도 알려 주지 않음).
+- 지금 규칙은 `members/`(본인 프로필·배경만, `user/service/MemberImageAccessPolicy`) 하나다. 다른 비공개 이미지를 추가할 때는 Spring에 그 경로의 S3 권한을 받고, `ImageAccessPolicy` 구현체를 하나 만들고, DB에 키를 저장하면 된다.
+- 키는 이미지를 바꿀 때마다 새로 만들어 내용이 바뀌지 않으므로 응답은 `Cache-Control: private, max-age=31536000, immutable`이다.
 
 ## 환경변수
 

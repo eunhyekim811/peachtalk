@@ -44,7 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class MemberImageUpdateTest {
 
-    private static final String BASE_URL = "http://localhost:8080/fake-images/";
+    // 이미지 주소 = 이미지 조회 API 주소 + 키 (S15P31C109-207)
+    private static final String BASE_URL = "http://localhost:8080/api/images/";
     private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 1, 2, 3};
     private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3};
     private static final byte[] GIF = {'G', 'I', 'F', '8', '9', 'a', 1, 2, 3};
