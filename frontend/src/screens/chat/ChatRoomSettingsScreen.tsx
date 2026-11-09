@@ -97,7 +97,7 @@ export const ChatRoomSettingsScreen: React.FC = () => {
             <View style={styles.nicknameSection}>
               <View style={styles.nicknameField}>
                 <TextInput
-                  style={styles.nicknameInput}
+                  style={[styles.nicknameInput, !settings.nickname && styles.nicknamePlaceholder]}
                   value={settings.nickname}
                   onChangeText={(value) => updateChatRoomSettings(character.id, { nickname: value })}
                   placeholder="애칭을 입력하세요"
@@ -119,6 +119,7 @@ export const ChatRoomSettingsScreen: React.FC = () => {
           )}
           <View style={styles.divider} />
           <SettingsRow label="배경 설정"
+            showChevron={false}
             style={styles.settingRow}
             labelStyle={styles.settingLabel}
             valueTextStyle={styles.settingValue}
@@ -168,14 +169,6 @@ export const ChatRoomSettingsScreen: React.FC = () => {
                 }} accessibilityRole="button" accessibilityLabel="사진 선택">
                   <Text style={styles.optionText}>사진 선택</Text>
                 </TouchableOpacity>
-                {settings.backgroundImageUri && <TouchableOpacity style={styles.removePhotoButton}
-                  onPress={() => {
-                    updateChatRoomSettings(character.id, { backgroundImageUri: null });
-                    setBackgroundVisible(false);
-                  }} accessibilityRole="button" accessibilityLabel="배경 사진 삭제">
-                  <Icon name="close" size={16} color={colors.error} />
-                  <Text style={styles.removePhotoText}>삭제</Text>
-                </TouchableOpacity>}
               </View>
               <View>
                 <TouchableOpacity style={styles.backgroundOption} onPress={() => setColorPickerVisible((visible) => !visible)}
@@ -224,7 +217,8 @@ const styles = StyleSheet.create({
   nameSaveText: { color: colors.peachPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.title },
   nicknameSection: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
   nicknameField: { flexDirection: 'row', alignItems: 'center' },
-  nicknameInput: { flex: 1, minWidth: 0, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: '#222222', fontSize: fontSize.title },
+  nicknameInput: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: '#222222', fontSize: fontSize.title },
+  nicknamePlaceholder: { fontSize: fontSize.body },
   clearInputButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   clearInputCircle: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
   backgroundOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
@@ -238,8 +232,6 @@ const styles = StyleSheet.create({
   optionText: { flex: 1, color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
   photoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
   photoButton: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
-  removePhotoButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, minHeight: 44, paddingHorizontal: spacing.sm },
-  removePhotoText: { color: colors.error, fontSize: fontSize.sm },
 });
 
 export default ChatRoomSettingsScreen;

@@ -418,7 +418,6 @@ const ChatRoomContent: React.FC = () => {
           character={character}
           user={user}
           messages={messages}
-          settings={roomSettings}
           isLoading={isLoading}
           isReplyDelayed={isReplyDelayed}
           onPlayAudio={handlePlayAudio}
@@ -476,7 +475,7 @@ const ChatRoomContent: React.FC = () => {
         </TouchableOpacity> : null}
         ListFooterComponent={previousCursor.current ? <TouchableOpacity onPress={() => { void loadHistoryPage('older'); }}>
           <Text style={styles.emptyText}>{paging ? '불러오는 중…' : '이전 대화 더 보기'}</Text>
-        </TouchableOpacity> : null}
+        </TouchableOpacity> : <Text style={styles.aiDisclosure}>답변은 모두 AI가 생성한 내용이에요</Text>}
         onScrollBeginDrag={() => { followComposer.current = false; }}
         maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
         onScroll={({ nativeEvent: { contentOffset } }) => {
@@ -567,6 +566,7 @@ const ChatRoomContent: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  aiDisclosure: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, color: colors.textSecondary, fontSize: fontSize.xs, lineHeight: 18, textAlign: 'center' },
   container: {
     flex: 1,
     backgroundColor: colors.background,

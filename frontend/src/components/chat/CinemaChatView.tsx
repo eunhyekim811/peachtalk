@@ -3,7 +3,6 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import type { Character } from '../../types/character';
 import type { ChatMessage } from '../../types/chat';
-import type { ChatRoomSettings } from '../../types/chatRoomSettings';
 import type { UserProfile } from '../../types/user';
 import { colors } from '../../theme/colors';
 import { CharacterImage } from '../common/CharacterImage';
@@ -17,7 +16,6 @@ interface CinemaChatViewProps {
   character: Character;
   user: UserProfile;
   messages: ChatMessage[];
-  settings: ChatRoomSettings;
   isLoading: boolean;
   isReplyDelayed?: boolean;
   onPlayAudio: (message: ChatMessage) => void;
@@ -25,12 +23,12 @@ interface CinemaChatViewProps {
   onRetry: (message: ChatMessage) => void;
 }
 
-export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, settings, isLoading, isReplyDelayed, onPlayAudio, onLongPress, onRetry }) => {
+export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, isLoading, isReplyDelayed, onPlayAudio, onLongPress, onRetry }) => {
   // Keep a message ID so returning to this view and newly arriving replies show the latest dialogue.
   const latestId = messages[messages.length - 1]?.id;
   const [activeId, setActiveId] = useState(latestId);
   const presentation = getCinemaPresentation(character.code || character.id);
-  const backgroundSource = settings.backgroundImageUri ? { uri: settings.backgroundImageUri } : presentation?.roomBackground;
+  const backgroundSource = presentation?.roomBackground;
   const [sceneHeight, setSceneHeight] = useState(600);
   const [backdropSize, setBackdropSize] = useState({ width: 0, height: 0 });
   useEffect(() => { setActiveId(latestId); }, [latestId]);
@@ -50,7 +48,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const tiny = sceneHeight < 160;
 
   return (
-    <View style={[styles.scene, { backgroundColor: settings.backgroundColor }]}
+    <View style={[styles.scene, { backgroundColor: presentation?.backgroundColor || character.themeColor }]}
       onTouchStart={() => Keyboard.dismiss()}
       onLayout={({ nativeEvent: { layout } }) => {
         setSceneHeight(layout.height);

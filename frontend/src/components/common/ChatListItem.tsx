@@ -63,6 +63,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel={`${character.name} 대화방 열기`}
+        accessibilityHint={unreadCount > 0 ? `안 읽은 메시지 ${unreadCount}개` : undefined}
       >
         <View style={styles.topRow}>
           <Text style={styles.characterName} numberOfLines={1}>{roomName || character.name}</Text>
@@ -75,7 +76,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
           </Text>
           {unreadCount > 0 && (
             <View style={styles.unreadPill}>
-              <Text style={styles.unreadText}>{unreadCount}</Text>
+              <Text style={styles.unreadText}>{`+${unreadCount}`}</Text>
             </View>
           )}
         </View>
@@ -131,11 +132,12 @@ const styles = StyleSheet.create({
   unreadPill: {
     backgroundColor: colors.peachPrimary,
     borderRadius: 12,
-    minWidth: 24,
+    minWidth: 30,
     height: 24,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 5,
+    paddingHorizontal: 8,
+    flexShrink: 0,
   },
   unreadText: {
     color: '#FFFFFF',

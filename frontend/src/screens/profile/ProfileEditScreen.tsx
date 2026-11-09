@@ -150,7 +150,6 @@ export const ProfileEditScreen: React.FC = () => {
                 maxLength={10}
                 accessibilityLabel="가입 시 등록한 생일"
               />
-              <Text style={styles.fieldHint}>생일은 가입 시 등록한 정보이며 변경할 수 없습니다.</Text>
             </View>
           </View>
         </View>
@@ -192,7 +191,6 @@ const styles = StyleSheet.create({
   fieldLabel: { color: colors.textMuted, fontSize: fontSize.sm, marginBottom: 10 },
   fieldInput: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium, paddingVertical: 0 },
   fieldValue: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
-  fieldHint: { color: colors.textMuted, fontSize: fontSize.xs, marginTop: 12 },
 });
 
 export default ProfileEditScreen;

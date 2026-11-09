@@ -124,7 +124,7 @@ async function main() {
   const waitingKey = waitingList.props.keyExtractor(waitingMessage);
   const waitingRow = waitingList.props.renderItem({ item: waitingMessage, index: 0 });
   assert.equal(find(waitingRow, 'MessageBubble').props.isPending, true);
-  assert.equal(Boolean(waitingList.props.ListFooterComponent), false);
+  assert.equal(waitingList.props.ListFooterComponent.children[0], '답변은 모두 AI가 생성한 내용이에요');
   assert.equal(find(renderScreen(), 'SlideDownNotice').props.visible, true);
   resolveSend(reply); await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(renderScreen(), 'ChatInput').props.isLoading, false);
@@ -195,6 +195,7 @@ async function main() {
   find(renderScreen(), 'FlatList').props.ListFooterComponent.props.onPress();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(pageQueries[0], { cursor: '199' });
+  assert.equal(find(renderScreen(), 'FlatList').props.ListFooterComponent.children[0], '답변은 모두 AI가 생성한 내용이에요');
   assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(x => x.id), ['201', '200', '199', '198']);
   find(renderScreen(), 'FlatList').props.ListHeaderComponent.props.onPress();
   await new Promise(resolve => setImmediate(resolve));

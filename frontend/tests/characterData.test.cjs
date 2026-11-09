@@ -145,9 +145,17 @@ function findAll(tree, type) {
 function chatListHarness(getChats) {
   const { React, render } = hooks();
   let focus;
+  const listeners = new Set();
+  const appState = {
+    currentState: 'active',
+    addEventListener(event, listener) {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    },
+  };
   const screen = load('src/screens/chat/ChatListScreen.tsx', {
     react: { ...React, useCallback: callback => callback },
-    'react-native': { ...native, ScrollView: 'ScrollView', RefreshControl: 'RefreshControl' },
+    'react-native': { ...native, ScrollView: 'ScrollView', RefreshControl: 'RefreshControl', AppState: appState },
     '@react-navigation/native': { useFocusEffect: callback => { focus = callback; } },
     '../../components/common/AppText': { Text: 'Text' },
     '../../state/AppContext': { useApp: () => ({
@@ -163,7 +171,12 @@ function chatListHarness(getChats) {
   }).ChatListScreen;
   const tree = () => render(screen, {});
   tree();
-  return { tree, enter: () => focus(), refresh: () => find(tree(), 'ScrollView').props.refreshControl.props.onRefresh() };
+  return { tree, enter: () => focus(), refresh: () => find(tree(), 'ScrollView').props.refreshControl.props.onRefresh(),
+    changeAppState(state) {
+      appState.currentState = state;
+      for (const listener of listeners) listener(state);
+    },
+  };
 }
 
 test('chat list follows server room order on focus and refresh, excluding hidden and unopened rooms', async () => {
@@ -178,6 +191,36 @@ test('chat list follows server room order on focus and refresh, excluding hidden
   await find(tree, 'ScrollView').props.refreshControl.props.onRefresh();
   assert.deepEqual(findAll(h.tree(), 'ChatListItem').map(row => row.props.character.id), ['41', '42']);
   cleanup();
+});
+
+test('chat list polls delayed replies, avoids overlapping polls and pauses while inactive or unfocused', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const pending = [];
+  const h = chatListHarness(() => new Promise(resolve => pending.push(resolve)));
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const cleanup = h.enter();
+  t.after(cleanup);
+  pending[0]([{ characterId: '42', unreadCount: 0 }]);
+  await tick();
+  t.mock.timers.tick(5000);
+  assert.equal(pending.length, 2);
+  t.mock.timers.tick(10000);
+  assert.equal(pending.length, 2);
+  pending[1]([{ characterId: '42', unreadCount: 1 }]);
+  await tick();
+  assert.equal(findAll(h.tree(), 'ChatListItem')[0].props.unreadCount, 1);
+  h.changeAppState('background');
+  t.mock.timers.tick(5000);
+  assert.equal(pending.length, 2);
+  h.changeAppState('active');
+  assert.equal(pending.length, 3);
+  pending[2]([{ characterId: '42', unreadCount: 2 }]);
+  await tick();
+  assert.equal(findAll(h.tree(), 'ChatListItem')[0].props.unreadCount, 2);
+  cleanup();
+  t.mock.timers.tick(5000);
+  h.changeAppState('active');
+  assert.equal(pending.length, 3);
 });
 
 test('chat list ignores older successes, errors and loading completions after newer requests or blur', async () => {
@@ -231,6 +274,23 @@ test('chat list ignores older successes, errors and loading completions after ne
   leave();
 });
 
+test('chat rows show unread counts with a plus prefix and hide the badge after reading', () => {
+  const { React, render } = hooks();
+  const { ChatListItem } = load('src/components/common/ChatListItem.tsx', {
+    react: React, 'react-native': { ...native, TouchableOpacity: 'Button' }, './AppText': { Text: native.Text },
+    './Avatar': { Avatar: 'Avatar' }, '../../theme/colors': { colors },
+    '../../theme/spacing': { spacing: {} }, '../../theme/typography': { fontSize: {}, fontWeight: {} },
+  });
+  for (const unreadCount of [1, 2, 12, 123, 0, undefined]) {
+    const tree = render(ChatListItem, { character, unreadCount, onPress() {}, onProfilePress() {} });
+    const badges = findAll(tree, 'Text').flatMap(node => node.children)
+      .filter(text => typeof text === 'string' && text.startsWith('+'));
+    assert.deepEqual(badges, unreadCount > 0 ? [`+${unreadCount}`] : []);
+    const openButton = findAll(tree, 'Button').find(node => node.props.accessibilityLabel.endsWith('대화방 열기'));
+    assert.equal(openButton.props.accessibilityHint, unreadCount > 0 ? `안 읽은 메시지 ${unreadCount}개` : undefined);
+  }
+});
+
 test('remote portraits and user avatars show fallbacks on failure and recover when their source changes', () => {
   for (const [file, name] of [
     ['src/components/common/CharacterImage.tsx', 'CharacterImage'],
@@ -252,6 +312,28 @@ test('remote portraits and user avatars show fallbacks on failure and recover wh
     const changed = { ...character, id: 'replacement-id', profileImageUrl: 'https://images.example.test/replacement.png' };
     assert.equal(find(render(component, props(changed)), 'Image').props.source.uri, changed.profileImageUrl);
   }
+});
+
+test('profile photos use the supplied local fallback when a server image is missing or fails', () => {
+  const { React, render } = hooks();
+  const { CharacterImage } = load('src/components/common/CharacterImage.tsx', {
+    react: React, 'react-native': native, '../../theme/colors': { colors }, './AppText': { Text: native.Text },
+  });
+  const props = { character: { ...character, profileImageUrl: null }, fallbackSource: 101 };
+  assert.equal(find(render(CharacterImage, props), 'Image').props.source, 101);
+  props.character = character;
+  let tree = render(CharacterImage, props);
+  assert.deepEqual(find(tree, 'Image').props.source, { uri: character.profileImageUrl });
+  find(tree, 'Image').props.onError();
+  tree = render(CharacterImage, props);
+  assert.equal(find(tree, 'Image').props.source, 101);
+  find(tree, 'Image').props.onError();
+  assert.equal(find(render(CharacterImage, props), 'Image'), undefined);
+  assert.equal(find(render(CharacterImage, props), 'Text').children[0], 'N');
+  props.fallbackSource = 102;
+  assert.equal(find(render(CharacterImage, props), 'Image').props.source, 102);
+  props.character = { ...character, profileImageUrl: 'https://images.example.test/replacement.png' };
+  assert.deepEqual(find(render(CharacterImage, props), 'Image').props.source, { uri: props.character.profileImageUrl });
 });
 
 test('Context creates settings for new IDs and ignores an older response after refresh', async () => {
