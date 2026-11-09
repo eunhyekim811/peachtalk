@@ -101,6 +101,7 @@ async function main() {
       user: { name: '신' }, chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }), useNavigation: () => ({}) },
     '../../services/apiClient': { ApiError },
+    '../../utils/proactiveRetry': createServices().load('src/utils/proactiveRetry.ts'),
     '../../services/chatService': { chatService: {
       sendMessage: (payload) => {
         calls++;
