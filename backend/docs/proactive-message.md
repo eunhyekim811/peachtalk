@@ -24,9 +24,10 @@
                                                         ├ 2. 계획마다 Redis 잠금 시도 → 실패면 CANCELED
                                                         ├ 3. 페르소나·닉네임·최근 이력 조회
                                                         ├ 4. FastAPI 선제발화 요청
-                                                        ├ 5. MESSAGE → messages에 ASSISTANT INSERT, SENT → FCM 푸시
+                                                        ├ 5. MESSAGE → messages에 ASSISTANT INSERT, SENT
                                                         │   SKIP    → SKIPPED
-                                                        └ 6. finally 잠금 해제
+                                                        ├ 6. finally 잠금 해제
+                                                        └ 7. 커밋 뒤 → FCM 푸시 (10절. 수신 알림 끔·기기 없음이면 생략)
 앱: 푸시 탭 → 메인 API로 메시지 조회 (기존 채팅 흐름). 답장하면 다음 스캔에서 "응답함"으로 반영
 ```
 
@@ -57,7 +58,7 @@
 - 잠금을 쥔 동안 사용자 메시지는 저장되지 않으므로 "저장 직전 재확인"은 필요 없다.
 - 한계: Tasklet 트랜잭션이 FastAPI 대기(최대 30초) 동안 DB 커넥션 하나를 잡는다. 계획을 순서대로 처리하므로 커넥션 1개뿐. 스케줄러 스레드가 1개라 발송 잡이 도는 동안 스캔 잡은 기다렸다 돈다.
 - 서버 2대가 되면 같은 계획을 둘 다 집을 수 있다. 그때 `FOR UPDATE SKIP LOCKED` 또는 상태 선점 UPDATE 추가. 지금은 1대라 미적용.
-- `AI_CLIENT=fake`면 `FakeProactiveAiClient`가 항상 `MESSAGE`를 준다 (`peachtalk.proactive.fake-result=SKIP`이면 SKIP). 푸시(FCM)는 280.
+- `AI_CLIENT=fake`면 `FakeProactiveAiClient`가 항상 `MESSAGE`를 준다 (`peachtalk.proactive.fake-result=SKIP`이면 SKIP). 푸시(FCM)는 10절.
 
 ## 5. FastAPI 계약 (배치 쪽 확정안, AI 담당 합의 대기. 상세는 Notion API 명세서 `chat | AI 대화` → `/proactive`)
 
@@ -107,10 +108,38 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 ## 8. 나중에 할 것
 
 - 일정 기반 선제발화: 성용 님 81(기간 내 일정 조회 + 보내기 직전 최신성 확인). 계획 테이블의 schedule_* 칸을 쓴다.
-- 가만히 있는 사용자에게 "입력 중" 먼저 알리기 (FCM 데이터 신호). 280 뒤.
+- 가만히 있는 사용자에게 "입력 중" 먼저 알리기 (FCM 데이터 신호).
+- 앱 쪽 푸시 작업(FE 티켓, 10절 끝 참고): 토큰 등록·삭제 호출, 알림 탭 → 대화 이동, 알림 설정 화면 연결.
 - 효과 측정: `replied` 비율로 N·M 조정.
 - 통계 집계 잡 (통계 대시보드 에픽). 결과 테이블은 public, 날짜별 삭제+삽입을 한 트랜잭션으로.
 
 ## 9. 아키텍처 문서와 다른 점
 
-`architecture_latest.md` v6(2026-11-09)에 반영했다: 흐름 4를 "마지막 대화 시각 기준 스캔 → 계획 → 발송"으로 바꾸고 일정·기억은 첫 버전에서 제외했음을 명시. 전체 구성 그림(png)은 아직 v3라 배치 서버의 Redis 잠금·`/proactive`·`batch` 스키마 연결이 그림에 없다.
+`architecture_latest.md` v6(2026-11-09)에 반영했다: 흐름 4를 "마지막 대화 시각 기준 스캔 → 계획 → 발송"으로 바꾸고 일정·기억은 첫 버전에서 제외했음을 명시. 전체 구성 그림(png)은 아직 v3라 배치 서버의 Redis 잠금·`/proactive`·`batch` 스키마 연결이 그림에 없다. 280(푸시)의 FCM 직접 발송·`push_tokens` 테이블·알림 설정 API는 v6에 "예정"으로만 있어 갱신이 필요하다.
+
+## 10. 푸시 알림 (280)
+
+메시지가 저장된 뒤 회원의 기기로 FCM(Firebase Cloud Messaging, 구글의 푸시 전달 서비스) 알림을 보낸다. 앱이 알림을 누르면 그 대화로 이동한다.
+
+### 흐름 (토큰 등록 → 발송)
+
+```
+0. Firebase 프로젝트에 앱(com.peachtalk.app) 등록 → 앱 빌드에 google-services.json, 배치 서버에 서비스 계정 키(JSON)
+1. 앱 → FCM: 설치·로그인 때 기기 토큰 발급 (앱 삭제·재설치·갱신 때 바뀐다)
+2. 앱 → 메인 API: POST /api/members/me/push-tokens {token, platform}   (로그아웃 때 DELETE /api/members/me/push-tokens/{token})
+3. 배치 발송 잡: SENT 커밋 뒤 → 회원 토큰 전부에 FCM 멀티캐스트 (title=캐릭터 이름, body=본문 앞 100자, data={conversationId, characterId, messageId})
+4. FCM → 폰: 알림 표시. 앱이 탭하면 data의 conversationId로 대화 화면 → 메인 API로 메시지 조회
+```
+
+| 항목 | 결정 | 이유 |
+| --- | --- | --- |
+| 발송 경로 | 배치 서버가 Firebase Admin SDK(`firebase-admin`)로 FCM을 직접 부른다. 클라이언트는 `PushClient`(`fake`/`fcm`, `PUSH_CLIENT`) | Expo 푸시 서비스는 EAS 계정·영수증 확인 2단계가 더 붙고, 서버는 어차피 Firebase 프로젝트가 필요하다. 선제발화 외 다른 알림도 같은 클라이언트로 보낼 수 있다 |
+| 토큰 저장 | `public.push_tokens`(V16, 엔티티 `PushToken`은 common). 회원당 여러 기기, 토큰 UNIQUE. 같은 토큰을 다른 회원이 등록하면 그 회원으로 옮긴다(upsert) | 기기 공유·재로그인 때 이전 회원에게 알림이 가면 안 된다. 탈퇴하면 그 회원의 토큰은 탈퇴 트랜잭션 안에서 모두 지운다 |
+| 발송 시점 | **DB 커밋 뒤**(`TransactionSynchronization.afterCommit`). 토큰·설정은 트랜잭션 안에서 읽고, FCM 호출만 커밋 뒤 | 앱이 알림을 누르면 메시지를 조회하는데, 트랜잭션 안에서 보내면 알림이 커밋보다 먼저 도착하거나, 롤백된 메시지의 알림이 남는다. 발송 잡은 Tasklet이라 계획 1건 = 트랜잭션 1개 |
+| 설정 플래그 2개 | `members.proactive_enabled`(V15): "캐릭터 선제 발화 알림". 끄면 스캔에서 빠져 메시지 자체를 안 만든다. `members.push_enabled`(V16): "새 메시지 수신 알림". 끄면 메시지는 저장되고 푸시만 안 간다. `GET`·`PATCH /api/members/me/notification-settings` | 앱 알림 설정 화면(`NotificationSettingsScreen`)의 토글 2개에 그대로 대응한다 |
+| 실패 정책 | 푸시 실패(인증·네트워크·토큰별 일시 오류)는 WARN 로그만, 계획은 SENT 유지. FCM이 `UNREGISTERED`·`INVALID_ARGUMENT`로 답한 토큰은 지운다 | 메시지는 이미 저장돼 앱을 열면 보인다. 죽은 토큰을 두면 매번 실패 로그가 쌓인다 |
+| 죽은 토큰 삭제 | `PushTokenCleanupService`(`REQUIRES_NEW`)로 새 트랜잭션에서 지운다 | afterCommit 안에서 쓴 DB 변경은 더 이상 커밋되지 않는다 (Spring 규칙) |
+
+- 서비스 계정 키: `batch/.env`의 `FCM_SERVICE_ACCOUNT_FILE`(절대 경로). `PUSH_CLIENT=fcm`인데 비어 있으면 서버가 뜨지 않는다. 키 파일·`google-services.json`은 `.gitignore`에 있고 절대 커밋하지 않는다.
+- 테스트: `ProactivePushServiceTest`(커밋 전 미발송·커밋 뒤 발송, 설정 끔·기기 없음 생략, 실패 무시, 죽은 토큰 삭제, 본문 자르기), `ProactiveSendServiceTest`(SENT일 때만 푸시 예약), api `MemberNotificationTest`(토큰 등록·이동·삭제, 설정 조회·수정), `MemberWithdrawServiceTest`(탈퇴 시 토큰 삭제·409면 유지). 모두 FCM 없이 돈다.
+- 앱 쪽(FE 티켓으로 분리): 앱 시작·로그인 뒤 FCM 토큰을 받아 등록, 로그아웃 때 삭제, 알림 탭 → `conversationId`로 대화 화면 이동, 알림 설정 화면을 설정 API에 연결, 채팅 409 `CHAT_PROACTIVE_IN_PROGRESS`면 "입력 중" 표시 + 자동 재전송.
