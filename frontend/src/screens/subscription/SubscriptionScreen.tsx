@@ -8,6 +8,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import type { SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
+import { useNotice } from '../../state/NoticeContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { subscriptionService } from '../../services/subscriptionService';
 import { clearPaymentPending, hasPendingPayment } from '../../services/paymentPending';
@@ -23,6 +24,8 @@ import { PrimaryButton } from '../../components/common/PrimaryButton';
 export const SubscriptionScreen: React.FC = () => {
   const navigation = useNavigation();
   const { currentPlan, setCurrentPlan } = useApp();
+  // 실패는 앱 테마 안내창, 가벼운 확인은 짧은 안내로 띄운다 (S15P31C109-307)
+  const notice = useNotice();
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isPaymentPending, setIsPaymentPending] = useState(hasPendingPayment);
@@ -52,9 +55,9 @@ export const SubscriptionScreen: React.FC = () => {
     setIsRefreshing(true);
     try {
       await refreshSubscription();
-      alert(hasPendingPayment() ? '아직 결제 결과가 반영되지 않았어요. 잠시 후 다시 확인해 주세요.' : '구독 상태를 확인했어요.');
+      notice.toast(hasPendingPayment() ? '아직 결제 결과가 반영되지 않았어요. 잠시 후 다시 확인해 주세요.' : '구독 상태를 확인했어요.');
     } catch (failure) {
-      alert(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.');
+      void notice.alert(failure instanceof Error ? failure.message : '구독 정보를 불러오지 못했습니다.');
     } finally {
       setIsRefreshing(false);
     }
@@ -62,7 +65,7 @@ export const SubscriptionScreen: React.FC = () => {
 
   const handleSelectPlan = (plan: SubscriptionPlan) => {
     if (plan.id === currentPlan) {
-      alert('현재 이용 중인 멤버십 플랜입니다.');
+      notice.toast('현재 이용 중인 멤버십 플랜입니다.');
       return;
     }
     if (plan.id === 'FREE') return; // Free 카드에는 버튼이 없다. 해지는 결제 내역 화면의 해지 버튼으로
