@@ -5,7 +5,7 @@ import { useNavigation as useStackNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { CharacterStackParamList } from '../../types/navigation';
 import { Image, ImageBackground, Keyboard, Linking, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
-import { ThumbsDown, ThumbsUp } from 'lucide-react-native';
+import { Heart } from 'lucide-react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Avatar } from '../../components/common/Avatar';
 import { AppHeader } from '../../components/common/AppHeader';
@@ -58,6 +58,7 @@ const CHANNEL_VIDEOS = [
 
 const GROUP_PHOTO = require('../../../assets/group/peach-girls.png');
 const WELCOME_POST = {
+  image: require('../../../assets/group/peachtalk-welcome.png'),
   author: '피치걸스',
   title: '피치톡에 오신 걸 환영해요!',
   body: '우리의 일상이 조금 더 가까워지는 곳, 피치톡에 오신 여러분을 환영해요.\n멤버들과 이야기하고 새로운 소식도 함께 만나보세요. 댓글로 첫인사를 남겨주세요!',
@@ -68,8 +69,8 @@ export const PeachGirlsScreen: React.FC = () => {
   const navigation = useNavigation();
   const characterNavigation = useStackNavigation<NativeStackNavigationProp<CharacterStackParamList>>();
   const [selectedTab, setSelectedTab] = useState<typeof CHANNEL_TABS[number]>('artist');
-  // 게시글 API 연동 전 화면 내에서만 사용하는 반응·댓글 상태.
-  const [reaction, setReaction] = useState<'like' | 'dislike' | null>(null);
+  // 게시글 API 연동 전 화면 내에서만 사용하는 찜·댓글 상태.
+  const [isBookmarked, setIsBookmarked] = useState(false);
   const [commentsVisible, setCommentsVisible] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
   const [comments, setComments] = useState<{ id: number; author: string; avatarImageUri?: string | null; text: string }[]>([]);
@@ -207,19 +208,14 @@ export const PeachGirlsScreen: React.FC = () => {
             </View>
             <Text style={styles.postTitle}>{WELCOME_POST.title}</Text>
             <Text style={styles.postText}>{WELCOME_POST.body}</Text>
-            <Image source={GROUP_PHOTO} style={styles.postImage} resizeMode="contain" accessibilityLabel="피치걸스 단체사진" />
+            <View style={styles.postImageFrame}>
+              <Image source={WELCOME_POST.image} style={styles.postImage} resizeMode="contain" accessibilityLabel="피치걸스 단체사진" />
+            </View>
             <View style={styles.postActions}>
               <TouchableOpacity style={styles.postAction}
-                onPress={() => setReaction((previous) => previous === 'like' ? null : 'like')}
-                accessibilityRole="button" accessibilityLabel="좋아요" accessibilityState={{ selected: reaction === 'like' }}>
-                <ThumbsUp size={20} color={reaction === 'like' ? colors.peachPrimary : colors.textSecondary} />
-                <Text style={[styles.postActionText, reaction === 'like' && styles.selectedAction]}>좋아요 {reaction === 'like' ? 1 : 0}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.postAction}
-                onPress={() => setReaction((previous) => previous === 'dislike' ? null : 'dislike')}
-                accessibilityRole="button" accessibilityLabel="싫어요" accessibilityState={{ selected: reaction === 'dislike' }}>
-                <ThumbsDown size={20} color={reaction === 'dislike' ? colors.peachPrimary : colors.textSecondary} />
-                <Text style={[styles.postActionText, reaction === 'dislike' && styles.selectedAction]}>싫어요 {reaction === 'dislike' ? 1 : 0}</Text>
+                onPress={() => setIsBookmarked((previous) => !previous)}
+                accessibilityRole="button" accessibilityLabel="찜하기" accessibilityState={{ selected: isBookmarked }}>
+                <Heart size={22} color={isBookmarked ? colors.peachPrimary : colors.textSecondary} fill={isBookmarked ? colors.peachPrimary : 'none'} />
               </TouchableOpacity>
               <TouchableOpacity style={styles.postAction} onPress={() => setCommentsVisible((visible) => !visible)}
                 accessibilityRole="button" accessibilityLabel="댓글" accessibilityState={{ expanded: commentsVisible }}>
@@ -298,11 +294,11 @@ const styles = StyleSheet.create({
   authorLabel: { color: colors.textMuted, fontSize: 12, marginTop: 3 },
   postTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '700', marginTop: 16 },
   postText: { color: colors.textSecondary, fontSize: 14, lineHeight: 22, marginTop: 10 },
-  postImage: { width: '100%', aspectRatio: 1144 / 712, borderRadius: 12, marginTop: 16 },
+  postImageFrame: { width: '100%', aspectRatio: 1122 / 1402, flexShrink: 0, marginTop: 16 },
+  postImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', borderRadius: 12 },
   postActions: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, gap: 8 },
   postAction: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 44 },
   postActionText: { color: colors.textSecondary, fontSize: 12 },
-  selectedAction: { color: colors.peachPrimary },
   comments: { marginTop: 8, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderLight },
   emptyComments: { color: colors.textMuted, fontSize: 13, marginBottom: 12 },
   comment: { flexDirection: 'row', gap: 8, marginBottom: 14 },

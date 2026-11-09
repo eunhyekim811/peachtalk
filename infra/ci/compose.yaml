@@ -19,6 +19,9 @@ services:
     image: redis:7.4
     ports:
       - "127.0.0.1::6379"
+    # Override the image's /data volume for disposable CI runs.
+    tmpfs:
+      - /data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s

@@ -2,7 +2,7 @@
 
 - 관련 Jira: [S15P31C109-33](https://ssafy.atlassian.net/browse/S15P31C109-33) (이 문서), [S15P31C109-144](https://ssafy.atlassian.net/browse/S15P31C109-144) (전략 문서에 맞춘 갱신), 후속 [S15P31C109-83](https://ssafy.atlassian.net/browse/S15P31C109-83) 실행 도구, [S15P31C109-84](https://ssafy.atlassian.net/browse/S15P31C109-84) A/C 비교·통계
 - 담당: 윤성용
-- 상태: v2 (2026-10-28). **설계 기준은 `memory-strategy.md`(v1.1)이며, 이 문서와 어긋나면 그쪽을 따른다.** "미확정" 항목은 확정되면 갱신한다.
+- 상태: v2.2 (2026-11-09). **설계 기준은 `memory-strategy.md`(v1.1)이며, 이 문서와 어긋나면 그쪽을 따른다.** "미확정" 항목은 확정되면 갱신한다.
 - 시나리오 원본: `eval/scenarios/dev.yaml` (개발용 10개, 형식 버전 2)
 - 함께 볼 문서: `docs/memory-schema.md`(저장 규칙), `docs/memory-context-contract.md`(Context 형식)
 
@@ -283,6 +283,17 @@ L1 층의 사례 결과는 위 항목이 **모두** 통과해야 통과다.
 | prompt_tokens, memory_tokens | 답변 프롬프트 전체 토큰과 그중 기억 부분 토큰. **글자 수와 토큰은 다르므로 따로 기록**한다. 예산은 글자 수로 걸지만 비용은 토큰이다 |
 | model, prompt_version | 답변 모델과 프롬프트 버전. 실행 간 비교에 필요 |
 
+이 표를 만드는 도구는 `eval/run_eval.py`(-83 첫 버전)다. `eval/results/eval-<run_id>.csv`(행)·`.json`(재생 원본)·`.md`(요약)를 쓴다. `score` 열의 값은 다음과 같다.
+
+| score | 뜻 |
+| --- | --- |
+| `pass` / `fail` | 자동 층(L1~L3)의 통과·실패 |
+| `excluded` | 채점 제외. 전송 실패·기억 작업 timeout/failed/미등록·조회 `unavailable`·fake 경로처럼 **실행 장애**라서 "기억 없음"과 구분한다. 통과율 분모에서 뺀다 |
+| `info` | 참고. 판정기에 안 걸린 추가 기억, 다른 사용자(u2) 범위처럼 로그인 계정으로 확인할 수 없는 항목. 채점에 넣지 않는다 |
+| 빈칸 | L4 사람 채점 대기. 채점자별로 행이 하나씩 있다 |
+
+첫 버전의 한계: 토큰·모델·프롬프트 버전 열은 비어 있다(Spring 응답에 없음). L2 후보는 임베더 없이 모은다. 조건 A는 Spring에서 기억을 끄는 설정이 없어 `condition` 열은 적는 값일 뿐이다. 시나리오 간 기억 초기화(`--reset-memory`)는 로컬 DB에서만 허용한다.
+
 ### 4.7 A/C 비교와 정량·정성 병행
 
 | 축 | 무엇 | 방식 |
@@ -355,5 +366,6 @@ A 조건에서는 DEV-01·02·03·05·10의 핵심 메시지가 최근 대화 �
 | 버전 | 일자 | 내용 |
 | --- | --- | --- |
 | v1 | 2026-10-20 | 최초 초안. 3층(저장·검색·답변) 채점 |
+| v2.2 | 2026-11-09 | 4.6절에 실행 도구 `eval/run_eval.py`(-83)와 `score` 값(pass/fail/excluded/info/빈칸) 뜻, 첫 버전 한계 기록 |
 | v2.1 | 2026-10-30 | -82 거리 분포 측정 결과와 도구 위치 기록. 거리 하한 0.70 제안 |
 | v2 | 2026-10-28 | `memory-strategy.md` v1.1 §10에 맞춤(-144). 깔때기 4단계(L1 저장·L2 후보·L3 최종·L4 사용), 판정기 `event_at` → `event_date`·`event_time`·`event_state`, 취소 일정이 활성으로 남는 규칙, 정량·정성 병행, McNemar·Cohen's kappa, 토큰 별도 기록, A/C 이름 구분, 조정 대상(제약·예외 한 사건) 명시 |

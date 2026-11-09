@@ -6,9 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.peachfive.peachtalk.common.config.ClockConfig;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
+import com.peachfive.peachtalk.subscription.entity.BillingKey;
 import com.peachfive.peachtalk.subscription.entity.Payment;
 import com.peachfive.peachtalk.subscription.entity.Subscription;
 import com.peachfive.peachtalk.subscription.entity.UsageType;
+import com.peachfive.peachtalk.subscription.repository.AutoRenewalRepository;
+import com.peachfive.peachtalk.subscription.repository.BillingKeyRepository;
 import com.peachfive.peachtalk.subscription.repository.DailyUsageRepository;
 import com.peachfive.peachtalk.subscription.repository.PaymentRepository;
 import com.peachfive.peachtalk.subscription.repository.PlanLimitRepository;
@@ -52,6 +56,8 @@ class UsageServiceTest {
     @Autowired private MemberRepository memberRepository;
     @Autowired private PaymentRepository paymentRepository;
     @Autowired private SubscriptionRepository subscriptionRepository;
+    @Autowired private BillingKeyRepository billingKeyRepository;
+    @Autowired private AutoRenewalRepository autoRenewalRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private EntityManager entityManager;
 
@@ -106,6 +112,13 @@ class UsageServiceTest {
         Payment payment = paymentRepository.saveAndFlush(
                 new Payment(memberId, "order-" + UUID.randomUUID(), "TOSS", planCode, 4900));
         subscriptionRepository.saveAndFlush(Subscription.paid(memberId, planCode, payment.getId(), start, end));
+    }
+
+    // 살아 있는 자동 갱신 계약 (ACTIVE)
+    private void activeContract(String planCode, OffsetDateTime start, OffsetDateTime periodEnd) {
+        BillingKey card = billingKeyRepository.saveAndFlush(
+                new BillingKey(memberId, "test-billing-key-" + UUID.randomUUID(), "신한", "53651011****333*"));
+        autoRenewalRepository.saveAndFlush(AutoRenewal.start(memberId, planCode, card.getId(), start, periodEnd));
     }
 
     private static ErrorCode errorCodeOf(Runnable call) {
@@ -278,6 +291,29 @@ class UsageServiceTest {
         subscribePaid("PRO", now.minusDays(31), now.minusMinutes(1));
 
         assertThat(usageService.charge(memberId, UsageType.CHAT, "expired")).isEqualTo(FREE_LIMIT - 1);
+    }
+
+    // 기간은 끝났지만 자동 갱신 계약이 갱신 대기 중이면 유예 기간 동안 유료 한도 유지 (S15P31C109-299)
+    @Test
+    void renewalPending_keepsPaidLimit() {
+        OffsetDateTime now = OffsetDateTime.now(ClockConfig.KST);
+        OffsetDateTime end = now.minusMinutes(1);
+        subscribePaid("PRO", end.minusMonths(1), end);
+        activeContract("PRO", end.minusMonths(1), end);
+
+        assertThat(usageService.charge(memberId, UsageType.CHAT, "pending")).isEqualTo(PRO_LIMIT - 1);
+        assertThat(usageService.getTodayUsage(memberId).planCode()).isEqualTo("PRO");
+    }
+
+    // 갱신 대기여도 유예 기간(24시간)이 지나면 FREE 한도
+    @Test
+    void renewalPending_pastGrace_usesFreeLimit() {
+        OffsetDateTime now = OffsetDateTime.now(ClockConfig.KST);
+        OffsetDateTime end = now.minusHours(25);
+        subscribePaid("PRO", end.minusMonths(1), end);
+        activeContract("PRO", end.minusMonths(1), end);
+
+        assertThat(usageService.charge(memberId, UsageType.CHAT, "late")).isEqualTo(FREE_LIMIT - 1);
     }
 
     // 플랜이 내려간 날: 이미 쓴 횟수가 새 한도보다 많으면 남은 횟수는 0이고 더 보낼 수 없다

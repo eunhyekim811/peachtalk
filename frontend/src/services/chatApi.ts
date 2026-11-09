@@ -82,7 +82,11 @@ export const chatApi = {
     const data = record(await apiRequest(roomPath(payload.characterId) + '/messages', {
       method: 'POST', json: { text: payload.text, clientMessageId: payload.clientMessageId }, timeoutMs: 45000,
     }));
-    const result = { clientMessageId: string(data.clientMessageId), userMessage: parseMessage(data.userMessage), aiMessage: parseMessage(data.aiMessage) };
+    // remainingQuota: 오늘 남은 대화 횟수 (S15P31C109-292). 없으면 null로 두고 화면은 기존 값을 유지한다
+    const quota = data.remainingQuota;
+    if (quota !== undefined && quota !== null && !(typeof quota === 'number' && Number.isSafeInteger(quota) && quota >= 0)) return invalidResponse();
+    const result = { clientMessageId: string(data.clientMessageId), userMessage: parseMessage(data.userMessage), aiMessage: parseMessage(data.aiMessage),
+      remainingQuota: typeof quota === 'number' ? quota : null };
     if (result.clientMessageId !== payload.clientMessageId || result.userMessage.sender !== 'user' || result.aiMessage.sender !== 'ai'
       || result.userMessage.characterId !== payload.characterId || result.aiMessage.characterId !== payload.characterId) return invalidResponse();
     return result;

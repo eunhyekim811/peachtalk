@@ -1,6 +1,6 @@
 # 피치톡 프론트 API 연결 가이드
 
-갱신: 2026-11-03. 경로·필드는 [API_CONTRACT.md](API_CONTRACT.md), 이름 변환은 [NAMING_CONVENTION.md](NAMING_CONVENTION.md)를 따른다. 구현 근거는 backend의 실제 컨트롤러·DTO와 사용자 제공 Notion CSV, S15P31C109-129 명세다.
+갱신: 2026-11-05. 경로·필드는 [API_CONTRACT.md](API_CONTRACT.md), 이름 변환은 [NAMING_CONVENTION.md](NAMING_CONVENTION.md)를 따른다. 구현 근거는 backend의 실제 컨트롤러·DTO와 사용자 제공 Notion CSV, S15P31C109-129 명세다.
 
 ## 설정·실행
 
@@ -11,6 +11,7 @@ frontend/.env.example을 참고해 .env에 EXPO_PUBLIC_API_BASE_URL을 지정한
 - Expo/Metro 터널은 backend를 공개하지 않는다. 외부 네트워크에서 backend에 접근하려면 별도의 접근 가능한 주소가 필요하다.
 - 환경변수 변경 후 Expo를 재시작한다. 설정이 비어 있으면 API_NOT_CONFIGURED로 요청 전에 중단한다.
 - EXPO_PUBLIC_*는 앱에 포함되므로 GMS·토스 시크릿 키와 DB 비밀번호를 넣지 않는다.
+- 새 카드 결제에는 EXPO_PUBLIC_TOSS_CLIENT_KEY(토스 "API 개별 연동 키", test_ck_)가 필요하다. 결제위젯 키(test_gck_)로는 카드 등록창이 열리지 않으며, backend TOSS_SECRET_KEY와 같은 상점의 키여야 한다. 비어 있으면 저장 카드 결제만 할 수 있다.
 
 회원가입에는 실제 이용약관·개인정보처리방침 URL 및 버전도 지정한다. backend는 약관 종류·버전을 저장하지만 본문 URL이나 배포 주소를 제공하지 않는다. 미설정 상태에서는 가입을 완료한 것처럼 처리하지 않는다.
 
@@ -30,7 +31,11 @@ apiConfig.ts는 주소·인증 헤더·메모리 세션을 관리한다. apiClie
 | characterService.ts | 실제 목록·상세 조회. role은 선택, 서버 이미지 URL 사용 |
 | chatApi.ts | 목록·방 열기·전송·이력·검색·주변 대화·읽음의 HTTP 계약 |
 | chatService.ts | 화면 호환 함수·명시적 재전송. 가짜 답변 생성 없음 |
-| subscriptionService.ts | 플랜·현재 구독·주문·구독 시작/해지·카드 조회/삭제 |
+| subscriptionService.ts | 플랜·현재 구독·주문·구독 시작(저장 카드·새 카드)/해지·카드 조회/삭제, 결제 오류 분류(describeSubscribeError) |
+| tossBilling.ts | 토스 카드 등록창 HTML 생성, 성공·실패 주소에서 authKey·오류 코드 추출, 카드사 앱 주소(intent://) 변환 |
+| paymentPending.ts | 결과를 모르는 결제가 있었는지 앱 실행 중에 기억 (구독·결제 수단 선택 화면 공용) |
+| TossBillingAuthModal.tsx | WebView 카드 등록창. 성공·실패 주소는 열지 않고 가로채서 결과로 넘김 |
+| SubscriptionCheckoutScreen.tsx | 결제 수단 선택: 저장 카드 또는 새 카드로 결제, 처리 중 뒤로가기 차단 |
 | reportService.ts | 실제 신고 API가 없어 기존 모의 접수 유지·API 연결 필수 주석 |
 | healthService.ts | 공개 헬스 체크 |
 | AppContext.tsx | 실제 로그인 결과 반영, 세션 종료 시 사용자별 화면 상태 제거 |
@@ -53,7 +58,7 @@ apiConfig.ts는 주소·인증 헤더·메모리 세션을 관리한다. apiClie
 - 색상·간격·타이포그래피와 시네마 이미지·표정·애니메이션은 유지한다. 서버 code로 로컬 시네마 자산을 선택하고 알 수 없는 캐릭터는 서버 대표 이미지로 대체한다.
 - 공식 채널의 정적 브랜드 자료·공식 외부 링크는 유지한다. API가 없는 개인 상세 소개·갤러리·공지·FAQ·문의·채널 게시글·결제 내역·알림 화면은 기존 목업을 유지하고 API 연결 필수 주석을 남긴다. 실제 API가 있는 사용자·대화·플랜의 목업 대체는 제거했다.
 - 채팅방 배경 사진은 사용자·캐릭터별 기기 저장소 설정이다. 서버 동기화 API가 있는 것으로 가장하지 않는다.
-- 새 카드 등록창·결제 이력·사용량·신고·TTS·공지/문의·서버 알림 설정·기억 관리의 앱용 API는 아직 연결할 수 없다. 기존 목업 화면은 준비 중 화면으로 바꾸지 않으며 실제 HTTP 동작과 구분한다. 계약이 없는 경로를 임의로 만들지 않는다.
+- 결제 이력·사용량·신고·TTS·공지/문의·서버 알림 설정·기억 관리의 앱용 API는 아직 연결할 수 없다. 기존 목업 화면은 준비 중 화면으로 바꾸지 않으며 실제 HTTP 동작과 구분한다. 계약이 없는 경로를 임의로 만들지 않는다.
 - 실기기에서의 네트워크·multipart 업로드·토스 등록창·전체 UI 렌더링은 별도 확인이 필요하다. 타입 검사와 모의 테스트를 실제 서비스 검증으로 설명하지 않는다.
 
 ## 검증
@@ -66,3 +71,4 @@ npm.cmd test
 ```
 
 apiServices.test.cjs는 모든 fetch를 모의 전송으로 대체한다. 인증·응답 변환·동시 갱신·타임아웃·검색 커서·전송 ID·프로필 multipart·구독 계약을 검사하며 실제 GMS·결제·서버를 호출하지 않는다. 기존 채팅 UI 테스트는 모의 hook 환경으로 동시 전송과 검색 결과 주변 대화·페이지 연결을 검사한다. 실제 기기 렌더링 검증은 아니다.
+tossBilling.test.cjs는 카드 등록창 HTML의 스크립트를 가짜 토스 SDK로 실행해 호출 인자·오류 보고를 확인하고, 성공·실패·카드사 앱 주소 판별을 검사한다. 실제 토스 등록창을 열지 않는다.

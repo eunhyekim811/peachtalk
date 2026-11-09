@@ -62,6 +62,10 @@ export const subscribeSession = (listener: () => void) => {
   return () => { sessionListeners.delete(listener); };
 };
 
+// 토스 카드 등록창(자동결제)용 클라이언트 키. "API 개별 연동 키"(test_ck_/live_ck_)만 쓴다.
+// 결제위젯 키(test_gck_)로는 카드 등록창이 열리지 않는다. 백엔드 시크릿 키와 같은 상점(MID)의 키여야 한다.
+export const TOSS_CLIENT_KEY = (process.env.EXPO_PUBLIC_TOSS_CLIENT_KEY || '').trim();
+
 export const REGISTRATION_TERMS = [
   { termsType: 'TERMS_OF_SERVICE' as const, label: '이용약관',
     url: process.env.EXPO_PUBLIC_TERMS_URL || '', version: process.env.EXPO_PUBLIC_TERMS_VERSION || '' },

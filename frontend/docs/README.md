@@ -41,7 +41,7 @@ npx.cmd expo start --tunnel
 
 인증·프로필·캐릭터·채팅·구독·카드에는 실제 API 호출을 연결했습니다. API가 없는 개인 상세 소개·갤러리·공지·FAQ·문의·게시글·결제 내역·알림 화면은 기존 목업을 유지하며 코드에 `이 페이지는 API 연결 필수` 주석을 남깁니다. 디자인 상수와 로컬 시네마 자산은 유지합니다. 실제 서버·GMS·결제 호출 검증 결과를 뜻하지 않습니다.
 
-실행 전에 `frontend/.env.example`을 참고해 `.env`에 `EXPO_PUBLIC_API_BASE_URL`을 지정하세요. `/api`를 포함한 실제 주소가 필요합니다. 회원가입의 약관 URL·버전도 실제 게시된 값으로 지정합니다. 로그인하면 Refresh Token을 기기 암호화 저장소에 저장해, 앱을 다시 켜도 자동으로 로그인됩니다(최대 14일, 웹 제외).
+실행 전에 `frontend/.env.example`을 참고해 `.env`에 `EXPO_PUBLIC_API_BASE_URL`을 지정하세요. `/api`를 포함한 실제 주소가 필요합니다. 회원가입의 약관 URL·버전도 실제 게시된 값으로 지정합니다. 새 카드로 구독 결제를 하려면 `EXPO_PUBLIC_TOSS_CLIENT_KEY`(토스 API 개별 연동 키 `test_ck_...`)도 지정합니다. 로그인하면 Refresh Token을 기기 암호화 저장소에 저장해, 앱을 다시 켜도 자동으로 로그인됩니다(최대 14일, 웹 제외).
 
 타입 검사와 모의 회귀 검증은 `npm.cmd run typecheck`, `npm.cmd test`로 실행합니다.
 

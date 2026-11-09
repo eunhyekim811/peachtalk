@@ -33,7 +33,7 @@ function groupChannel() {
     if (name === 'react') return React;
     if (name === 'react-native') return native;
     if (name === 'react-native-svg') return { __esModule: true, default: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect' };
-    if (name === 'lucide-react-native') return { ThumbsUp: 'ThumbsUp', ThumbsDown: 'ThumbsDown' };
+    if (name === 'lucide-react-native') return { Heart: 'Heart' };
     if (name === '@react-navigation/native') return { useNavigation: () => ({
       goBack: () => navigation.push(['back']), popTo: route => navigation.push([route]),
     }) };
@@ -43,6 +43,7 @@ function groupChannel() {
     ] }) };
     if (name.endsWith('/colors')) return { colors: { peachPrimary: '#F45B98' } };
     if (name.endsWith('/noticeStore')) return { showNotice() {} };
+    if (name.endsWith('peachtalk-welcome.png')) return 'welcome-photo';
     if (name.endsWith('.png')) return 'group-banner';
     const component = name.split('/').pop();
     return { [component === 'AppText' ? 'Text' : component]: component };
@@ -113,21 +114,34 @@ test('tabs switch between artists, video and media while keeping links and comme
   assert.ok(screen.find(node => node.props.accessibilityLabel === '코미 프로필 보기'));
 });
 
-test('welcome post shows official profile and photo, toggles reactions and accepts local comments', () => {
+test('welcome post shows official profile and photo, toggles a bookmark heart and accepts local comments', () => {
   const screen = groupChannel();
   screen.tab('media').props.onPress();
   assert.ok(screen.find(node => node.children.includes('피치톡에 오신 걸 환영해요!')));
   assert.equal(screen.find(node => node.children.includes('목업 게시글 · 실제 채널과 연동 전')), undefined);
   assert.equal(screen.find(node => node.type === 'Avatar' && node.props.name === '피치걸스').props.imageSource, 'group-banner');
-  assert.equal(screen.find(node => node.props.accessibilityLabel === '피치걸스 단체사진').props.source, 'group-banner');
+  const photo = screen.find(node => node.props.accessibilityLabel === '피치걸스 단체사진');
+  assert.equal(photo.props.source, 'welcome-photo');
+  assert.equal(photo.props.resizeMode, 'contain');
+  assert.equal(photo.props.style.width, '100%');
+  assert.equal(photo.props.style.height, '100%');
+  const photoFrame = screen.find(node => node.type === 'View' && node.children.some(child => child?.props?.accessibilityLabel === '피치걸스 단체사진'));
+  assert.equal(photoFrame.props.style.flexShrink, 0);
+  const imageData = fs.readFileSync(path.join(__dirname, '../assets/group/peachtalk-welcome.png'));
+  assert.equal(photoFrame.props.style.aspectRatio, imageData.readUInt32BE(16) / imageData.readUInt32BE(20));
   const button = label => screen.find(node => node.type === 'Button' && node.props.accessibilityLabel === label);
-  button('좋아요').props.onPress();
-  assert.equal(button('좋아요').props.accessibilityState.selected, true);
-  button('싫어요').props.onPress();
-  assert.equal(button('좋아요').props.accessibilityState.selected, false);
-  assert.equal(button('싫어요').props.accessibilityState.selected, true);
-  button('싫어요').props.onPress();
-  assert.equal(button('싫어요').props.accessibilityState.selected, false);
+  assert.equal(button('좋아요'), undefined);
+  assert.equal(button('싫어요'), undefined);
+  assert.equal(button('찜하기').children.length, 1);
+  assert.equal(button('찜하기').children[0].type, 'Heart');
+  assert.equal(button('찜하기').props.accessibilityState.selected, false);
+  assert.equal(button('찜하기').children[0].props.fill, 'none');
+  button('찜하기').props.onPress();
+  assert.equal(button('찜하기').props.accessibilityState.selected, true);
+  assert.equal(button('찜하기').children[0].props.fill, '#F45B98');
+  button('찜하기').props.onPress();
+  assert.equal(button('찜하기').props.accessibilityState.selected, false);
+  assert.equal(button('찜하기').children[0].props.fill, 'none');
   button('댓글').props.onPress();
   assert.equal(button('댓글').props.accessibilityState.expanded, true);
   assert.equal(button('댓글 등록').props.disabled, true);

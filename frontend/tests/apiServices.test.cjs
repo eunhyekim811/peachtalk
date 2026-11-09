@@ -214,6 +214,38 @@ test('send request preserves clientMessageId, returns both server messages and r
   assert.equal(result.aiMessage.emotion, 'happy');
 });
 
+test('send response remainingQuota is read when present and rejected when malformed', async () => {
+  let quota;
+  const h = createServices(async () => response({ clientMessageId: 'client-17', userMessage: message('100', 'user'),
+    aiMessage: message('101'), ...(quota === undefined ? {} : { remainingQuota: quota }) }));
+  const chat = h.load('src/services/chatService.ts').chatService;
+  const send = () => chat.sendMessage({ characterId: '42', text: '안녕', clientMessageId: 'client-17' });
+  quota = 7;
+  assert.equal((await send()).remainingQuota, 7);
+  quota = 0;
+  assert.equal((await send()).remainingQuota, 0);
+  quota = undefined;
+  assert.equal((await send()).remainingQuota, null);
+  quota = -1;
+  await assert.rejects(send(), error => error.code === 'INVALID_RESPONSE');
+});
+
+test('today usage reads the CHAT limit and treats a plan without one as zero', async () => {
+  let usages;
+  const h = createServices(async (url) => {
+    assert.ok(url.endsWith('/subscriptions/me/usage'));
+    return response({ planCode: 'PRO', usageDate: '2026-11-06', resetsAt: '2026-11-07T00:00:00+09:00', usages });
+  });
+  const service = h.load('src/services/subscriptionService.ts').subscriptionService;
+  usages = [{ usageType: 'TTS', limit: 20, used: 1, remaining: 19 }, { usageType: 'CHAT', limit: 100, used: 98, remaining: 2 }];
+  assert.deepEqual(await service.getTodayUsage(),
+    { planCode: 'PRO', resetsAt: '2026-11-07T00:00:00+09:00', chat: { limit: 100, used: 98, remaining: 2 } });
+  usages = [];
+  assert.equal((await service.getTodayUsage()).chat, null);
+  usages = [{ usageType: 'CHAT', limit: 100, used: 1, remaining: '99' }];
+  await assert.rejects(service.getTodayUsage(), error => error.code === 'INVALID_RESPONSE');
+});
+
 test('explicit message retry reuses the original ID and is unavailable after session change', async () => {
   const sent = [];
   const h = createServices(async (_url, options) => {
@@ -255,35 +287,179 @@ test('subscription wrappers use actual routes and require explicit billing autho
   const calls = [];
   const h = createServices(async (url, options) => {
     calls.push({ url, options });
-    if (url.endsWith('/plans')) return response({ plans: [{ planCode: 'PRO', name: 'Pro', monthlyPrice: 9900, limits: { chatDaily: 100 } }] });
+    if (url.endsWith('/plans')) return response({ plans: [{ planCode: 'PRO', name: 'Pro', monthlyPrice: 9900, limits: { chatDaily: 100, ttsDaily: 20, unknownDaily: 5 } }] });
     if (url.endsWith('/cards') && options.method === 'GET') return response({ cards: [{ cardId: 3, company: '카드', maskedNumber: '1234-****', inUse: false, billingKey: 'discard' }] });
     if (url.endsWith('/cards/3')) return response(null, 204);
     if (url.endsWith('/payments/orders')) return response({ orderId: 'order-1', orderName: 'Pro', planCode: 'PRO', amount: 9900, customerKey: 'customer-test' });
     return response(current);
   });
   const sub = h.load('src/services/subscriptionService.ts').subscriptionService;
-  assert.equal((await sub.getPlans())[0].priceText, '9,900원 / 월');
+  const [plan] = await sub.getPlans();
+  assert.equal(plan.priceText, '9,900원 / 월');
+  // 서버 한도 키 ttsDaily를 음성 한도로 표시하고, 모르는 키는 표시하지 않는다 (S15P31C109-293)
+  assert.deepEqual(plan.benefits, ['하루 채팅 100회', '하루 음성 20회']);
   assert.equal('billingKey' in (await sub.getCards())[0], false);
-  await assert.rejects(sub.requestSubscribe('PRO'));
-  assert.equal(calls.length, 2);
-  assert.equal((await sub.requestSubscribe('PRO', '3')).subscription.planCode, 'PRO');
+  assert.equal((await sub.subscribeWithSavedCard('PRO', '3')).planCode, 'PRO');
   assert.deepEqual(JSON.parse(calls[3].options.body), { orderId: 'order-1', cardId: '3' });
   await sub.getMySubscription();
-  await sub.cancelSubscription();
+  const cancelled = await sub.cancelSubscription();
   await sub.deleteCard('3');
   assert.ok(calls[5].url.endsWith('/subscriptions/me/cancel'));
+  assert.equal(calls[5].options.method, 'POST');
+  assert.equal(cancelled.planCode, 'PRO'); // 남은 유료 기간을 임의로 FREE로 바꾸지 않는다.
   assert.equal(calls[6].options.method, 'DELETE');
-  const cancelled = await sub.requestSubscribe('FREE');
-  assert.ok(calls[7].url.endsWith('/subscriptions/me/cancel'));
-  assert.equal(cancelled.subscription.planCode, 'PRO'); // 남은 유료 기간을 임의로 FREE로 바꾸지 않는다.
+  // Free 선택으로 해지하던 requestSubscribe는 없앴다 (S15P31C109-290)
+  assert.equal('requestSubscribe' in sub, false);
+});
+
+test('my subscription keeps renewalPending and treats an older server without it as false', async () => {
+  let body = { ...current, renewalPending: true, expiresAt: '2026-11-06T00:00:00+09:00' };
+  const h = createServices(async () => response(body));
+  const { subscriptionService } = h.load('src/services/subscriptionService.ts');
+  const pending = await subscriptionService.getMySubscription();
+  assert.equal(pending.renewalPending, true);
+  assert.equal(pending.planCode, 'PRO');
+  body = { ...current };
+  assert.equal((await subscriptionService.getMySubscription()).renewalPending, false);
+  body = { ...current, renewalPending: 'yes' };
+  await assert.rejects(subscriptionService.getMySubscription());
+});
+
+test('cancel errors reload the subscription only when the server state differs from the screen', async () => {
+  const h = createServices();
+  const { describeCancelError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  assert.deepEqual(describeCancelError(new ApiError('NO_PAID_SUBSCRIPTION', 'm', 409)), { message: '해지할 유료 구독이 없어요.', shouldReload: true });
+  assert.deepEqual(describeCancelError(new ApiError('ALREADY_CANCELED', 'm', 409)), { message: '이미 해지 예약된 구독이에요.', shouldReload: true });
+  assert.deepEqual(describeCancelError(new ApiError('MEMBER_SUSPENDED', '이용이 제한된 회원입니다.', 403)), { message: '이용이 제한된 회원입니다.', shouldReload: false });
+  assert.deepEqual(describeCancelError('oops'), { message: '구독을 해지하지 못했어요.', shouldReload: false });
+});
+
+test('server dates show the +09:00 calendar date as sent, not converted to the device time zone', async () => {
+  const h = createServices();
+  const { formatServerDate } = h.load('src/services/subscriptionService.ts');
+  assert.equal(formatServerDate('2026-11-06T00:00:00+09:00'), '2026.11.06'); // UTC로 바꾸면 11.05가 된다
+  assert.equal(formatServerDate('2026-12-06T23:59:59+09:00'), '2026.12.06');
+  assert.equal(formatServerDate(null), '-');
+  assert.equal(formatServerDate('invalid'), '-');
+});
+
+test('new card subscription sends the order customerKey with the authKey and waits longer than normal requests', async () => {
+  const calls = [];
+  // 모든 응답을 30ms 늦춘다. 중간에 끊기면(abort) 실제 fetch처럼 실패한다
+  const slow = (data, signal) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(response(data)), 30);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('aborted')); }, { once: true });
+  });
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/payments/orders')) return slow({ orderId: 'order-9', orderName: 'Max', planCode: 'MAX', amount: 14900, customerKey: 'cus_test_9' }, options.signal);
+    return slow(current, options.signal);
+  });
+  const sub = h.load('src/services/subscriptionService.ts');
+  const ready = await sub.subscriptionService.createOrder('MAX');
+  h.config.API_CONFIG.timeoutMs = 5; // 일반 요청은 30ms 응답을 못 기다린다
+  await assert.rejects(sub.subscriptionService.getMySubscription(), { code: 'REQUEST_TIMEOUT' });
+  assert.equal(sub.START_SUBSCRIPTION_TIMEOUT_MS, 60000);
+  const subscription = await sub.subscriptionService.subscribeWithNewCard(ready, 'auth-key-1'); // 구독 시작은 별도 대기 시간
+  assert.equal(subscription.planCode, 'PRO');
+  const start = calls.find((call) => call.url.endsWith('/subscriptions'));
+  assert.deepEqual(JSON.parse(start.options.body), { orderId: 'order-9', customerKey: 'cus_test_9', authKey: 'auth-key-1' });
+  const before = calls.length;
+  await assert.rejects(sub.subscriptionService.subscribeWithNewCard(ready, ' '));
+  assert.equal(calls.length, before); // 빈 authKey는 서버로 보내지 않는다
+});
+
+test('saved card subscription creates an order and starts with the card id', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/payments/orders')) return response({ orderId: 'order-2', orderName: 'Pro', planCode: 'PRO', amount: 9900, customerKey: 'cus_2' });
+    return response(current);
+  });
+  const sub = h.load('src/services/subscriptionService.ts').subscriptionService;
+  await sub.subscribeWithSavedCard('PRO', '7');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { planCode: 'PRO' });
+  assert.deepEqual(JSON.parse(calls[1].options.body), { orderId: 'order-2', cardId: '7' });
+});
+
+test('subscribe errors are grouped by how the screen should react', async () => {
+  const h = createServices();
+  const { describeSubscribeError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  const kind = (code, status) => describeSubscribeError(new ApiError(code, 'server message', status)).kind;
+  assert.equal(kind('PAYMENT_FAILED', 402), 'cardRejected');
+  assert.equal(kind('PG_UNAVAILABLE', 502), 'pending');
+  assert.equal(kind('REQUEST_TIMEOUT'), 'pending');
+  assert.equal(kind('NETWORK_ERROR'), 'pending');
+  assert.equal(kind('ALREADY_SUBSCRIBED', 409), 'alreadySubscribed');
+  assert.equal(kind('VALIDATION_FAILED', 400), 'restart');
+  assert.equal(kind('ORDER_NOT_FOUND', 404), 'restart');
+  const other = describeSubscribeError(new ApiError('PLAN_NOT_FOUND', '플랜을 찾을 수 없습니다.', 404));
+  assert.deepEqual(other, { kind: 'other', message: '플랜을 찾을 수 없습니다.' });
+  assert.equal(describeSubscribeError('oops').kind, 'other');
+});
+
+test('card delete errors reload the list only when the server card state changed', async () => {
+  const h = createServices();
+  const { describeCardDeleteError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  const describe = (code, status, message = 'server message') => describeCardDeleteError(new ApiError(code, message, status));
+  assert.deepEqual(describe('CARD_IN_USE', 409), { message: '자동 결제에 사용 중인 카드는 삭제할 수 없어요.', shouldReload: true });
+  assert.deepEqual(describe('CARD_NOT_FOUND', 404), { message: '이미 삭제된 카드예요.', shouldReload: true });
+  assert.deepEqual(describe('PG_UNAVAILABLE', 502, '결제사 응답이 없습니다.'), { message: '결제사 응답이 없습니다.', shouldReload: false });
+  assert.deepEqual(describeCardDeleteError('oops'), { message: '카드를 삭제하지 못했어요.', shouldReload: false });
+});
+
+test('payment history calls GET /payments by page and parses items with nullable card', async () => {
+  const urls = [];
+  const h = createServices(async (url) => {
+    urls.push(url);
+    return response({ page: 1, size: 20, hasNext: true, items: [
+      { paymentId: 31, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'RENEWAL',
+        approvedAt: '2026-11-06T14:30:12+09:00', card: { company: '신한', maskedNumber: '1234****5678' } },
+      { paymentId: 30, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'FIRST',
+        approvedAt: '2026-10-06T09:05:00+09:00', card: null },
+      { paymentId: 29, orderName: '피치톡 Max 1개월', planCode: 'MAX', amount: 19900, type: 'FIRST',
+        approvedAt: '2026-09-06T09:05:00+09:00', card: { company: null, maskedNumber: '1111****2222' } },
+    ] });
+  });
+  const result = await h.load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory(1);
+  assert.ok(urls[0].endsWith('/payments?page=1&size=20'));
+  assert.equal(result.page, 1);
+  assert.equal(result.hasNext, true);
+  assert.deepEqual(result.items.map(item => [item.paymentId, item.type, item.amount]),
+    [['31', 'RENEWAL', 9900], ['30', 'FIRST', 9900], ['29', 'FIRST', 19900]]);
+  assert.equal(result.items[1].card, null);
+  assert.deepEqual(result.items[2].card, { company: null, maskedNumber: '1111****2222' });
+});
+
+test('payment history rejects unknown type, bad amount, missing hasNext and a bad page', async () => {
+  const item = { paymentId: 1, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'FIRST',
+    approvedAt: '2026-11-06T14:30:12+09:00', card: null };
+  const load = (body) => createServices(async () => response(body))
+    .load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory();
+  const invalid = error => error.code === 'INVALID_RESPONSE';
+  await assert.rejects(load({ items: [{ ...item, type: 'REFUND' }], hasNext: false }), invalid);
+  await assert.rejects(load({ items: [{ ...item, amount: '9,900원' }], hasNext: false }), invalid);
+  await assert.rejects(load({ items: [item] }), invalid);
+  const empty = await load({ items: [], page: 0, size: 20, hasNext: false });
+  assert.deepEqual(empty, { items: [], page: 0, hasNext: false });
+  const h = createServices(async () => assert.fail('must not call the server'));
+  await assert.rejects(h.load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory(-1), invalid);
+});
+
+test('server date time keeps the +09:00 wall clock', async () => {
+  const { formatServerDateTime } = createServices().load('src/services/subscriptionService.ts');
+  assert.equal(formatServerDateTime('2026-11-06T14:30:12+09:00'), '2026.11.06 14:30');
+  assert.equal(formatServerDateTime(null), '-');
+  assert.equal(formatServerDateTime('2026-11-06'), '-');
 });
 
 test('unimplemented pages keep mock data without calling a fabricated endpoint', async () => {
   const h = createServices();
   const report = await h.load('src/services/reportService.ts').reportService.reportMessage({ messageId: 'mock-message' });
   assert.equal(report.success, true); // 화면 시연용 모의 접수이며 실제 서버 결과가 아니다.
-  const history = await h.load('src/services/subscriptionService.ts').subscriptionService.getPaymentHistory();
-  assert.ok(history.length > 0);
   const chat = h.load('src/services/chatService.ts').chatService;
   await assert.rejects(chat.requestAudioUrl('42', '100'));
   assert.throws(() => chat.resetChat('42'));

@@ -1,0 +1,116 @@
+# 선제발화 설계 (S15P31C109-18 에픽, 스토리 277~280. 2026-11-04 초안)
+
+캐릭터가 먼저 말을 거는 기능. 배치 서버(Spring Batch)가 "언제"를 정하고, FastAPI가 "할지 말지·무슨 말"을 정한다.
+전체 구성은 `docs/architecture/architecture_latest.md` 흐름 4, 채팅 흐름은 `docs/architecture/chat-flow_latest.png` 참고.
+
+## 1. 결정 요약
+
+| 항목 | 결정 | 이유 |
+| --- | --- | --- |
+| 트리거 | 마지막 대화 뒤 N~M시간 경과 (랜덤). 첫 버전은 이것만 | 배치는 메시지 본문을 해석하지 않는다. 일정("내일 면접") 기반은 나중에 성용 님 API(81)로 추가 |
+| 내용 결정 | FastAPI가 기억·최근 대화를 보고 `MESSAGE` 또는 `SKIP` | "정말 할 말 있을 때만" 판단은 LLM만 할 수 있다 |
+| 발송 방식 | 폴링. `@Scheduled` 1분마다 "시각 된 계획 있나" 조회, 있을 때만 발송 잡 실행 | 타이머 등록은 재시작 시 소실, Quartz는 과함. 빈 잡 실행 기록이 쌓이지 않게 조회를 잡 밖에 둔다 |
+| 동시성 | 215의 Redis 잠금 `chat:lock:{conversationId}`를 배치도 같은 키로 잡는다 | 생성 중(≤30초) 사용자 메시지와 뒤섞이지 않게. 못 잡으면 계획 취소 |
+| Spring Batch | 쓴다. 메타 테이블은 `batch` 스키마에 자동 생성 | 통계 집계도 같은 서버에서 돌릴 예정. 메타는 public·ai와 분리 |
+| 요청 조립 | `/chat`과 같이 페르소나·닉네임·최근 이력을 배치가 public에서 꺼내 담는다 | FastAPI는 public을 읽지 않는다는 규칙 |
+
+## 2. 흐름
+
+```
+스케줄러 (배치 서버 안의 @Scheduled 메서드 2개)
+ ├─ 매시간 → 스캔 잡 ─────────────────────────────▶ 계획 테이블 INSERT
+ └─ 매 1분 → 시각 된 PLANNED 있나? (LIMIT 1) ─있으면─▶ 발송 잡
+                                                        ├ 1. 계획 목록 조회
+                                                        ├ 2. 계획마다 Redis 잠금 시도 → 실패면 CANCELED
+                                                        ├ 3. 페르소나·닉네임·최근 이력 조회
+                                                        ├ 4. FastAPI 선제발화 요청
+                                                        ├ 5. MESSAGE → messages에 ASSISTANT INSERT, SENT → FCM 푸시
+                                                        │   SKIP    → SKIPPED
+                                                        └ 6. finally 잠금 해제
+앱: 푸시 탭 → 메인 API로 메시지 조회 (기존 채팅 흐름). 답장하면 다음 스캔에서 "응답함"으로 반영
+```
+
+스캔 잡과 발송 잡은 서로를 모른다. 둘 사이는 계획 테이블뿐이라 주기를 따로 둘 수 있다.
+
+## 3. 스캔 잡 규칙 (278)
+
+역할 분담: **거르기는 SQL(DB), 보낼 시각 계산은 Java(`SendTimeRule`, 순수 클래스·단위 테스트)**. Reader가 DB에서 거른 대상만 읽어야 청크·커밋이 낭비되지 않는다 (대화방 전부 읽고 Processor에서 거르는 안은 버림).
+
+- 대상: 메시지가 있는 대화 중 아래 조건을 만족하는 것. 본문은 보지 않는다.
+- **기준 시각 = max(마지막 메시지 시각, 마지막 선제발화 계획의 send_at)**. 마지막 메시지만 기준으로 하면 SKIPPED·무응답 뒤 다음 스캔에 바로 다시 걸려 매시간 FastAPI를 부르게 된다. 시도 시각을 기준에 넣으면 SKIP 뒤에도 N~M시간 쉬고, 무응답 배수도 이 위에서 계산된다.
+- 보낼 시각 = 기준 시각 + random(N, M) × 무응답 배수. N·M은 캐릭터 테이블 컬럼(수다스러운 캐릭터는 짧게). 하드코딩 금지.
+- 무응답 배수: "마지막 사용자 메시지 이후 SENT인데 `replied = false`인 계획 수"가 연속 무응답 횟수. 1회면 ×2, 2회면 ×4, 3회면 계획을 만들지 않는다(사용자가 먼저 말 걸 때까지 중단). 사용자가 답하면 그 뒤 계획만 세므로 자동으로 0.
+- 계산한 시각이 이미 지났으면 **지금으로 당긴다**. 정상 운영에선 생기지 않고 첫 배포·서버 다운 뒤 첫 스캔에서만 생긴다 (오래 방치된 사용자일수록 먼저 말을 건다).
+- 야간(기본 23~08시, 설정값)에 걸리면 그날 또는 다음날 08시로 미룬다. 지금으로 당긴 뒤에도 적용.
+- 사용자당 하루 1건(회원당 최근 24시간 안에 만든 계획이 없을 때. 같은 회원의 대화방이 여럿이면 가장 최근 대화 하나만). 알림 끈 회원(`members.proactive_enabled = false`)·탈퇴·정지 회원 제외. N·M은 `characters.proactive_min_hours`·`proactive_max_hours` (V15). 같은 대화에 PLANNED가 이미 있으면 만들지 않는다 (DB 부분 고유 인덱스가 최종 보장).
+
+구현(batch 모듈 `proactive` 패키지): `ProactiveScanScheduler`(매시간 정각 `peachtalk.proactive.scan-cron`, 실행 시각을 `runAt` 파라미터로 넣어 매번 새 JobInstance) → `proactiveScanJob` → `scanStep`(chunk 100): `JdbcCursorItemReader`(위 조건을 SQL로 거름. 커서라 Writer가 PLANNED를 넣어도 읽을 목록이 안 밀림) → `ItemProcessor`(`SendTimeRule.decide` → `ProactivePlan`) → `ItemWriter`(`ProactivePlanRepository.saveAll`). 규칙은 `SendTimeRuleTest` 10개로 검증.
+
+## 4. 발송 잡 (279)
+
+구현(batch `proactive` 패키지): `ProactiveSendScheduler`(매분 `peachtalk.proactive.send-cron`, "시각 지난 PLANNED 있나" `exists` 1행만 보고 있을 때만 `JobOperator`로 실행) → `proactiveSendJob` → `sendStep`(**Tasklet**) → `ProactiveSendService.send(plan)`.
+
+- **Tasklet인 이유**: 계획마다 "잠금 → FastAPI → 저장 → finally 해제"가 한 덩어리라 Reader/Processor/Writer로 쪼개면 잠금의 try/finally가 갈라진다. 청크 1은 청크 모델의 이점(모아서 커밋)이 없다. Tasklet은 `execute()` 1번 = 계획 1건 = 트랜잭션 1개이고 `CONTINUABLE`로 반복한다. 메타 기록은 `write_count`=보낸 수, `filter_count`=건너뜀·취소 수.
+- 계획 하나의 처리: `chat:lock:{conversationId}`를 값 `proactive:{planId}`로 잡음 → 못 잡으면(사용자 대화 중) **CANCELED** → 페르소나(`Persona.of`, 닉네임 단락 포함)·최근 이력 40개 조립 → `POST /proactive` → `MESSAGE`면 ASSISTANT 메시지 저장·**SENT**, `SKIP`·`BLOCKED`(출력 차단)면 **SKIPPED** → `finally` 해제.
+- **실패 정책**: FastAPI 연결 실패·시간 초과·오류 응답은 재시도하지 않고 **CANCELED**. 다음 스캔이 이 계획의 `send_at` 기준으로 N~M시간 뒤 새 계획을 만든다 (PLANNED로 두면 FastAPI가 오래 죽었을 때 매분 같은 실패와 메타 기록이 쌓인다).
+- 잠금: `ChatReplyLock`을 api → common으로 옮겨 재사용. TTL은 215와 같음(읽기 30초 + 30초). 메인 API는 잠금 값이 `proactive:`로 시작하면 409 `CHAT_PROACTIVE_IN_PROGRESS`로 구분한다. 앱은 "캐릭터가 먼저 말 거는 중" 표시 + 잠시 뒤 자동 재전송(재전송 전 대화 목록 갱신).
+- 잠금을 쥔 동안 사용자 메시지는 저장되지 않으므로 "저장 직전 재확인"은 필요 없다.
+- 한계: Tasklet 트랜잭션이 FastAPI 대기(최대 30초) 동안 DB 커넥션 하나를 잡는다. 계획을 순서대로 처리하므로 커넥션 1개뿐. 스케줄러 스레드가 1개라 발송 잡이 도는 동안 스캔 잡은 기다렸다 돈다.
+- 서버 2대가 되면 같은 계획을 둘 다 집을 수 있다. 그때 `FOR UPDATE SKIP LOCKED` 또는 상태 선점 UPDATE 추가. 지금은 1대라 미적용.
+- `AI_CLIENT=fake`면 `FakeProactiveAiClient`가 항상 `MESSAGE`를 준다 (`peachtalk.proactive.fake-result=SKIP`이면 SKIP). 푸시(FCM)는 280.
+
+## 5. FastAPI 계약 (배치 쪽 확정안, AI 담당 합의 대기. 상세는 Notion API 명세서 `chat | AI 대화` → `/proactive`)
+
+`/chat`과 거의 같고 세 가지만 다르다: 사용자 메시지가 없다, 응답에 SKIP이 있다, 부르는 쪽이 배치다.
+
+```
+POST /proactive  (이름은 배치 제안. 바뀌면 peachtalk.ai.proactive-path만 수정)
+요청: { userId, characterId,
+        history: [ … ] (≤40개, /chat과 같음. 이전 선제발화도 assistant로 포함),
+        persona: { name, profile(그룹 배경 + 캐릭터 프로필 + [대화 상대] 닉네임 단락), version },
+        trigger: { type: "IDLE", idleHours } }   ← 왜 말 거는지 힌트. 나중에 "SCHEDULE" 추가
+응답 200: { result: "MESSAGE", message: { text, emotion } }
+      또는 { result: "SKIP", reason }                                  ← 할 말 없음 → SKIPPED
+      또는 { result: "BLOCKED", blocked: { stage: "OUTPUT", code, message } }   ← /chat과 같은 형식 → SKIPPED
+오류: /chat과 같은 { code, message } — 422 VALIDATION_ERROR, 502 PERSONA_UPSTREAM_ERROR, 503 PERSONA_NOT_CONFIGURED, 504 PERSONA_TIMEOUT → 배치는 CANCELED
+```
+
+미정(AI 담당과 확인): 장기기억 검색을 쓸지, 생성된 선제발화를 기억 추출 대상(`memory_jobs`)에 넣을지, `usage`를 돌려줄지.
+
+프롬프트에 "할 말이 없으면 SKIP" 기준을 분명히 적어야 한다 (LLM은 할 말을 지어내는 경향이 있다).
+
+## 6. 계획 테이블 (초안)
+
+| 컬럼 | 설명 |
+| --- | --- |
+| id | PK |
+| conversation_id | 대화 (user × character) |
+| send_at | 보낼 시각 |
+| status | PLANNED · SENT · SKIPPED · CANCELED |
+| trigger_type | IDLE (나중에 SCHEDULE) |
+| schedule_id, schedule_version | 81번 일정 기반용 예비 칸. 지금은 NULL |
+| sent_message_id | SENT일 때 저장한 메시지 ID |
+| replied | 사용자가 답했는지 (무응답 배수·효과 측정용) |
+| created_at | |
+
+**스키마는 `public`** (278에서 결정, `V14__create_proactive_plans.sql`). 이유: 발송 잡·관리자 API가 `messages`·`conversations`와 같이 읽고 `sent_message_id`가 `messages`를 참조한다. `batch` 스키마는 Spring Batch 메타 테이블 전용으로 남긴다. 엔티티 `ProactivePlan`은 api·batch가 같이 쓰므로 common에 둔다.
+DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE status = 'PLANNED'`), SENT면 `sent_message_id` 필수, 발송 폴링용 `(status, send_at)` 인덱스.
+
+## 7. batch 스키마 (277)
+
+- `spring.batch.jdbc.table-prefix=batch.BATCH_`: JobRepository가 SQL에서 쓰는 테이블 이름. 뒤의 `BATCH_`는 Spring Batch 기본 이름이라 남긴다.
+- 메타 테이블 생성 스크립트는 Boot가 `table-prefix`를 반영해 주지 않는다 (Boot 기본 스크립트는 `public`에 만들고, 오류는 `continueOnError`로 조용히 넘어간다 — 277에서 확인). 그래서 Spring Batch의 `schema-postgresql.sql`을 `batch/src/main/resources/db/batch/`에 복사해 맨 위에 `CREATE SCHEMA IF NOT EXISTS batch`를 넣고 테이블·시퀀스 이름에 `batch.`를 붙였다. `spring.batch.jdbc.schema`가 그 파일을 가리키고 `initialize-schema=always`로 뜰 때마다 실행한다 (이미 있으면 오류 무시).
+- 버린 대안: Boot의 `BatchDataSourceScriptDatabaseInitializer`를 상속해 스크립트 실행 직전에 스키마를 만들고 `BATCH_`를 바꿔 끼우는 Java 설정. 동작은 하지만 Boot 내부 클래스에 기대는 코드가 늘어난다. SQL 복사본은 Flyway처럼 "DDL은 파일"이라 읽기 쉽고, Spring Batch를 올릴 때 원본과 맞추면 된다.
+- Boot 4.1부터 `spring-boot-starter-batch`에 JDBC 저장소(`spring-boot-batch-jdbc`)가 빠져 있어 따로 넣어야 메타 테이블이 DB에 남는다. 없으면 메모리 저장소로 돌아 재시작 시 실행 기록이 사라진다.
+- Flyway는 api에만. 배치는 public 스키마를 만들지 않는다.
+
+## 8. 나중에 할 것
+
+- 일정 기반 선제발화: 성용 님 81(기간 내 일정 조회 + 보내기 직전 최신성 확인). 계획 테이블의 schedule_* 칸을 쓴다.
+- 가만히 있는 사용자에게 "입력 중" 먼저 알리기 (FCM 데이터 신호). 280 뒤.
+- 효과 측정: `replied` 비율로 N·M 조정.
+- 통계 집계 잡 (통계 대시보드 에픽). 결과 테이블은 public, 날짜별 삭제+삽입을 한 트랜잭션으로.
+
+## 9. 아키텍처 문서와 다른 점
+
+`architecture_latest.md` v6(2026-11-09)에 반영했다: 흐름 4를 "마지막 대화 시각 기준 스캔 → 계획 → 발송"으로 바꾸고 일정·기억은 첫 버전에서 제외했음을 명시. 전체 구성 그림(png)은 아직 v3라 배치 서버의 Redis 잠금·`/proactive`·`batch` 스키마 연결이 그림에 없다.

@@ -11,6 +11,7 @@ const React = {
     return [slots[i], (next) => { slots[i] = typeof next === 'function' ? next(slots[i]) : next; }]; },
   useRef: (value) => { const i = cursor++; return slots[i] ||= { current: value }; },
   useEffect: () => {},
+  useCallback: (fn) => fn,
 };
 function load(relative, imports, suffix = '') {
   const source = fs.readFileSync(path.join(__dirname, '..', relative), 'utf8') + suffix;
@@ -67,6 +68,17 @@ async function main() {
   slots = []; cursor = 0;
   assert.equal(find(renderInput(draftProps), 'TextInput').props.value, '');
   assert.equal(find(renderInput(draftProps), 'TextInput').props.submitBehavior, 'newline');
+  // 잠금 안내: 입력창 대신 안내와 버튼만 보이고, 쓰던 초안은 잠금이 풀리면 그대로 돌아온다
+  let planOpened = 0;
+  find(renderInput(draftProps), 'TextInput').props.onChangeText('잠금 전 초안');
+  const locked = renderInput({ ...draftProps, lockedNotice: { message: '내일 0시부터 대화할 수 있어요', actionTitle: '플랜 보기', onAction: () => planOpened++ } });
+  assert.equal(find(locked, 'TextInput'), undefined);
+  assert.ok(JSON.stringify(locked).includes('내일 0시부터 대화할 수 있어요'));
+  find(locked, 'Button').props.onPress();
+  assert.equal(planOpened, 1);
+  assert.equal(find(renderInput({ ...draftProps, lockedNotice: { message: 'Max 안내' } }), 'Button'), undefined);
+  assert.equal(find(renderInput(draftProps), 'TextInput').props.value, '잠금 전 초안');
+  find(renderInput(draftProps), 'TextInput').props.onChangeText('');
   // 실제 화면 핸들러를 같은 렌더의 콜백으로 100번 호출: state 재렌더 전 경쟁을 재현한다.
   slots = []; cursor = 0;
   let resolveSend, calls = 0, failRefresh = true, copied = null;
@@ -82,6 +94,8 @@ async function main() {
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
     'react-native': native,
+    '@react-navigation/native': { useFocusEffect: () => {} },
+    '../../services/subscriptionService': { subscriptionService: { getTodayUsage: async () => { throw new Error('usage unavailable'); } } },
     '../../assets/cinemaCharacters': { getCinemaPresentation: () => undefined },
     'expo-clipboard': { setStringAsync: async text => { copied = text; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
@@ -222,7 +236,25 @@ async function main() {
   find(renderScreen(), 'ChatInput').props.onSend('다음 정상 메시지');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(renderScreen(), 'FlatList').props.data.filter(message => message.isBlockedNotice).length, 2);
-  const bubble = load('src/components/common/MessageBubble.tsx', { 'react-native': native }).MessageBubble;
+  // 한도 초과(429): 말풍선·오류 문구 없이 글을 입력창에 되돌리고 0회로 잠근다 (S15P31C109-292)
+  assert.equal(find(renderScreen(), 'ChatInput').props.remainingQuota, undefined); // 사용량을 모르면 표시하지 않는다
+  sendFailure = new ApiError('USAGE_LIMIT_EXCEEDED', '오늘 이용 횟수를 모두 사용했어요.', 429);
+  const callsBeforeLimit = calls;
+  assert.equal(find(renderScreen(), 'ChatInput').props.onSend('한도 초과 원문'), true);
+  await new Promise(resolve => setImmediate(resolve));
+  const limitedTree = renderScreen();
+  const limitedInput = find(limitedTree, 'ChatInput').props;
+  assert.ok(!find(limitedTree, 'FlatList').props.data.some(message => message.text === '한도 초과 원문'));
+  assert.equal(limitedInput.restoreDraft.text, '한도 초과 원문');
+  assert.equal(limitedInput.remainingQuota, 0);
+  assert.equal(limitedInput.disabled, true);
+  assert.equal(limitedInput.lockedNotice.message, '내일 0시부터 대화할 수 있어요'); // 입력창 자리에 안내
+  assert.equal(limitedInput.lockedNotice.actionTitle, '플랜 보기'); // 플랜을 모르면(조회 실패) FREE·PRO처럼 버튼을 보여 준다
+  assert.ok(!JSON.stringify(limitedTree).includes('오늘 이용 횟수를 모두 사용했어요.')); // 서버 오류 문구를 실패 안내로 남기지 않는다
+  assert.equal(limitedInput.onSend('잠긴 상태의 전송'), false);
+  assert.equal(calls, callsBeforeLimit + 1);
+  sendFailure = null;
+  const bubble =load('src/components/common/MessageBubble.tsx', { 'react-native': native }).MessageBubble;
   const pendingBubble = bubble({ message: waitingMessage, character: { id: 'komi', name: '코미' }, isPending: true });
   assert.ok(find(pendingBubble, 'Avatar'));
   assert.ok(find(pendingBubble, 'ReplyPendingIndicator'));

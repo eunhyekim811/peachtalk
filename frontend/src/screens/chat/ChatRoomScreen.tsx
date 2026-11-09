@@ -1,6 +1,6 @@
 import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   TouchableOpacity,
@@ -8,8 +8,12 @@ import {
   FlatList,
   Image,
   Keyboard,
+  AppState,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
+import type { PlanTier } from '../../types/subscription';
+import { subscriptionService } from '../../services/subscriptionService';
 import { ErrorState, LoadingState } from '../../components/common/FeedbackStates';
 import { ChatMessage, SendMessageResult } from '../../types/chat';
 import { useApp } from '../../state/AppContext';
@@ -103,6 +107,48 @@ const ChatRoomContent: React.FC = () => {
   const pagingLock = useRef(false);
   const [paging, setPaging] = useState(false);
   const contextRequest = useRef(0);
+
+  // 오늘 남은 대화 횟수 (S15P31C109-292). null: 아직 모름(조회 전·실패) → 표시만 숨기고 입력은 막지 않는다
+  // planCode·resetsAt은 사용량 조회(SUB-3)로만 알 수 있어, 전송 응답·429로만 바뀐 경우 null일 수 있다
+  const [quota, setQuota] = useState<{ remaining: number; planCode: PlanTier | null; resetsAt: string | null } | null>(null);
+  const [restoreDraft, setRestoreDraft] = useState<{ id: number; text: string } | undefined>(undefined);
+  const usageRequest = useRef(0);
+  const quotaRef = useRef(quota);
+  quotaRef.current = quota;
+  const isQuotaExhausted = quota?.remaining === 0;
+
+  const loadUsage = async () => {
+    const request = ++usageRequest.current;
+    try {
+      const usage = await subscriptionService.getTodayUsage();
+      if (request !== usageRequest.current) return;
+      setQuota({ remaining: usage.chat?.remaining ?? 0, planCode: usage.planCode, resetsAt: usage.resetsAt });
+    } catch {
+      // 조회 실패는 대화를 막지 않는다. 다음 전송 응답이나 재진입 때 다시 알게 된다
+    }
+  };
+
+  // 전송 응답·429로 남은 횟수가 바뀌면, 진행 중인 사용량 조회의 오래된 결과가 덮어쓰지 않게 한다
+  const applyRemaining = (remaining: number) => {
+    usageRequest.current++;
+    setQuota((previous) => ({ remaining, planCode: previous?.planCode ?? null, resetsAt: previous?.resetsAt ?? null }));
+  };
+
+  // 화면에 들어올 때마다(플랜 화면에서 돌아올 때 포함) 다시 조회한다
+  useFocusEffect(useCallback(() => {
+    void loadUsage();
+  }, []));
+
+  // 앱이 다시 앞으로 오면, 다음 날 0시가 지났거나 다 쓴 상태일 때 다시 조회해 잠금을 푼다
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      const current = quotaRef.current;
+      const reset = current?.resetsAt ? Date.parse(current.resetsAt) : NaN;
+      if (current?.remaining === 0 || (!Number.isNaN(reset) && Date.now() >= reset)) void loadUsage();
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     const latest = messages[messages.length - 1];
@@ -222,7 +268,8 @@ const ChatRoomContent: React.FC = () => {
     if (!sendLock.current) void refreshMessages();
   };
 
-  const showSentReply = ({ clientMessageId, userMessage, aiMessage }: SendMessageResult) => {
+  const showSentReply = ({ clientMessageId, userMessage, aiMessage, remainingQuota }: SendMessageResult) => {
+    if (typeof remainingQuota === 'number') applyRemaining(remainingQuota);
     // Both confirmed messages keep their optimistic row keys while taking server IDs.
     replyRowKeys.current.set(userMessage.id, clientMessageId);
     replyRowKeys.current.set(aiMessage.id, `pending-${clientMessageId}`);
@@ -285,6 +332,15 @@ const ChatRoomContent: React.FC = () => {
     return true;
   };
 
+  // 429 USAGE_LIMIT_EXCEEDED: 오늘 한도를 다 씀(다른 기기에서 쓴 경우 포함). 0회 상태로 바꾸고 자세한 정보를 다시 조회한다
+  const isUsageLimit = (failure: unknown): boolean => {
+    if (!(failure instanceof ApiError) || failure.code !== 'USAGE_LIMIT_EXCEEDED') return false;
+    applyRemaining(0);
+    setSendError(null);
+    void loadUsage();
+    return true;
+  };
+
   // 메시지 전송
   const sendAcceptedMessage = async (text: string) => {
     setSendError(null);
@@ -313,6 +369,12 @@ const ChatRoomContent: React.FC = () => {
       await refreshMessages();
     } catch (failure) {
       if (showBlockedNotice(failure, clientMessageId)) return;
+      if (isUsageLimit(failure)) {
+        // 한도 초과: 서버에 저장되지 않았으므로 말풍선을 지우고 글을 입력창에 되돌린다. 재시도 버튼은 만들지 않는다
+        setMessages((previous) => previous.filter((message) => message.id !== clientMessageId));
+        setRestoreDraft((previous) => ({ id: (previous?.id ?? 0) + 1, text }));
+        return;
+      }
       setMessages((previous) => previous.map((message) =>
         message.id === clientMessageId ? { ...message, status: 'failed' } : message));
       setSendError(failure instanceof Error ? failure.message : '메시지를 보내지 못했어요. 말풍선 옆 재시도를 눌러주세요.');
@@ -325,7 +387,7 @@ const ChatRoomContent: React.FC = () => {
   // state 반영을 기다리지 않고 첫 클릭에서 잠근다. 후속 입력은 큐에 넣지 않는다.
   const handleSendMessage = (text: string): boolean => {
     if (sendLock.current) { setShowSendNotice(true); return false; }
-    if (isHistoryLoading || historyError || refreshLock.current || !text.trim()) return false;
+    if (isHistoryLoading || historyError || refreshLock.current || isQuotaExhausted || !text.trim()) return false;
     sendLock.current = true;
     void sendAcceptedMessage(text);
     return true;
@@ -334,7 +396,7 @@ const ChatRoomContent: React.FC = () => {
   // 재전송 핸들러
   const handleRetry = async (failedMsg: ChatMessage) => {
     if (sendLock.current) { setShowSendNotice(true); return; }
-    if (refreshLock.current) return;
+    if (refreshLock.current || isQuotaExhausted) return;
     sendLock.current = true;
     setPendingReply({ id: `pending-${failedMsg.id}`, characterId: character.id,
       sender: 'ai', text: '', createdAt: new Date().toISOString(), status: 'sending', voiceState: 'none' });
@@ -351,6 +413,8 @@ const ChatRoomContent: React.FC = () => {
       if (showBlockedNotice(err, failedMsg.id)) return;
       setMessages((previous) => previous.map((message) =>
         message.id === failedMsg.id ? { ...message, status: 'failed' } : message));
+      // 재전송 중 한도 초과: 말풍선은 실패 상태로 두고(잠금이 풀리면 다시 재전송) 잠금 안내만 보여 준다
+      if (isUsageLimit(err)) return;
       setSendError(err?.message || '재전송에 실패했습니다. 다시 시도해주세요.');
     } finally {
       sendLock.current = false;
@@ -532,9 +596,16 @@ const ChatRoomContent: React.FC = () => {
         onComposerActivity={handleComposerActivity}
         onSend={handleSendMessage}
         isLoading={isLoading}
-        disabled={isHistoryLoading || !!historyError}
+        disabled={isHistoryLoading || !!historyError || isQuotaExhausted}
         sendDisabled={isRefreshing}
         onSendBlocked={() => setShowSendNotice(true)}
+        remainingQuota={quota?.remaining}
+        restoreDraft={restoreDraft}
+        // 오늘 대화 횟수 소진: 입력창 자리에 안내. Max는 더 올릴 플랜이 없어 안내만 한다
+        lockedNotice={isQuotaExhausted ? {
+          message: '내일 0시부터 대화할 수 있어요',
+          ...(quota?.planCode !== 'MAX' && { actionTitle: '플랜 보기', onAction: () => navigation.navigate('Subscription') }),
+        } : undefined}
       />
 
       <SlideDownNotice
@@ -553,7 +624,6 @@ const ChatRoomContent: React.FC = () => {
       <ChatSearchModal
         key={`search-${character.id}`}
         visible={isSearchVisible}
-        roomName={roomSettings.roomName}
         characterName={character.name}
         userName={user.name}
         characterId={character.id}

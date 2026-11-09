@@ -1,6 +1,7 @@
 # 피치톡 메인 API 서버 (backend)
 
 Spring Boot 메인 API 서버. 회원·인증, 채팅, 구독·결제를 담당하고(관리자 API는 예정) PostgreSQL `public` 스키마를 읽고 쓴다.
+선제발화 배치 서버(`batch/`)도 이 폴더에 있다 (아래 "배치 서버").
 전체 구성은 [docs/architecture/architecture_latest.md](../docs/architecture/architecture_latest.md) 참고.
 
 | 항목 | 값 |
@@ -22,14 +23,59 @@ backend/
 ├── pom.xml      부모. packaging=pom, 모듈 목록, 버전(properties·BOM)만. 의존성은 자식 각자
 ├── common/      api·batch가 같이 쓰는 테이블의 엔티티·리포지토리 (user·character·chat). 라이브러리 jar
 ├── api/         메인 API 서버. 지금까지의 src 전부 + Flyway 마이그레이션 + 테스트. 실행 jar (api/target/*.jar)
-└── batch/       선제발화 배치 서버 (예정)
+└── batch/       선제발화 배치 서버 (S15P31C109-277). common 엔티티로 public을 읽고, 잡 실행 기록은 batch 스키마에 둔다. 실행 jar (batch/target/*.jar)
 ```
 
 - `common`에 두는 기준: **두 서버가 같이 쓰는 테이블만.** 한쪽만 쓰는 것(구독·결제는 api만)은 그 서버 모듈에 둔다. 배치가 필요해지면 그때 옮긴다 (패키지는 같고 폴더만 이동).
 - 엔티티는 다른 영역을 객체가 아닌 ID(`Long`)로 참조하므로 영역 단위로 나눌 수 있다.
-- `common`은 `spring-boot-starter-data-jpa`와 PostgreSQL 드라이버만 의존한다. `spring-boot-maven-plugin`은 main 클래스가 있는 `api`에만 둔다.
-- Flyway 마이그레이션은 `api`에만 있다 (스키마 주인은 메인 API). 배치는 스키마를 만들지 않고 쓰기만 한다.
-- `.env`는 `api/.env`에 둔다 (`application-local.properties`와 테스트가 작업 폴더 기준으로 읽는다).
+- `common`은 `spring-boot-starter-data-jpa`와 PostgreSQL 드라이버만 의존한다. `spring-boot-maven-plugin`은 main 클래스가 있는 `api`·`batch`에만 둔다.
+- Flyway 마이그레이션은 `api`에만 있다 (스키마 주인은 메인 API). 배치는 `public`을 만들지 않고 읽기만 하며, 자기 잡 실행 기록용 `batch` 스키마만 직접 만든다 (아래 "배치 서버").
+- `.env`는 모듈마다 둔다: `api/.env`, `batch/.env` (각 모듈의 `application-local.properties`와 테스트가 작업 폴더 기준으로 읽는다).
+
+## 배치 서버 (batch)
+
+선제발화(캐릭터가 먼저 말 걸기) 배치 서버 (S15P31C109-277~280, 설계는 [docs/proactive-message.md](docs/proactive-message.md)). 메인 API와 같은 DB·Redis를 쓰지만 별도 프로세스로 뜬다. HTTP 요청은 받지 않는다.
+
+| 항목 | 값 |
+| --- | --- |
+| 의존성 | `peachtalk-common`, `spring-boot-starter-batch` + `spring-boot-batch-jdbc`(메타 테이블을 DB에 두는 JDBC 저장소. Boot 4.1부터 starter에서 빠져 따로 넣는다), Redis |
+| 잡 실행 기록 | Spring Batch 메타 테이블(`BATCH_JOB_INSTANCE` 등)을 **`batch` 스키마**에 둔다. `public`은 메인 API의 Flyway가, `ai`는 AI 서비스가 소유하므로 섞지 않는다 |
+| 메타 테이블 생성 | 서버가 뜰 때 `batch/src/main/resources/db/batch/schema-postgresql.sql`을 실행한다 (Spring Batch 원본 스크립트에 `CREATE SCHEMA`와 `batch.` 접두사를 붙인 복사본). Boot는 `table-prefix`를 스크립트에 반영해 주지 않아서 복사본이 필요하다 |
+| 잡 등록·실행 | 스캔 잡 `proactiveScanJob`(278): 매시간 정각(`peachtalk.proactive.scan-cron`) `ProactiveScanScheduler`가 실행 시각을 `runAt` 파라미터로 넣어 띄운다. Reader(SQL로 대상 대화방 조회) → Processor(`SendTimeRule`로 보낼 시각 계산) → Writer(`proactive_plans`에 저장). 발송 잡 `proactiveSendJob`(279): 매분(`send-cron`) `ProactiveSendScheduler`가 "시각 지난 PLANNED 있나"만 보고 있을 때만 띄운다. Tasklet이 계획을 하나씩 잠금(`chat:lock`) → FastAPI `POST /proactive` → ASSISTANT 메시지 저장(SENT) / SKIPPED / CANCELED. 서버는 스케줄러 스레드 덕에 종료하지 않고 상주한다 |
+| 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
+| Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다. Redis가 없으면 그 계획은 실패한다 |
+| Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다 |
+
+로컬 기동 (DB는 메인 API를 먼저 한 번 띄워 `public` 테이블이 있어야 한다. 배치는 엔티티와 테이블이 맞는지 검사만 한다):
+
+```bash
+# 1) DB·Redis 실행 (저장소 최상위 폴더)
+docker compose -f ./infra/compose.local.yaml up -d
+
+# 2) backend 폴더에서 배치 서버 실행 (.env는 batch/.env.example을 batch/.env로 복사)
+./mvnw -pl batch spring-boot:run
+```
+
+확인: `batch` 스키마에 메타 테이블이 생겼는지 본다.
+
+```bash
+docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c '\dt batch.*'
+```
+
+정각까지 기다리지 않고 잡을 바로 한 번 돌려 보려면, 뜰 때 잡을 실행하는 옵션을 켜고 잡 이름과 `runAt`을 넘긴다. 두 cron을 `-`로 꺼야 스케줄러 스레드가 안 생겨 잡이 끝나면 종료된다 (안 끄면 상주하며 매분·매시간 잡이 돈다). 같은 `runAt`으로 다시 돌리면 "이미 완료됨"으로 거절된다.
+
+```bash
+./mvnw -pl batch -am -DskipTests package
+# 스캔: 대상 대화방 → proactive_plans에 PLANNED
+java -jar batch/target/peachtalk-batch-0.0.1-SNAPSHOT.jar --spring.batch.job.enabled=true --spring.batch.job.name=proactiveScanJob --peachtalk.proactive.scan-cron=- --peachtalk.proactive.send-cron=- runAt=2026-11-09T10:00
+# 발송: 시각 지난 PLANNED → FastAPI(기본 fake) → messages에 ASSISTANT 저장. Redis 필요
+java -jar batch/target/peachtalk-batch-0.0.1-SNAPSHOT.jar --spring.batch.job.enabled=true --spring.batch.job.name=proactiveSendJob --peachtalk.proactive.scan-cron=- --peachtalk.proactive.send-cron=- runAt=2026-11-09T10:01
+docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c 'SELECT id, conversation_id, status, send_at, sent_message_id FROM proactive_plans'
+```
+
+테스트: `./mvnw -pl batch test` (DB·Redis 필요). `SendTimeRuleTest`(규칙)·`ProactiveSendServiceTest`(발송 상태 전이, Mockito)는 순수 단위 테스트라 DB 없이 돈다. 테스트 중 스캔·발송 cron은 surefire 설정으로 꺼 둔다.
+
+테스트 `PeachtalkBatchApplicationTests`도 같은 것을 확인한다 (`./mvnw -pl batch test`, DB 실행 중이어야 한다).
 
 ## 패키지 구조
 

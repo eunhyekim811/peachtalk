@@ -18,20 +18,33 @@ import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
+import { FieldError } from '../../components/common/FieldError';
 import { AppHeader } from '../../components/common/AppHeader';
 import { REGISTRATION_TERMS } from '../../services/apiConfig';
+import { ApiError } from '../../services/apiClient';
+import {
+  AUTH_LIMITS,
+  BIRTHDAY_MIN_DATE,
+  toDateString,
+  validateAgreements,
+  validateBirthday,
+  validateEmail,
+  validateNickname,
+  validatePasswordConfirm,
+  validateSignupPassword,
+} from '../../utils/authValidation';
 
-// 달력이 돌려주는 Date는 기기 시간대 기준이므로 연·월·일도 기기 시간대로 꺼낸다.
-const toDateString = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-
+// 달력이 돌려주는 Date는 기기 시간대 기준이므로 연·월·일도 기기 시간대로 꺼낸다 (toDateString도 같음).
 const fromDateString = (value: string) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
 };
 
-const BIRTHDAY_MIN = new Date(1900, 0, 1);
+const BIRTHDAY_MIN = fromDateString(BIRTHDAY_MIN_DATE)!;
 const BIRTHDAY_DEFAULT = new Date(2000, 0, 1);
+
+// 칸 아래 오류는 그 칸에 한 번이라도 입력한 뒤부터 보여 준다 (S15P31C109-300)
+type Field = 'name' | 'email' | 'password' | 'passwordConfirm';
 
 export const RegisterScreen: React.FC = () => {
   const { register } = useApp();
@@ -47,7 +60,54 @@ export const RegisterScreen: React.FC = () => {
   const submitting = useRef(false);
   const termsReady = REGISTRATION_TERMS.every((term) => /^https?:\/\//i.test(term.url) && !!term.version.trim() && term.version.length <= 20);
   const [isLoading, setIsLoading] = useState(false);
+  // 칸에 묶이지 않는 오류(약관 열기 실패, 그 밖의 서버 오류)는 버튼 위에 보여 준다
   const [errorMessage, setErrorMessage] = useState('');
+  const [touched, setTouched] = useState<Record<Field, boolean>>({
+    name: false, email: false, password: false, passwordConfirm: false,
+  });
+  // 서버가 칸 값을 거부한 경우 그 칸 아래에 보여 준다. 그 칸을 다시 고치면 지운다
+  // 이메일: EMAIL_ALREADY_EXISTS / 닉네임: NICKNAME_ALREADY_EXISTS·NICKNAME_NOT_ALLOWED(가드레일 차단, 303)
+  const [emailServerError, setEmailServerError] = useState('');
+  const [nicknameServerError, setNicknameServerError] = useState('');
+
+  const touch = (field: Field) => setTouched((previous) => previous[field] ? previous : { ...previous, [field]: true });
+
+  const handleNameChange = (value: string) => {
+    setName(value);
+    touch('name');
+    setNicknameServerError('');
+  };
+  const handleEmailChange = (value: string) => {
+    setEmail(value);
+    touch('email');
+    setEmailServerError('');
+  };
+  const handlePasswordChange = (value: string) => {
+    setPassword(value);
+    touch('password');
+  };
+  const handlePasswordConfirmChange = (value: string) => {
+    setPasswordConfirm(value);
+    touch('passwordConfirm');
+  };
+
+  // 규칙 검사 결과. 버튼 활성화는 입력 여부와 상관없이 이 값으로 정한다
+  const errors = {
+    name: validateNickname(name),
+    email: validateEmail(email),
+    password: validateSignupPassword(password),
+    passwordConfirm: validatePasswordConfirm(password, passwordConfirm),
+    birthday: validateBirthday(birthday),
+    agreements: validateAgreements(agreements),
+  };
+  const formValid = Object.values(errors).every((message) => !message);
+  // 칸 아래에 보여 줄 문구: 입력한 칸의 규칙 오류가 먼저, 규칙이 맞으면 서버 오류
+  const shown = {
+    name: (touched.name && errors.name) || nicknameServerError,
+    email: (touched.email && errors.email) || emailServerError,
+    password: touched.password ? errors.password : '',
+    passwordConfirm: touched.passwordConfirm ? errors.passwordConfirm : '',
+  };
 
   // 생일은 오늘 이전 날짜만 고를 수 있다 (서버 규칙과 같음).
   const now = new Date();
@@ -64,41 +124,16 @@ export const RegisterScreen: React.FC = () => {
     setAgreements((previous) => previous.map((value, i) => i === index ? !value : value));
 
   const handleRegister = async () => {
+    // 버튼은 모든 칸이 맞을 때만 켜지지만, 혹시 눌리면 모든 칸의 오류를 보여 주고 멈춘다
     if (submitting.current) return;
-    if (!name.trim() || !email.trim() || !password.trim()) {
-      setErrorMessage('모든 항목을 입력해주세요.');
-      return;
-    }
-    if (!email.includes('@')) {
-      setErrorMessage('올바른 이메일 주소를 입력해주세요.');
-      return;
-    }
-    if (name.trim().length < 2 || name.trim().length > 12) {
-      setErrorMessage('닉네임은 2~12자로 입력해주세요.');
-      return;
-    }
-    if (!/^(?=.*[A-Za-z])(?=.*\d)\S{8,64}$/.test(password)) {
-      setErrorMessage('비밀번호는 영문과 숫자를 포함한 8~64자로 입력해주세요.');
-      return;
-    }
-    if (password !== passwordConfirm) {
-      setErrorMessage('비밀번호 확인이 일치하지 않습니다.');
-      return;
-    }
-    if (!birthday) {
-      setErrorMessage('생일을 선택해주세요.');
-      return;
-    }
-    if (birthday >= toDateString(new Date())) {
-      setErrorMessage('생일은 오늘 이전 날짜로 선택해주세요.');
-      return;
-    }
-    if (!termsReady || !agreements.every(Boolean)) {
-      setErrorMessage(termsReady ? '필수 약관을 확인하고 동의해주세요.' : '회원가입 약관을 준비하고 있습니다.');
+    if (!termsReady || !formValid) {
+      setTouched({ name: true, email: true, password: true, passwordConfirm: true });
       return;
     }
 
     setErrorMessage('');
+    setEmailServerError('');
+    setNicknameServerError('');
     setIsLoading(true);
     submitting.current = true;
 
@@ -106,6 +141,14 @@ export const RegisterScreen: React.FC = () => {
       await register(email.trim(), password, name.trim(), { birthday,
         agreements: REGISTRATION_TERMS.map((term, index) => ({ termsType: term.termsType, version: term.version, agreed: agreements[index] })) });
     } catch (err: any) {
+      if (err instanceof ApiError && err.code === 'EMAIL_ALREADY_EXISTS') {
+        setEmailServerError(err.message);
+        return;
+      }
+      if (err instanceof ApiError && (err.code === 'NICKNAME_ALREADY_EXISTS' || err.code === 'NICKNAME_NOT_ALLOWED')) {
+        setNicknameServerError(err.message);
+        return;
+      }
       setErrorMessage(err?.message || '회원가입에 실패했습니다.');
     } finally {
       submitting.current = false;
@@ -133,56 +176,69 @@ export const RegisterScreen: React.FC = () => {
 
         <View style={styles.formContainer}>
           <Text style={styles.inputLabel}>대화명 (닉네임)</Text>
-          <View style={styles.inputWrapper}>
+          <View style={[styles.inputWrapper, shown.name ? styles.inputWrapperError : null]}>
             <Icon name="user" size={18} color={colors.textSecondary} />
             <TextInput
               style={styles.textInput}
               placeholder="예: USER"
               placeholderTextColor={colors.textMuted}
               value={name}
-              onChangeText={setName}
+              onChangeText={handleNameChange}
+              maxLength={AUTH_LIMITS.nicknameMax}
+              accessibilityLabel="닉네임 입력"
             />
           </View>
+          <FieldError message={shown.name} />
 
           <Text style={styles.inputLabel}>이메일 주소</Text>
-          <View style={styles.inputWrapper}>
+          <View style={[styles.inputWrapper, shown.email ? styles.inputWrapperError : null]}>
             <Icon name="mail" size={18} color={colors.textSecondary} />
             <TextInput
               style={styles.textInput}
               placeholder="user@example.com"
               placeholderTextColor={colors.textMuted}
               value={email}
-              onChangeText={setEmail}
+              onChangeText={handleEmailChange}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={AUTH_LIMITS.emailMax}
+              accessibilityLabel="이메일 입력"
             />
           </View>
+          <FieldError message={shown.email} />
 
           <Text style={styles.inputLabel}>비밀번호 (영문·숫자 포함 8~64자)</Text>
-          <View style={styles.inputWrapper}>
+          <View style={[styles.inputWrapper, shown.password ? styles.inputWrapperError : null]}>
             <Icon name="lock" size={18} color={colors.textSecondary} />
             <TextInput
               style={styles.textInput}
               placeholder="비밀번호"
               placeholderTextColor={colors.textMuted}
               value={password}
-              onChangeText={setPassword}
+              onChangeText={handlePasswordChange}
               secureTextEntry
+              maxLength={AUTH_LIMITS.passwordMax}
+              accessibilityLabel="비밀번호 입력"
             />
           </View>
+          <FieldError message={shown.password} />
 
           <Text style={styles.inputLabel}>비밀번호 확인</Text>
-          <View style={styles.inputWrapper}>
+          <View style={[styles.inputWrapper, shown.passwordConfirm ? styles.inputWrapperError : null]}>
             <Icon name="check" size={18} color={colors.textSecondary} />
             <TextInput
               style={styles.textInput}
               placeholder="비밀번호 다시 입력"
               placeholderTextColor={colors.textMuted}
               value={passwordConfirm}
-              onChangeText={setPasswordConfirm}
+              onChangeText={handlePasswordConfirmChange}
               secureTextEntry
+              maxLength={AUTH_LIMITS.passwordMax}
+              accessibilityLabel="비밀번호 확인 입력"
             />
           </View>
+          <FieldError message={shown.passwordConfirm} />
 
           <Text style={styles.inputLabel}>생일</Text>
           <TouchableOpacity
@@ -252,18 +308,13 @@ export const RegisterScreen: React.FC = () => {
             );
           })}
           {!termsReady && <Text style={styles.errorText}>회원가입 약관을 준비하고 있습니다.</Text>}
-          {errorMessage ? (
-            <View style={styles.errorContainer}>
-              <Icon name="alert" size={14} color={colors.error} />
-              <Text style={styles.errorText}>{errorMessage}</Text>
-            </View>
-          ) : null}
+          <FieldError message={errorMessage} />
 
           <PrimaryButton
             title="회원가입 완료"
             onPress={handleRegister}
             isLoading={isLoading}
-            disabled={!termsReady}
+            disabled={!termsReady || !formValid}
             size="lg"
             style={styles.submitBtn}
           />
@@ -319,6 +370,9 @@ const styles = StyleSheet.create({
     height: 50,
     borderWidth: 1,
     borderColor: colors.borderLight,
+  },
+  inputWrapperError: {
+    borderColor: colors.error,
   },
   textInput: {
     flex: 1,
@@ -390,11 +444,6 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.textSecondary,
     textDecorationLine: 'underline',
-  },
-  errorContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing.sm,
   },
   errorText: {
     color: colors.error,

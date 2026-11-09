@@ -34,7 +34,13 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     # 전체 주소. 비우면 gms_base_url 뒤에 /embeddings를 붙인다.
     embedding_url: str | None = None
-    embedding_timeout_seconds: float = 15.0
+    # 임베딩 호출 시간 상한(초). -265 실측(eval/results/memory-latency-paths-2026-11-09.md)에서 질문 임베딩은 중앙값 0.5초,
+    # 관측 최댓값 1.37초였다. 15초면 GMS 무응답 장애 때 채팅마다 15초를 기다린 뒤에야 최근 언급순으로 내려가므로 5초로 둔다(-306).
+    embedding_timeout_seconds: float = 5.0
+    # 임베딩 차단기(-306): 연속 실패가 이 횟수에 이르면 open_seconds 동안 임베딩을 부르지 않고 바로 실패 처리한다(조회는 최근 언급순,
+    # 저장은 벡터 없이). 시간이 지나면 한 번 시도해(반열림) 성공하면 닫힌다. 0이면 차단기를 쓰지 않는다.
+    embedding_breaker_failures: int = 3
+    embedding_breaker_open_seconds: float = 60.0
     # 의미 검색 하한(코사인 거리). 이보다 먼 기억은 "무관"으로 보고 후보에서 뺀다. 조회 깔때기(-80)가 쓴다.
     # 2026-10-30 개발용 측정(eval/results/embedding-distance-2026-10-30.md)에서 관련 63%·무관 2.3%가 남는 지점. 제안값이며 운영 데이터로 다시 잰다.
     memory_search_max_distance: float = 0.70

@@ -11,7 +11,6 @@ import { chatService } from '../../services/chatService';
 
 interface ChatSearchModalProps {
   visible: boolean;
-  roomName: string;
   characterName: string;
   userName: string;
   characterId: string;
@@ -34,7 +33,7 @@ const SearchPreview: React.FC<{ text: string; query: string }> = ({ text, query 
   );
 };
 
-export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomName, characterName, userName, characterId, onSelect, onClose }) => {
+export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, characterName, userName, characterId, onSelect, onClose }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ChatMessage[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -91,7 +90,7 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
     <Modal visible transparent={false} animationType="fade" onRequestClose={onClose} onShow={() => inputRef.current?.focus()}>
       <SafeAreaView style={styles.safeArea}>
         <KeyboardScreen style={styles.container}>
-          <AppHeader title="대화 검색" subtitle={roomName} rightActions={[{ icon: 'close', onPress: onClose, accessibilityLabel: '대화 검색 닫기' }]} />
+          <AppHeader title="대화 검색" rightActions={[{ icon: 'close', onPress: onClose, accessibilityLabel: '대화 검색 닫기' }]} />
           <View style={styles.searchField}>
             <Icon name="search" size={20} color={colors.peachPrimary} />
             <TextInput
@@ -114,7 +113,7 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
               </TouchableOpacity>
             )}
           </View>
-          <Text style={styles.resultCount} accessibilityLiveRegion="polite">{keyword ? `불러온 검색 결과 ${results.length}건` : '이 대화방에서 주고받은 메시지를 찾아보세요.'}</Text>
+          {!!keyword && <Text style={styles.resultCount} accessibilityLiveRegion="polite">{`불러온 검색 결과 ${results.length}건`}</Text>}
           {error && <TouchableOpacity onPress={() => results.length ? void loadMore() : setRetry((value) => value + 1)} accessibilityRole="button">
             <Text style={styles.emptyText}>{error} · 다시 시도</Text>
           </TouchableOpacity>}
@@ -145,12 +144,11 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, roomN
                 <SearchPreview text={item.text} query={keyword} />
               </TouchableOpacity>
             )}
-            ListEmptyComponent={
+            ListEmptyComponent={keyword ? (
               <View style={styles.empty}>
-                <Icon name="search" size={34} color={colors.peachBorder} />
-                <Text style={styles.emptyText}>{loading ? '검색 중…' : error ? '검색 결과를 불러오지 못했어요.' : keyword ? '검색 결과가 없어요. 다른 단어로 검색해 보세요.' : '찾고 싶은 단어나 문장을 입력해 주세요.'}</Text>
+                <Text style={styles.emptyText}>{loading ? '검색 중…' : error ? '검색 결과를 불러오지 못했어요.' : '검색 결과가 없어요. 다른 단어로 검색해 보세요.'}</Text>
               </View>
-            }
+            ) : null}
           />
         </KeyboardScreen>
       </SafeAreaView>
@@ -172,6 +170,6 @@ const styles = StyleSheet.create({
   time: { color: colors.textMuted, fontSize: 11 },
   preview: { color: colors.textSecondary, fontSize: 14, lineHeight: 22 },
   match: { color: colors.peachHover, backgroundColor: colors.peachLight, fontWeight: '700' },
-  empty: { alignItems: 'center', paddingVertical: 56, paddingHorizontal: 16, gap: 16 },
+  empty: { alignItems: 'center', paddingVertical: 56, paddingHorizontal: 16 },
   emptyText: { color: colors.textSecondary, fontSize: 14, lineHeight: 22, textAlign: 'center' },
 });

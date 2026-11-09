@@ -69,8 +69,8 @@ pipeline {
                     }
                 }
             }
-            junit testResults: 'backend/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
-            archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
+            junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
+            archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/api/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
         }
         cleanup {
             script {

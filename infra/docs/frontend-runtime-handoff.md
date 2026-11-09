@@ -1,5 +1,21 @@
 # 프론트엔드 배포 입력 인수 [S15P31C109-158]
 
+## 모바일 인수 현황 — 2026-11-06
+
+아래는 Android 서버 연결 APK v6의 작업 기록이다. 이전 인수 기록의 전역 `useMock` 설명은 당시 코드 기준이다. 이번 문서 대조 기준인 dev `1ea2463`의 `apiConfig.ts`에는 그 스위치가 없으며, v6에서 확인한 실제 연동 범위는 로그인·채팅이다.
+
+- **서버 주소:** 빌드할 때 `frontend/.env`의 `EXPO_PUBLIC_API_BASE_URL`에 운영 HTTPS 주소를 `/api`까지 포함해 주입한다. v6는 v5의 서버 연결 설정을 재사용했고, APK 번들에서 운영 주소가 포함된 것을 확인했다. 로컬과 운영 전환 시 해당 환경의 주소로 바꿔 APK를 다시 빌드한다. 환경변수 이름은 [예시 파일](../../frontend/.env.example)을 참고한다.
+- **빌드:** 기준 소스는 `131460b459bd273a052fbcf02130f5d3f51a0b42`의 `frontend/`이다. 당시 작업본의 `src/utils/assistantText.ts`, `src/services/chatApi.ts`, `tests/assistantText.test.cjs` 변경을 얹고 `app.json`의 Android `versionCode`를 6으로 설정했다. 동일 APK 재현에는 당시 변경본과 서명 환경이 필요하다.
+- **실행 순서:** `frontend/`에서 `npm ci`, `npm run typecheck`, `npm test`, `npx expo prebuild --platform android --no-install`을 실행했다. 이어 `frontend/android/`에서 기존 릴리스 서명 설정을 사용해 `gradlew.bat :app:assembleRelease`로 빌드했다. 산출물은 `android/app/build/outputs/apk/release/app-release.apk`이며 배포 파일명은 `peachtalk-server-1.0.0-v6.apk`다.
+- **검증 기록:** 타입 검사와 프론트 테스트 70개가 통과했고, Gradle 릴리스 빌드·v5와 동일한 서명·APK SHA-256을 확인했다. 채원이 Android 실기기에서 운영 로그인과 실제 채팅을 확인했다. 이번 문서 갱신은 기존 검증 기록을 옮긴 것이다.
+- **개발 중·후속 검증:** 회원 프로필·배경 이미지, 캐릭터 프로필 이미지 표시, 캐릭터 TTS 음성 재생은 개발 중이다(채원 확인). 각 기능이 준비되면 해당 화면과 테스트 데이터로 검증한다. APK v3의 캐릭터 이미지 주소 `null`은 URL 미등록 사례이며 회원 이미지 S3 저장·조회 검증과는 별개다.
+
+[아키텍처 v5](../../docs/architecture/architecture_latest.md)에서 회원 프로필·배경 이미지는 Spring 메인 API가 S3에 저장하고 앱은 반환된 URL을 표시한다. 운영 경로를 검증하려면 S3 권한·버킷·조회 경로와 서버 설정이 필요하다. 로컬의 `STORAGE_TYPE=fake`는 S3 없이 실행할 수 있다. 음성은 FastAPI의 TTS 합성, mp3 S3 저장, 앱에서 재생할 URL 전달과 재생 검증이 필요한 후속 범위다. S3 권한·구성은 183·185번, 실제 기능 연동은 175번(회원 이미지)·176번(TTS)에서 추적한다.
+
+[158번 Jira](https://ssafy.atlassian.net/browse/S15P31C109-158)의 모바일 주소 적용·빌드 근거와 실기기 로그인·텍스트 채팅 결과를 확보했다. 이미지·음성 실행 자료는 기능 개발 후 확보하고 검증한다. 이 문서가 병합되면 모바일 실행 환경 인수 범위는 완료 처리할 수 있다.
+
+## 기존 인수 기록
+
 - 최신 동기화·대조: 2026-10-26, dev 758641d. 최초 인수 기록은 2026-10-22의 dev 5e44ab7, frontend/ 마지막 변경 1962948 기준이다.
 - Jira: [S15P31C109-158](https://ssafy.atlassian.net/browse/S15P31C109-158), [관리자 웹 인수 160번](https://ssafy.atlassian.net/browse/S15P31C109-160). 기존 65번에서 범위를 분리했으며 MR !51과 기존 브랜치·커밋 이력은 유지한다. 인프라는 산출물 제공 환경·서버 주소 전달을 맡으며 FE 화면·라우팅·API 클라이언트는 구현하지 않는다.
 - 66번의 전체 서비스 목록은 [MR !50](https://lab.ssafy.com/s15-final/S15P31C109/-/merge_requests/50)을 재사용한다. 이 문서는 158·160번 관리자 웹/모바일 배포 입력의 출처와 부족한 내용만 정리한다.

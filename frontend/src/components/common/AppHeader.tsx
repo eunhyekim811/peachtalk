@@ -12,6 +12,8 @@ interface HeaderAction {
   onPress: () => void;
   color?: string;
   accessibilityLabel?: string;
+  // true면 누를 수 없고 흐리게 보인다 (예: 입력이 틀렸거나 저장 중일 때)
+  disabled?: boolean;
 }
 
 interface AppHeaderProps {
@@ -87,11 +89,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {rightActions.map((action, idx) => (
           <TouchableOpacity
             key={idx}
-            style={styles.actionButton}
+            style={[styles.actionButton, action.disabled && styles.actionDisabled]}
             onPress={action.onPress}
+            disabled={action.disabled}
             activeOpacity={0.7}
             accessibilityLabel={action.accessibilityLabel || action.text || '동작'}
             accessibilityRole="button"
+            accessibilityState={{ disabled: !!action.disabled }}
           >
             {action.icon && (
               <Icon
@@ -170,6 +174,7 @@ const styles = StyleSheet.create({
     gap: 4,
     marginLeft: spacing.sm,
   },
+  actionDisabled: { opacity: 0.45 },
   actionText: {
     fontSize: fontSize.base,
     fontWeight: fontWeight.semibold,

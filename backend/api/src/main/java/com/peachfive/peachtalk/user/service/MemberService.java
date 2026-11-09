@@ -37,12 +37,14 @@ public class MemberService {
     private final AiMemberEventClient aiMemberEventClient;
     private final MemberAccessService memberAccessService;
     private final SubscriptionWithdrawalService subscriptionWithdrawalService;
+    private final AiGuardrailClient aiGuardrailClient;
 
     public MemberService(MemberRepository memberRepository, SubscriptionService subscriptionService,
                          MemberImageService memberImageService, PasswordEncoder passwordEncoder,
                          RefreshTokenService refreshTokenService, AiMemberEventClient aiMemberEventClient,
                          MemberAccessService memberAccessService,
-                         SubscriptionWithdrawalService subscriptionWithdrawalService) {
+                         SubscriptionWithdrawalService subscriptionWithdrawalService,
+                         AiGuardrailClient aiGuardrailClient) {
         this.memberRepository = memberRepository;
         this.subscriptionService = subscriptionService;
         this.memberImageService = memberImageService;
@@ -51,6 +53,7 @@ public class MemberService {
         this.aiMemberEventClient = aiMemberEventClient;
         this.memberAccessService = memberAccessService;
         this.subscriptionWithdrawalService = subscriptionWithdrawalService;
+        this.aiGuardrailClient = aiGuardrailClient;
     }
 
     // AUTH-5 내 정보 조회
@@ -151,6 +154,7 @@ public class MemberService {
     }
 
     // 자기 닉네임을 그대로 보낸 경우는 위에서 걸러지므로, 여기서는 다른 회원과의 중복만 본다 (탈퇴 회원은 제외)
+    // 닉네임이 실제로 바뀔 때만 여기에 들어오므로, 바꾸지 않는 수정 요청은 가드레일 검사를 하지 않는다
     private void changeNickname(Member member, String nickname) {
         // 길이(2~12자)는 DTO가 검사한다. 공백만 있는 닉네임은 길이 검사를 통과하므로 따로 막는다
         if (nickname.isBlank()) {
@@ -158,6 +162,11 @@ public class MemberService {
         }
         if (memberRepository.existsByNicknameAndStatusNot(nickname, MemberStatus.WITHDRAWN)) {
             throw new BusinessException(ErrorCode.NICKNAME_ALREADY_EXISTS);
+        }
+        // 형식·중복 검사 뒤에 검사한다. 차단되면 이미지 업로드 전에 끝난다 (S15P31C109-303)
+        // 검사 서버 장애·시간 초과는 통과로 처리된다 (AiGuardrailClient)
+        if (aiGuardrailClient.isBlocked(nickname)) {
+            throw new BusinessException(ErrorCode.NICKNAME_NOT_ALLOWED);
         }
         member.changeNickname(nickname);
     }

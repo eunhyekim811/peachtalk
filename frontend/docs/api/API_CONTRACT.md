@@ -88,7 +88,19 @@ ChatSearchModal은 서버 검색을 사용한다. 검색어가 바뀌면 이전 
 | DELETE | `/cards/{cardId}` | 204 |
 
 플랜 가격·한도는 서버 응답에서 화면 문구로 변환한다. 존재하지 않는 혜택이나 잔여량을 추가하지 않는다.
-구독 화면은 사용자가 선택한 저장 카드로 명시적 결제 확인 후 주문 생성·구독 시작을 호출한다. 새 카드의 토스 등록창은 아직 연결하지 않았지만 startSubscription은 실제 authKey·customerKey를 받는 계약을 지원한다. 인증값을 임의로 만들지 않는다.
+구독 화면(Subscription)은 플랜 목록만 보여 주고, 유료 플랜을 고르면 결제 수단 선택 화면(SubscriptionCheckout)으로 이동한다.
+- 저장 카드: 확인 창 후 주문 생성 → `POST /subscriptions {orderId, cardId}`. 토스 창은 열지 않는다(서버가 빌링키로 결제).
+- 새 카드: 주문 생성 → 주문의 customerKey로 토스 카드 등록창(WebView, JS SDK v2 `requestBillingAuth`)을 연다 → 성공 주소의 authKey로 `POST /subscriptions {orderId, customerKey, authKey}`. authKey는 한 번만 쓰며, 다시 시도는 새 주문부터 한다. 인증값을 임의로 만들지 않는다.
+- 토스 클라이언트 키는 `EXPO_PUBLIC_TOSS_CLIENT_KEY`(API 개별 연동 키 `test_ck_`/`live_ck_`, 결제위젯 키 아님). 비어 있으면 새 카드 결제를 숨긴다.
+- 구독 시작 요청은 60초까지 기다린다(서버가 토스에 빌링키 발급·결제를 차례로 요청).
+
+| 응답 | 앱 처리 |
+| --- | --- |
+| 402 `PAYMENT_FAILED` | 카드 거절 안내. 다른 카드로 새 주문부터 |
+| 502 `PG_UNAVAILABLE`, 시간 초과, 연결 끊김 | "결제 확인 중" 안내 후 구독 화면으로. 바로 재결제를 유도하지 않는다(서버가 40분 뒤부터 결과 반영, 233). 앱이 켜져 있는 동안 50분간 구독 화면에 안내와 상태 재확인 버튼을 둔다 |
+| 409 `ALREADY_SUBSCRIBED` | 안내 후 구독 화면으로 돌아가 현재 상태를 다시 조회 |
+| 400 `VALIDATION_FAILED`(주문 30분 만료·결제 정보 불일치), 404 `ORDER_NOT_FOUND` | 처음부터 다시 시도 안내 |
+| 등록창 취소(`PAY_PROCESS_CANCELED`·`USER_CANCEL`) | 안내 없이 닫고 결제 수단 선택 화면 유지 |
 해지는 자동 갱신을 취소하며 남은 유료 기간의 planCode를 FREE로 덮어쓰지 않는다. 실제 반환된 상태를 따른다. 카드 inUse=true이면 삭제 제한이 있을 수 있으며 서버 오류를 그대로 표시한다.
 
 ## 공통 및 아직 없는 앱 API
