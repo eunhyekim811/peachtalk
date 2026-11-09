@@ -9,6 +9,7 @@ import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -25,7 +26,7 @@ public class ProactiveScanScheduler {
     private final JobOperator jobOperator;
     private final Job proactiveScanJob;
 
-    public ProactiveScanScheduler(JobOperator jobOperator, Job proactiveScanJob) {
+    public ProactiveScanScheduler(JobOperator jobOperator, @Qualifier("proactiveScanJob") Job proactiveScanJob) {
         this.jobOperator = jobOperator;
         this.proactiveScanJob = proactiveScanJob;
     }

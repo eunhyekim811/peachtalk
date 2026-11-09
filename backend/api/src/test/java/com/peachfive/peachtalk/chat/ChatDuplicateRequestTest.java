@@ -97,6 +97,20 @@ class ChatDuplicateRequestTest {
     }
 
     @Test
+    void send_whileProactiveInProgress_returns409WithProactiveCode() throws Exception {
+        // 배치 서버가 이 대화방에 선제발화를 만드는 중 (잠금 값이 proactive:{planId}, S15P31C109-279)
+        redisTemplate.opsForValue().set(lockKey(), "proactive:1", Duration.ofSeconds(60));
+
+        send("또 보내기")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CHAT_PROACTIVE_IN_PROGRESS"))
+                .andExpect(jsonPath("$.message").value("캐릭터가 먼저 말을 거는 중이에요. 잠시 후 다시 보내 주세요."));
+
+        // 배치의 잠금은 그대로 둔다
+        assertThat(redisTemplate.opsForValue().get(lockKey())).isEqualTo("proactive:1");
+    }
+
+    @Test
     void send_afterAnswer_releasesLock_soNextMessageSucceeds() throws Exception {
         send("안녕").andExpect(status().isOk());
 

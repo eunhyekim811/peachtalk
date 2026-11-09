@@ -75,7 +75,10 @@ public class ChatService {
 
         // 답변 생성 중이면 저장도 FastAPI 호출도 하지 않고 409 (S15P31C109-215)
         if (!chatReplyLock.tryLock(conversation.getId(), request.clientMessageId())) {
-            throw new BusinessException(ErrorCode.CHAT_REPLY_IN_PROGRESS);
+            // 배치가 선제발화를 만드는 중이면 코드를 구분해 앱이 "캐릭터가 먼저 말 거는 중"으로 보여 준다 (S15P31C109-279)
+            throw new BusinessException(chatReplyLock.isHeldByProactive(conversation.getId())
+                    ? ErrorCode.CHAT_PROACTIVE_IN_PROGRESS
+                    : ErrorCode.CHAT_REPLY_IN_PROGRESS);
         }
         try {
             return reply(memberId, character, conversation, request);
@@ -202,15 +205,12 @@ public class ChatService {
                 toPersona(character, memberId));
     }
 
-    // profile = 그룹 세계관(context) + 캐릭터 프로필 + 대화 상대(사용자 닉네임)
-    // FastAPI는 profile을 프롬프트에 그대로 넣으므로, 계약(118)을 바꾸지 않고 사용자 정보를 단락으로 붙인다 (272)
+    // profile 조립(그룹 세계관 + 캐릭터 프로필 + 대화 상대 닉네임)은 Persona.of (common). 배치 선제발화와 같은 코드를 쓴다 (272·279)
     private Persona toPersona(Character character, Long memberId) {
         CharacterGroup group = characterGroupRepository.findById(character.getGroupId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
-        String profile = group.getContext() + "\n\n" + character.getPersonaProfile()
-                + "\n\n[대화 상대]\n닉네임: " + member.getNickname();
-        return new Persona(character.getName(), profile, character.getPersonaVersion());
+        return Persona.of(group, character, member);
     }
 }

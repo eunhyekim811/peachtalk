@@ -39,6 +39,8 @@ public enum ErrorCode {
     AI_REPLY_BLOCKED(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했어요. 다른 말로 다시 이야기해 주세요."),
     // 같은 대화에서 이전 메시지의 답변을 아직 만드는 중 (Redis 잠금, S15P31C109-215)
     CHAT_REPLY_IN_PROGRESS(HttpStatus.CONFLICT, "이전 메시지에 답하는 중이에요. 잠시 후 다시 보내 주세요."),
+    // 배치 서버가 이 대화방에 선제발화를 만드는 중 (같은 잠금, 값이 proactive:{planId}. S15P31C109-279)
+    CHAT_PROACTIVE_IN_PROGRESS(HttpStatus.CONFLICT, "캐릭터가 먼저 말을 거는 중이에요. 잠시 후 다시 보내 주세요."),
 
     // 결제 (토스 결제 연결부, S15P31C109-223)
     // 카드사가 결제·카드 등록을 거절함 (한도 초과, 정지 카드 등). 다른 카드로 다시 시도하면 된다

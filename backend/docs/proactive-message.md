@@ -48,25 +48,34 @@
 
 ## 4. 발송 잡 (279)
 
-- 잠금: `ChatReplyLock`을 api → common으로 옮겨 재사용. 값에 선제발화 표시(예: `proactive:{planId}`). TTL은 215와 같음.
-- 메인 API: 잠금 값이 선제발화면 409 코드를 구분(예: `CHAT_PROACTIVE_IN_PROGRESS`). 앱은 "캐릭터가 먼저 말 거는 중" 표시 + 자동 재전송.
-- 잠금을 쥔 동안 사용자 메시지는 저장되지 않으므로 "저장 직전 재확인"은 필요 없다.
-- 서버 2대가 되면 같은 계획을 둘 다 집을 수 있다. 그때 `FOR UPDATE SKIP LOCKED` 또는 상태 선점 UPDATE 추가. 지금은 1대라 미적용.
+구현(batch `proactive` 패키지): `ProactiveSendScheduler`(매분 `peachtalk.proactive.send-cron`, "시각 지난 PLANNED 있나" `exists` 1행만 보고 있을 때만 `JobOperator`로 실행) → `proactiveSendJob` → `sendStep`(**Tasklet**) → `ProactiveSendService.send(plan)`.
 
-## 5. FastAPI 계약 (초안, AI 담당과 합의 필요)
+- **Tasklet인 이유**: 계획마다 "잠금 → FastAPI → 저장 → finally 해제"가 한 덩어리라 Reader/Processor/Writer로 쪼개면 잠금의 try/finally가 갈라진다. 청크 1은 청크 모델의 이점(모아서 커밋)이 없다. Tasklet은 `execute()` 1번 = 계획 1건 = 트랜잭션 1개이고 `CONTINUABLE`로 반복한다. 메타 기록은 `write_count`=보낸 수, `filter_count`=건너뜀·취소 수.
+- 계획 하나의 처리: `chat:lock:{conversationId}`를 값 `proactive:{planId}`로 잡음 → 못 잡으면(사용자 대화 중) **CANCELED** → 페르소나(`Persona.of`, 닉네임 단락 포함)·최근 이력 40개 조립 → `POST /proactive` → `MESSAGE`면 ASSISTANT 메시지 저장·**SENT**, `SKIP`·`BLOCKED`(출력 차단)면 **SKIPPED** → `finally` 해제.
+- **실패 정책**: FastAPI 연결 실패·시간 초과·오류 응답은 재시도하지 않고 **CANCELED**. 다음 스캔이 이 계획의 `send_at` 기준으로 N~M시간 뒤 새 계획을 만든다 (PLANNED로 두면 FastAPI가 오래 죽었을 때 매분 같은 실패와 메타 기록이 쌓인다).
+- 잠금: `ChatReplyLock`을 api → common으로 옮겨 재사용. TTL은 215와 같음(읽기 30초 + 30초). 메인 API는 잠금 값이 `proactive:`로 시작하면 409 `CHAT_PROACTIVE_IN_PROGRESS`로 구분한다. 앱은 "캐릭터가 먼저 말 거는 중" 표시 + 잠시 뒤 자동 재전송(재전송 전 대화 목록 갱신).
+- 잠금을 쥔 동안 사용자 메시지는 저장되지 않으므로 "저장 직전 재확인"은 필요 없다.
+- 한계: Tasklet 트랜잭션이 FastAPI 대기(최대 30초) 동안 DB 커넥션 하나를 잡는다. 계획을 순서대로 처리하므로 커넥션 1개뿐. 스케줄러 스레드가 1개라 발송 잡이 도는 동안 스캔 잡은 기다렸다 돈다.
+- 서버 2대가 되면 같은 계획을 둘 다 집을 수 있다. 그때 `FOR UPDATE SKIP LOCKED` 또는 상태 선점 UPDATE 추가. 지금은 1대라 미적용.
+- `AI_CLIENT=fake`면 `FakeProactiveAiClient`가 항상 `MESSAGE`를 준다 (`peachtalk.proactive.fake-result=SKIP`이면 SKIP). 푸시(FCM)는 280.
+
+## 5. FastAPI 계약 (배치 쪽 확정안, AI 담당 합의 대기. 상세는 Notion API 명세서 `chat | AI 대화` → `/proactive`)
 
 `/chat`과 거의 같고 세 가지만 다르다: 사용자 메시지가 없다, 응답에 SKIP이 있다, 부르는 쪽이 배치다.
 
 ```
-POST /proactive  (이름은 합의)
+POST /proactive  (이름은 배치 제안. 바뀌면 peachtalk.ai.proactive-path만 수정)
 요청: { userId, characterId,
-        history: [ … ] (≤40개, /chat과 같음),
-        persona: { name, profile(그룹 배경 + 캐릭터 프로필 + 닉네임), version },
+        history: [ … ] (≤40개, /chat과 같음. 이전 선제발화도 assistant로 포함),
+        persona: { name, profile(그룹 배경 + 캐릭터 프로필 + [대화 상대] 닉네임 단락), version },
         trigger: { type: "IDLE", idleHours } }   ← 왜 말 거는지 힌트. 나중에 "SCHEDULE" 추가
 응답 200: { result: "MESSAGE", message: { text, emotion } }
-      또는 { result: "SKIP", reason }           ← 할 말 없음
-오류: /chat과 같은 { code, message }. 출력 안전성 차단도 SKIP으로 받을지 BLOCKED로 받을지 합의
+      또는 { result: "SKIP", reason }                                  ← 할 말 없음 → SKIPPED
+      또는 { result: "BLOCKED", blocked: { stage: "OUTPUT", code, message } }   ← /chat과 같은 형식 → SKIPPED
+오류: /chat과 같은 { code, message } — 422 VALIDATION_ERROR, 502 PERSONA_UPSTREAM_ERROR, 503 PERSONA_NOT_CONFIGURED, 504 PERSONA_TIMEOUT → 배치는 CANCELED
 ```
+
+미정(AI 담당과 확인): 장기기억 검색을 쓸지, 생성된 선제발화를 기억 추출 대상(`memory_jobs`)에 넣을지, `usage`를 돌려줄지.
 
 프롬프트에 "할 말이 없으면 SKIP" 기준을 분명히 적어야 한다 (LLM은 할 말을 지어내는 경향이 있다).
 
@@ -104,4 +113,4 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 
 ## 9. 아키텍처 문서와 다른 점
 
-`architecture_latest.md` 흐름 4는 "배치가 일정·기억을 바탕으로 계획 생성"이라고 되어 있으나, 첫 버전은 일정·기억을 보지 않고 마지막 대화 시각만 본다. 구현 뒤 문서 갱신 필요.
+`architecture_latest.md` v6(2026-11-09)에 반영했다: 흐름 4를 "마지막 대화 시각 기준 스캔 → 계획 → 발송"으로 바꾸고 일정·기억은 첫 버전에서 제외했음을 명시. 전체 구성 그림(png)은 아직 v3라 배치 서버의 Redis 잠금·`/proactive`·`batch` 스키마 연결이 그림에 없다.
