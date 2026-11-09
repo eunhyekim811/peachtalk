@@ -36,7 +36,8 @@
           "color": "#F45B98",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "expo-image"
     ]
   }
 }

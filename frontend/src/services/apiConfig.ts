@@ -19,8 +19,19 @@ export const API_CONFIG: ApiConfig = {
   authToken: null,
 };
 
+// Access Token이 바뀌면(로그인·재발급·로그아웃) 알린다. 이미지처럼 API 클라이언트를 거치지 않고
+// 토큰을 직접 붙이는 곳이 새 토큰으로 다시 그리기 위해 쓴다 (S15P31C109-319)
+const accessTokenListeners = new Set<() => void>();
+
 export const setAuthToken = (token: string | null) => {
+  if (API_CONFIG.authToken === token) return;
   API_CONFIG.authToken = token;
+  accessTokenListeners.forEach((listener) => listener());
+};
+export const getAccessToken = () => API_CONFIG.authToken;
+export const subscribeAccessToken = (listener: () => void) => {
+  accessTokenListeners.add(listener);
+  return () => { accessTokenListeners.delete(listener); };
 };
 
 export interface SessionTokens {
