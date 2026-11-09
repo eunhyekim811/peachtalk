@@ -468,7 +468,7 @@ const ChatRoomContent: React.FC = () => {
         compact
         title={roomSettings.roomName}
         titleAccessory={isCinema ? (
-          <CinemaBgmButton characterId={character.id} menuVisible={cinemaMenuTop !== null}
+          <CinemaBgmButton characterId={character.code || character.id} menuVisible={cinemaMenuTop !== null}
             menuTop={cinemaMenuTop ?? 0} onCloseMenu={() => setCinemaMenuTop(null)}
             onOpenRoomSettings={openRoomSettings} />
         ) : undefined}
