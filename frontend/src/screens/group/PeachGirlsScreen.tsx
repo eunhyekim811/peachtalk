@@ -21,7 +21,7 @@ const SOCIAL_LINKS = [
   { label: 'Instagram', url: 'https://instagram.com/peachgirls.official?cplk=ZWhqeXdpZDNvODJv' },
 ] as const;
 
-const CHANNEL_TABS = ['artist', 'video', 'media'] as const;
+const CHANNEL_TABS = ['Artist', 'Video', 'Media'] as const;
 
 const SocialLogo: React.FC<{ brand: 'YouTube' | 'Instagram' }> = ({ brand }) => {
   if (brand === 'YouTube') {
@@ -57,6 +57,7 @@ const CHANNEL_VIDEOS = [
 ];
 
 const GROUP_PHOTO = require('../../../assets/group/peach-girls.png');
+const GROUP_LOGO = require('../../../assets/group/peach-girls-logo.png');
 const WELCOME_POST = {
   image: require('../../../assets/group/peachtalk-welcome.png'),
   author: '피치걸스',
@@ -68,7 +69,7 @@ export const PeachGirlsScreen: React.FC = () => {
   const { characters, user } = useApp();
   const navigation = useNavigation();
   const characterNavigation = useStackNavigation<NativeStackNavigationProp<CharacterStackParamList>>();
-  const [selectedTab, setSelectedTab] = useState<typeof CHANNEL_TABS[number]>('artist');
+  const [selectedTab, setSelectedTab] = useState<typeof CHANNEL_TABS[number]>('Artist');
   // 게시글 API 연동 전 화면 내에서만 사용하는 찜·댓글 상태.
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [commentsVisible, setCommentsVisible] = useState(false);
@@ -105,10 +106,7 @@ export const PeachGirlsScreen: React.FC = () => {
           resizeMode="cover"
         >
           <View style={styles.heroShade} />
-          <View style={styles.heroText}>
-            <Text style={styles.eyebrow}>PEACH GIRLS</Text>
-            <Text style={styles.heroTitle}>피치걸스</Text>
-          </View>
+          <Image source={GROUP_LOGO} style={styles.heroLogo} resizeMode="contain" accessibilityRole="image" accessibilityLabel="피치걸스 로고" />
         </ImageBackground>
 
         <View style={styles.tabBar} accessibilityRole="tablist">
@@ -125,10 +123,12 @@ export const PeachGirlsScreen: React.FC = () => {
           </ScrollView>
         </View>
 
-        {selectedTab === 'artist' && <View style={styles.section}>
+        {selectedTab === 'Artist' && <View style={styles.section}>
           <Text style={styles.sectionTitle}>피치걸스를 소개합니다</Text>
           <Text style={styles.description}>
-            서로 다른 매력을 가진 세 멤버와 피치톡에서 이야기해 보세요. 멤버를 선택하면 프로필과 1:1 채팅으로 이어집니다.
+            피치걸스는 음악을 통해 자신의 마음을 표현하고, 서로 다른 세 사람이 함께 성장하는 3인조 걸그룹이에요.
+            {'\n\n'}세 멤버 모두 17살로, 학교생활과 음악 활동을 병행해요. 무대에서는 자신 있게 빛나지만, 일상에서는 시험을 걱정하고 친구와 다투거나 작은 칭찬에 들뜨는 평범한 소녀들이에요.
+            {'\n\n'}우정, 음악, 꿈, 자기표현을 중심으로 멤버마다 감정을 표현하는 방법이 달라요. 그 차이에서 다양한 대화와 에피소드가 만들어져요.
           </Text>
           <View style={styles.members}>
             {characters.map((character) => (
@@ -160,7 +160,7 @@ export const PeachGirlsScreen: React.FC = () => {
           </TouchableOpacity>
         </View>}
 
-        {selectedTab === 'video' && <View style={styles.section}>
+        {selectedTab === 'Video' && <View style={styles.section}>
           <Text style={styles.sectionTitle}>영상</Text>
           {CHANNEL_VIDEOS.map((video) => (
             <TouchableOpacity
@@ -181,8 +181,7 @@ export const PeachGirlsScreen: React.FC = () => {
           ))}
         </View>}
 
-        {selectedTab === 'media' && <View style={styles.section}>
-          <Text style={styles.sectionTitle}>피치걸스 채널</Text>
+        {selectedTab === 'Media' && <View style={styles.section}>
           <View style={styles.socialLinks}>
             {SOCIAL_LINKS.map((link) => (
               <TouchableOpacity
@@ -254,9 +253,7 @@ const styles = StyleSheet.create({
   hero: { height: 300, justifyContent: 'flex-end', backgroundColor: '#22242A' },
   heroImage: { width: '100%' },
   heroShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.28)' },
-  heroText: { paddingHorizontal: 24, paddingBottom: 26 },
-  eyebrow: { color: '#FFD2DA', fontSize: 12, fontWeight: '700', letterSpacing: 2 },
-  heroTitle: { color: '#FFFFFF', fontSize: 34, fontWeight: '800', marginTop: 4 },
+  heroLogo: { width: 132, height: 100, marginLeft: 24, marginBottom: 26 },
   tabBar: { flexDirection: 'row', backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
   tabTrack: { flexGrow: 1, flexDirection: 'row' },
   tab: { flex: 1, minWidth: 96, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderBottomWidth: 3, borderBottomColor: 'transparent' },
@@ -275,10 +272,10 @@ const styles = StyleSheet.create({
     paddingVertical: 13, marginTop: 22,
   },
   allMembersText: { color: colors.peachPrimary, fontSize: 14, fontWeight: '700', marginRight: 3 },
-  socialLinks: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  socialLinks: { flexDirection: 'row', gap: 10 },
   socialButton: {
     flex: 1, minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 14, borderWidth: 1, borderColor: colors.peachBorder, borderRadius: 12,
+    paddingHorizontal: 14, backgroundColor: colors.white, borderRadius: 12,
   },
   socialText: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },
   videoPreview: { marginTop: 18 },

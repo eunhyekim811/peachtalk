@@ -128,8 +128,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           >
             {isPending ? <ReplyPendingIndicator characterName={character.name} delayed={isReplyDelayed} /> : <Text
               preserveEmoji
-              textBreakStrategy="simple"
-              lineBreakStrategyIOS="none"
+              textBreakStrategy="highQuality"
+              lineBreakStrategyIOS="hangul-word"
               android_hyphenationFrequency="none"
               style={[
                 styles.messageText,
@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     borderWidth: 1,
     borderColor: 'transparent',
-    flexShrink: 1,
+    flexShrink: 0,
   },
   bubbleAi: {
     backgroundColor: colors.bubbleAiBg,

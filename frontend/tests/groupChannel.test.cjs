@@ -41,9 +41,10 @@ function groupChannel() {
     if (name.endsWith('/AppContext')) return { useApp: () => ({ user, characters: [
       { id: '42', name: '코미', englishName: 'KOMI', themeColor: '#F6C6D9', profileImageUrl: 'https://example.test/komi.png' },
     ] }) };
-    if (name.endsWith('/colors')) return { colors: { peachPrimary: '#F45B98' } };
+    if (name.endsWith('/colors')) return { colors: { peachPrimary: '#F45B98', white: '#FFFFFF' } };
     if (name.endsWith('/noticeStore')) return { showNotice() {} };
     if (name.endsWith('peachtalk-welcome.png')) return 'welcome-photo';
+    if (name.endsWith('peach-girls-logo.png')) return 'group-logo';
     if (name.endsWith('.png')) return 'group-banner';
     const component = name.split('/').pop();
     return { [component === 'AppText' ? 'Text' : component]: component };
@@ -62,6 +63,16 @@ test('group banner is immediately followed by three horizontal tabs with artist 
   const screen = groupChannel();
   const scroll = screen.find(node => node.type === 'ScrollView');
   assert.equal(scroll.children[0].type, 'Banner');
+  const logo = scroll.children[0].children[1];
+  assert.equal(logo.type, 'Image');
+  assert.equal(logo.props.accessibilityLabel, '피치걸스 로고');
+  assert.equal(logo.props.source, 'group-logo');
+  assert.equal(logo.props.resizeMode, 'contain');
+  const logoFile = fs.readFileSync(path.join(__dirname, '../assets/group/peach-girls-logo.png'));
+  assert.equal(logoFile[25], 6, 'the wordmark PNG supports alpha transparency');
+  assert.equal(logo.props.style.width, 132);
+  assert.equal(logo.props.style.height, 100);
+  assert.equal(screen.find(node => node.type === 'AppHeader').props.title, '피치걸스');
   const tabs = scroll.children[1];
   assert.equal(tabs.props.accessibilityRole, 'tablist');
   assert.equal(tabs.props.style.flexDirection, 'row');
@@ -69,18 +80,18 @@ test('group banner is immediately followed by three horizontal tabs with artist 
   assert.equal(track.type, 'ScrollView');
   assert.equal(track.props.horizontal, true);
   assert.equal(track.props.contentContainerStyle.flexDirection, 'row');
-  assert.deepEqual(track.children.flat().map(node => node.props.accessibilityLabel), ['artist', 'video', 'media']);
+  assert.deepEqual(track.children.flat().map(node => node.props.accessibilityLabel), ['Artist', 'Video', 'Media']);
   assert.deepEqual(scroll.props.stickyHeaderIndices, [1]);
-  assert.equal(screen.tab('artist').props.accessibilityState.selected, true);
+  assert.equal(screen.tab('Artist').props.accessibilityState.selected, true);
   screen.find(node => node.props.accessibilityLabel === '코미 프로필 보기').props.onPress();
   assert.deepEqual(screen.navigation, [['CharacterProfile', { characterId: '42' }]]);
 });
 
 test('tabs switch between artists, video and media while keeping links and comments functional', async () => {
   const screen = groupChannel();
-  screen.tab('video').props.onPress();
-  assert.equal(screen.tab('video').props.accessibilityState.selected, true);
-  assert.equal(screen.tab('artist').props.accessibilityState.selected, false);
+  screen.tab('Video').props.onPress();
+  assert.equal(screen.tab('Video').props.accessibilityState.selected, true);
+  assert.equal(screen.tab('Artist').props.accessibilityState.selected, false);
   assert.equal(screen.find(node => node.props.accessibilityLabel === '코미 프로필 보기'), undefined);
   const videos = screen.findAll(node => node.props.accessibilityRole === 'link' && node.props.accessibilityLabel.endsWith('영상 보기'));
   assert.equal(videos.length, 11);
@@ -104,19 +115,26 @@ test('tabs switch between artists, video and media while keeping links and comme
     assert.equal(screen.links.at(-1), `https://www.youtube.com/watch?v=${video.props.key}`);
   }
   assert.equal(screen.links[0], 'https://www.youtube.com/watch?v=szWLX0z7eDk');
-  screen.tab('media').props.onPress();
-  assert.equal(screen.tab('media').props.accessibilityState.selected, true);
+  screen.tab('Media').props.onPress();
+  assert.equal(screen.tab('Media').props.accessibilityState.selected, true);
+  assert.equal(screen.find(node => node.children.includes('피치걸스 채널')), undefined);
+  for (const label of ['YouTube 열기', 'Instagram 열기']) {
+    const button = screen.find(node => node.props.accessibilityLabel === label);
+    assert.equal(button.props.style.backgroundColor, '#FFFFFF');
+    assert.equal(button.props.style.borderWidth, undefined);
+    assert.equal(button.props.style.borderColor, undefined);
+  }
   await screen.find(node => node.props.accessibilityLabel === 'YouTube 열기').props.onPress();
   assert.ok(screen.links.at(-1).startsWith('https://youtube.com/@peach_girls'));
   screen.find(node => node.props.accessibilityState?.expanded === false).props.onPress();
   assert.ok(screen.find(node => node.props.accessibilityState?.expanded === true));
-  screen.tab('artist').props.onPress();
+  screen.tab('Artist').props.onPress();
   assert.ok(screen.find(node => node.props.accessibilityLabel === '코미 프로필 보기'));
 });
 
 test('welcome post shows official profile and photo, toggles a bookmark heart and accepts local comments', () => {
   const screen = groupChannel();
-  screen.tab('media').props.onPress();
+  screen.tab('Media').props.onPress();
   assert.ok(screen.find(node => node.children.includes('피치톡에 오신 걸 환영해요!')));
   assert.equal(screen.find(node => node.children.includes('목업 게시글 · 실제 채널과 연동 전')), undefined);
   assert.equal(screen.find(node => node.type === 'Avatar' && node.props.name === '피치걸스').props.imageSource, 'group-banner');

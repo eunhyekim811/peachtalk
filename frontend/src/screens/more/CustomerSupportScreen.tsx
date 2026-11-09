@@ -77,7 +77,7 @@ export const CustomerSupportScreen: React.FC = () => {
           })}
         </View>
 
-        {/* 1:1 문의하기 카드 */}
+        {/* 1:1 문의하기 */}
         <Text style={styles.sectionTitle}>1:1 문의 접수</Text>
         <View style={styles.inquiryCard}>
           <Text style={styles.inquiryDesc}>
@@ -94,10 +94,11 @@ export const CustomerSupportScreen: React.FC = () => {
           />
           <PrimaryButton
             title="문의 접수하기"
+            variant="outline"
             onPress={handleSubmitInquiry}
             isLoading={isSubmitting}
             size="md"
-            style={{ marginTop: spacing.md }}
+            style={styles.inquirySubmit}
           />
         </View>
       </ScrollView>
@@ -126,15 +127,9 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   faqCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
     marginBottom: spacing.lg,
-    overflow: 'hidden',
   },
   faqItem: {
-    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
   faqBorderTop: {
@@ -160,9 +155,7 @@ const styles = StyleSheet.create({
   },
   faqAnswerBox: {
     marginTop: spacing.sm,
-    backgroundColor: colors.backgroundSecondary,
-    padding: spacing.md,
-    borderRadius: 10,
+    paddingVertical: spacing.md,
   },
   faqAnswerText: {
     fontSize: fontSize.xs,
@@ -170,11 +163,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   inquiryCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    paddingVertical: spacing.md,
   },
   inquiryDesc: {
     fontSize: fontSize.xs,
@@ -183,13 +172,18 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   inquiryInput: {
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderLight,
     padding: spacing.md,
     fontSize: fontSize.sm,
     color: colors.textPrimary,
     minHeight: 90,
     textAlignVertical: 'top',
+  },
+  inquirySubmit: {
+    marginTop: spacing.md,
+    backgroundColor: 'transparent',
+    borderColor: colors.peachPrimary,
   },
 });
 

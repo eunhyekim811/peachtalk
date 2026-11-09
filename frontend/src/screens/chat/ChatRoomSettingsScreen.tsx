@@ -84,46 +84,12 @@ export const ChatRoomSettingsScreen: React.FC = () => {
         </SectionCard>
 
         <SectionCard title="대화 설정" titleStyle={styles.sectionTitle} cardStyle={styles.settingsCard} bordered={false}>
-          <SettingsRow
-            label="애칭 설정"
-            style={styles.settingRow}
-            labelStyle={styles.settingLabel}
-            hasSwitch
-            borderBottom={false}
-            switchValue={settings.nicknameEnabled}
-            onSwitchChange={(value) => updateChatRoomSettings(character.id, { nicknameEnabled: value })}
-          />
-          {settings.nicknameEnabled && (
-            <View style={styles.nicknameSection}>
-              <View style={styles.nicknameField}>
-                <TextInput
-                  style={[styles.nicknameInput, !settings.nickname && styles.nicknamePlaceholder]}
-                  value={settings.nickname}
-                  onChangeText={(value) => updateChatRoomSettings(character.id, { nickname: value })}
-                  placeholder="애칭을 입력하세요"
-                  placeholderTextColor={colors.textMuted}
-                  maxLength={20}
-                  returnKeyType="done"
-                  onSubmitEditing={() => Keyboard.dismiss()}
-                  accessibilityLabel="애칭 입력"
-                />
-                {!!settings.nickname.length && <TouchableOpacity style={styles.clearInputButton}
-                  onPress={() => updateChatRoomSettings(character.id, { nickname: '' })}
-                  accessibilityRole="button" accessibilityLabel="애칭 지우기">
-                  <View style={styles.clearInputCircle}>
-                    <Icon name="close" size={12} color={colors.white} strokeWidth={2} />
-                  </View>
-                </TouchableOpacity>}
-              </View>
-            </View>
-          )}
-          <View style={styles.divider} />
           <SettingsRow label="배경 설정"
             showChevron={false}
             style={styles.settingRow}
             labelStyle={styles.settingLabel}
             valueTextStyle={styles.settingValue}
-            valueText={settings.backgroundImageUri ? '사진' : settings.backgroundColor === colors.white ? '기본 배경' : '색상'}
+            valueText={settings.backgroundImageUri ? '사진' : settings.backgroundColor === colors.chatBackground ? '기본 배경' : '색상'}
             borderBottom={false} onPress={() => {
               Keyboard.dismiss();
               setColorPickerVisible(false);
@@ -154,12 +120,12 @@ export const ChatRoomSettingsScreen: React.FC = () => {
             </View>
             <ScrollView contentContainerStyle={styles.backgroundContent} style={styles.backgroundScroll}>
               <TouchableOpacity style={styles.backgroundOption} onPress={() => {
-                updateChatRoomSettings(character.id, { backgroundColor: colors.white, backgroundImageUri: null });
+                updateChatRoomSettings(character.id, { backgroundColor: colors.chatBackground, backgroundImageUri: null });
                 setBackgroundVisible(false);
-              }} accessibilityRole="button" accessibilityLabel="기본 배경, 흰 배경 선택"
-                accessibilityState={{ selected: !settings.backgroundImageUri && settings.backgroundColor === colors.white }}>
-                <Text style={styles.optionText}>기본 배경 (흰배경)</Text>
-                {!settings.backgroundImageUri && settings.backgroundColor === colors.white &&
+              }} accessibilityRole="button" accessibilityLabel="기본 배경 선택"
+                accessibilityState={{ selected: !settings.backgroundImageUri && settings.backgroundColor === colors.chatBackground }}>
+                <Text style={styles.optionText}>기본 배경</Text>
+                {!settings.backgroundImageUri && settings.backgroundColor === colors.chatBackground &&
                   <Icon name="check" size={20} color={colors.peachPrimary} />}
               </TouchableOpacity>
               <View style={styles.photoRow}>
@@ -215,12 +181,6 @@ const styles = StyleSheet.create({
   nameInput: { flex: 1, minWidth: 0, minHeight: 44, padding: spacing.xs, color: '#222222', fontSize: fontSize.title },
   nameSave: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 44, justifyContent: 'center' },
   nameSaveText: { color: colors.peachPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.title },
-  nicknameSection: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
-  nicknameField: { flexDirection: 'row', alignItems: 'center' },
-  nicknameInput: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: '#222222', fontSize: fontSize.title },
-  nicknamePlaceholder: { fontSize: fontSize.body },
-  clearInputButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  clearInputCircle: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
   backgroundOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
   backgroundDialog: { width: '100%', maxWidth: 360, maxHeight: '80%', borderRadius: 20, backgroundColor: colors.card, overflow: 'hidden' },
   backgroundHeader: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.xs },

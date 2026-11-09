@@ -45,17 +45,19 @@ export const CharacterListScreen: React.FC = () => {
           />
           <View style={styles.userInfo}>
             <Text style={styles.userName}>{user.name}</Text>
-            <Text style={styles.userStatus} numberOfLines={1}>
-              {user.statusMessage || '상태메시지 미설정'}
-            </Text>
+            {!!user.statusMessage?.trim() && (
+              <Text style={styles.userStatus} numberOfLines={1}>
+                {user.statusMessage}
+              </Text>
+            )}
           </View>
           <Icon name="chevron-right" size={18} color={colors.textMuted} />
         </TouchableOpacity>
 
-        {/* 섹션 구분: 피치걸스 3 */}
+        {/* 아티스트 목록 */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
-            <Text style={styles.sectionTitle}>피치걸스</Text>
+            <Text style={styles.sectionTitle}>아티스트</Text>
             <Text style={styles.sectionCount}>{characters.length}</Text>
           </View>
         </View>

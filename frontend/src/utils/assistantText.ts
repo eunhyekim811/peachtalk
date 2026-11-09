@@ -1,6 +1,6 @@
 // Only known empty trailing artifacts are removed; meaningful JSON and quoted examples remain.
 export function stripOutputArtifactTail(text: string): string {
-  return text.replace(/(?:\s*\{\s*"(?:oops|opps)"\s*:\s*""\s*\})+\s*$/i, '');
+  return text.replace(/(?:\s*\{\s*"(?:text|oops|opps)"\s*:\s*""\s*\})+\s*$/i, '');
 }
 
 // 과거 DB에 대사와 JSON 포장이 함께 저장된 메시지도 표정 메타데이터를 노출하지 않는다.

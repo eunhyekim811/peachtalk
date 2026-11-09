@@ -28,7 +28,6 @@ export const ProfileEditScreen: React.FC = () => {
   const { user, updateUserProfile } = useApp();
   const navigation = useNavigation();
   const [name, setName] = useState(user.name);
-  const [statusMessage, setStatusMessage] = useState(user.statusMessage);
   const [avatarImageUri, setAvatarImageUri] = useState(user.avatarImageUri || null);
   const [backgroundImageUri, setBackgroundImageUri] = useState(user.backgroundImageUri || null);
   const [isSaving, setIsSaving] = useState(false);
@@ -70,7 +69,6 @@ export const ProfileEditScreen: React.FC = () => {
     try {
       await updateUserProfile({
         name: name.trim(),
-        statusMessage: statusMessage.trim(),
         avatarImageUri,
         backgroundImageUri,
       });
@@ -147,18 +145,6 @@ export const ProfileEditScreen: React.FC = () => {
                 accessibilityLabel="닉네임 입력"
               />
               <FieldError message={nicknameError} style={styles.fieldErrorRow} />
-            </View>
-            <View style={styles.fieldRow}>
-              <Text style={styles.fieldLabel}>상태 메시지</Text>
-              <TextInput
-                style={styles.fieldInput}
-                value={statusMessage}
-                onChangeText={setStatusMessage}
-                placeholder="상태 메시지를 입력해주세요."
-                placeholderTextColor={colors.textMuted}
-                maxLength={AUTH_LIMITS.statusMessageMax}
-                accessibilityLabel="상태 메시지 입력"
-              />
             </View>
             <View style={styles.fieldRow}>
               <Text style={styles.fieldLabel}>e-mail 계정</Text>

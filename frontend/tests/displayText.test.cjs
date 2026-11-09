@@ -51,10 +51,11 @@ test('message Text preserves emoji sequences, whitespace and accessibility text'
   assert.equal(Object.hasOwn(tree.props, 'preserveEmoji'), false);
 });
 
-test('user and AI message bubbles render emoji-only and mixed messages intact', () => {
+test('user and AI message bubbles preserve content and avoid additional shrinking beside timestamps', () => {
   const React = require('react');
   const { createServices } = require('./helpers/loadServices.cjs');
   const services = createServices();
+  let windowWidth = 390;
   const { Text } = load('src/components/common/AppText.tsx', {
     react: React, 'react-native': { Text: 'NativeText' }, '../../utils/displayText': display,
   });
@@ -62,7 +63,7 @@ test('user and AI message bubbles render emoji-only and mixed messages intact', 
     react: React,
     './AppText': { Text },
     'react-native': { View: 'View', TouchableOpacity: 'Button', StyleSheet: { create: styles => styles },
-      useWindowDimensions: () => ({ width: 390 }) },
+      useWindowDimensions: () => ({ width: windowWidth }) },
     '../../theme/colors': services.load('src/theme/colors.ts'),
     '../../theme/spacing': services.load('src/theme/spacing.ts'),
     '../../theme/typography': services.load('src/theme/typography.ts'),
@@ -75,13 +76,28 @@ test('user and AI message bubbles render emoji-only and mixed messages intact', 
     if (node.type === Text && node.props.preserveEmoji) return Text.render(node.props, null).props.children;
     return React.Children.toArray(node.props.children).map(messageText).find(value => value !== undefined);
   }
+  function find(node, predicate) {
+    if (!React.isValidElement(node)) return undefined;
+    if (predicate(node)) return node;
+    return React.Children.toArray(node.props.children).map(child => find(child, predicate)).find(Boolean);
+  }
   for (const sender of ['user', 'ai']) {
-    for (const text of ['😀💖👍🏽🇰🇷1️⃣👨‍👩‍👧‍👦', '반가워요  🎵\n오늘도 좋아요 💖']) {
-      const tree = MessageBubble({
-        character: { id: '1', name: '캐릭터' },
-        message: { id: '1', sender, text, status: 'sent', voiceState: 'none', createdAt: '2026-11-06T00:00:00Z' },
-      });
-      assert.equal(messageText(tree), text);
+    for (const text of ['불고기', '오늘은 불고기를 먹고 싶어', '😀💖👍🏽🇰🇷1️⃣👨‍👩‍👧‍👦', '반가워요  🎵\n오늘도 좋아요 💖']) {
+      for (const width of [320, 390, 768]) {
+        windowWidth = width;
+        const tree = MessageBubble({
+          character: { id: '1', name: '캐릭터' },
+          message: { id: '1', sender, text, status: 'sent', voiceState: 'none', createdAt: '2026-11-06T00:00:00Z' },
+        });
+        assert.equal(messageText(tree), text);
+        const content = find(tree, node => node.type === Text && node.props.preserveEmoji);
+        assert.equal(content.props.textBreakStrategy, 'highQuality');
+        assert.equal(content.props.lineBreakStrategyIOS, 'hangul-word');
+        const bubble = find(tree, node => node.type === 'Button' && node.props.delayLongPress === 300);
+        const bubbleStyle = Object.assign({}, ...bubble.props.style.filter(Boolean));
+        assert.equal(bubbleStyle.flexShrink, 0);
+        assert.ok(bubbleStyle.maxWidth <= width - 122);
+      }
     }
   }
 });

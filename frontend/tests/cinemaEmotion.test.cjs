@@ -133,3 +133,71 @@ test('keyboard resize keeps backdrop framing while dialogue uses the available h
   assert.equal(backdrop(tree).height, 480);
   assert.equal(fade(tree).width, 320);
 });
+
+function portraitHarness(characterId) {
+  const slots = [];
+  let cursor = 0;
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = initial;
+      return [slots[index], value => { slots[index] = value; }];
+    },
+    useRef: initial => ({ current: initial }),
+    useEffect() {},
+  };
+  class AnimatedValue {
+    interpolate(config) { return config; }
+  }
+  const { CinemaCharacterPortrait } = compile('src/components/chat/CinemaCharacterPortrait.tsx', name => {
+    if (name === 'react') return React;
+    if (name === 'react-native') return {
+      View: 'View', Image: { resolveAssetSource: source => {
+        const png = fs.readFileSync(source);
+        return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+      } },
+      Animated: { Value: AnimatedValue, View: 'AnimatedPortrait' },
+      AppState: { currentState: 'active' }, AccessibilityInfo: {}, Easing: {},
+      StyleSheet: { create: value => value, absoluteFill: {} },
+    };
+    if (name === '@react-navigation/native') return { useIsFocused: () => true };
+    if (name.endsWith('/cinemaCharacters')) return assets;
+    if (name.endsWith('/cinemaFaceMotion')) return { getCinemaFaceMotion: () => ({}) };
+    if (name === './SpriteFacePortrait') return { SpriteFacePortrait: 'SpriteFacePortrait' };
+    throw new Error(name);
+  });
+  return (width, height, expression) => {
+    const render = () => {
+      cursor = 0;
+      const component = CinemaCharacterPortrait({ characterId, characterName: characterId, expression });
+      return component.type(component.props);
+    };
+    render().props.onLayout({ nativeEvent: { layout: { width, height } } });
+    return find(render(), node => node.type === 'AnimatedPortrait').props.style;
+  };
+}
+
+test('cinema portraits fit the frame and align to the bottom with extra space above on tall screens', () => {
+  for (const characterId of ['ayaa', 'komi', 'niah']) {
+    const render = portraitHarness(characterId);
+    const motion = assets.getCinemaPresentation(characterId).motion;
+    for (const expression of assets.CINEMA_EXPRESSION_KEYS.keys()) {
+      for (const [width, height] of [[320, 420], [390, 540], [400, 720], [430, 900], [800, 300]]) {
+        const style = render(width, height, expression);
+        const rise = Math.max(...style.transform[0].translateY.outputRange.map(value => -value));
+        assert.ok(style.top - rise >= 0, `${characterId}: head stays visible while breathing`);
+        assert.ok(Math.abs(style.top + style.height - height) < 0.001, `${characterId}: bottom stays aligned`);
+        assert.ok(style.left >= -0.001);
+        assert.ok(style.left + style.width <= width + 0.001);
+        assert.ok(Math.abs(style.width / style.height - 1024 / 1536) < 0.0001);
+        assert.ok(style.top >= motion.rise);
+      }
+      const tall = render(400, 720, expression);
+      const taller = render(400, 900, expression);
+      assert.equal(taller.height, tall.height);
+      assert.equal(taller.width, tall.width);
+      assert.equal(taller.top - tall.top, 180);
+    }
+  }
+});

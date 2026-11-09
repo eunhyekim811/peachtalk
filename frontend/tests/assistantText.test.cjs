@@ -36,10 +36,24 @@ test('screenshot empty JSON tail is hidden on AI messages while emotion is prese
   assert.equal(parseMessage(message(wrapped)).text,text);
 });
 
+test('empty text JSON tails are hidden on new and stored AI messages', () => {
+  const text = '떡볶이 국물에 김밥을 살짝 찍어 먹고 싶어.';
+  for (const tail of ['{"text":""}', '\n{ "text" : "" }', '\n{"text":""}\n{"oops":""}\n{"text":""}']) {
+    const result = parseMessage(message(text + tail));
+    assert.equal(result.text, text);
+    assert.equal(result.emotion, 'happy');
+    assert.equal(parseMessage(message(text + tail, 'user')).text, text + tail);
+  }
+  const wrapped = JSON.stringify({ text: text + '{"text":""}', emotion: 'happy' });
+  assert.equal(parseMessage(message(wrapped)).text, text);
+  assert.equal(parseMessage(message('{"text":""}')).text, '답변을 표시하지 못했어요. 다시 대화해 주세요.');
+});
+
 test('meaningful JSON, quoted examples, English words and user messages are preserved', () => {
   for (const text of ['오류 내용은 {"oops":"확인 필요"}', '예시는 \'{"oops":""}\'야.',
     '내가 잘못 봤네. ("oops!")', '주말(토요일)에 보자.', '{"another":""}',
-    '{"oops":""}\n그건 예시야.']) {
+    '{"oops":""}\n그건 예시야.', '{"text":""}\n그건 예시야.',
+    '예시는 \'{"text":""}\'야.', '데이터는 {"text":"예시 내용"}']) {
     assert.equal(parseMessage(message(text)).text,text);
   }
   const text='오늘은 반숙이 좋아.\n{"oops":""}';
