@@ -154,6 +154,7 @@ def collect_beyond_shortcut(
         log.warning("의미 검색을 못 해 최근 언급순으로 내려갑니다(관련도순 아님): %s", exc.message)
         if trace is not None:
             trace["path"] = "fallback"
+            trace["fallback_reason"] = exc.message[:120]  # 타임아웃·차단기 열림·설정 없음을 기록에서 구분한다(-306)
         return everything
     if trace is not None:
         trace["path"] = "semantic"

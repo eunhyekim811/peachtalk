@@ -12,15 +12,24 @@
   의미 검색에서 잠시 빠지는 쪽이 낫다. 비운 벡터를 채우는 백필은 후속.
   검색 쪽(질문 임베딩)은 비울 수 없으므로 503(MEMORY_EMBEDDING_UNAVAILABLE)으로 알린다.
 
-설정(app/core/config.py): EMBEDDING_MODEL, EMBEDDING_URL(비우면 GMS_BASE_URL + /embeddings), EMBEDDING_TIMEOUT_SECONDS.
-키는 GMS_API_KEY를 같이 쓴다. 키가 없으면 get_embedder()가 None을 돌려주고 서버는 임베딩 없이 뜬다.
+- 장애 때 비용(-306, 2026-11-09): -265 실측에서 질문 임베딩은 중앙값 0.5초·최대 1.4초였다. GMS가 응답하지 않는 장애면
+  채팅마다 시간 상한만큼 기다린 뒤에야 최근 언급순으로 내려가므로, 상한을 15초 → 5초로 낮추고 차단기(CircuitBreaker)를 둔다.
+  연속 N회(기본 3) 실패하면 T초(기본 60) 동안 호출하지 않고 바로 EmbeddingError를 내서, 장애 중 채팅이 임베딩에 쓰는 시간을
+  "처음 몇 번은 최대 5초, 그 뒤 60초마다 한 번 5초"로 묶는다. 대안으로 본 것: 재시도(장애 중 지연만 늘림), 비동기화(지연은
+  같고 루프만 안 막힘. 전략 §12 후속). 차단기가 열린 동안 저장되는 기억은 벡터가 비므로 백필(후속)이 메운다.
+
+설정(app/core/config.py): EMBEDDING_MODEL, EMBEDDING_URL(비우면 GMS_BASE_URL + /embeddings), EMBEDDING_TIMEOUT_SECONDS,
+EMBEDDING_BREAKER_FAILURES, EMBEDDING_BREAKER_OPEN_SECONDS. 키는 GMS_API_KEY를 같이 쓴다. 키가 없으면 get_embedder()가 None을
+돌려주고 서버는 임베딩 없이 뜬다.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from functools import lru_cache
-from typing import Protocol
+from typing import Callable, Protocol
 
 import httpx
 
@@ -50,22 +59,73 @@ class Embedder(Protocol):
         ...
 
 
+class CircuitBreaker:
+    """연속 실패가 쌓이면 잠시 호출을 건너뛰는 차단기 (-306).
+
+    상태 셋. 닫힘(정상 호출) → 연속 failures회 실패 → 열림(open_seconds 동안 allow()가 False) → 시간이 지나면 반열림
+    (한 번 시도 허용) → 성공이면 닫힘, 실패면 다시 열림. 프로세스 하나에 인스턴스 하나를 공유한다(get_embedder가 캐시).
+    clock은 테스트가 시간을 돌릴 수 있게 인자로 받는다(단조 시계).
+    """
+
+    def __init__(self, failures: int, open_seconds: float, clock: Callable[[], float] = time.monotonic) -> None:
+        if failures < 1 or open_seconds <= 0:
+            raise ValueError("failures는 1 이상, open_seconds는 0보다 커야 한다")
+        self.failures = failures
+        self.open_seconds = open_seconds
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._consecutive = 0
+        self._opened_until: float | None = None  # None이면 닫힘
+
+    @property
+    def is_open(self) -> bool:
+        with self._lock:
+            return self._opened_until is not None and self._clock() < self._opened_until
+
+    def allow(self) -> bool:
+        """지금 호출해도 되는가. 열림 시간이 지났으면 한 번 허용한다(반열림). 결과는 record_success/record_failure로 알린다."""
+        with self._lock:
+            if self._opened_until is None:
+                return True
+            return self._clock() >= self._opened_until
+
+    def remaining_seconds(self) -> float:
+        with self._lock:
+            if self._opened_until is None:
+                return 0.0
+            return max(0.0, self._opened_until - self._clock())
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._consecutive = 0
+            self._opened_until = None
+
+    def record_failure(self) -> None:
+        with self._lock:
+            self._consecutive += 1
+            if self._opened_until is not None or self._consecutive >= self.failures:
+                # 이미 열렸다가 반열림 시도가 실패했거나, 연속 실패가 문턱에 닿음 → (다시) 연다
+                self._opened_until = self._clock() + self.open_seconds
+
+
 class GmsEmbedder:
-    """GMS(OpenAI 호환 /embeddings) 호출. 키는 로그·오류 메시지에 찍지 않는다."""
+    """GMS(OpenAI 호환 /embeddings) 호출. 키는 로그·오류 메시지에 찍지 않는다. breaker를 주면 연속 실패 시 호출을 건너뛴다."""
 
     def __init__(
         self,
         api_key: str,
         url: str,
         model: str,
-        timeout: float = 15.0,
+        timeout: float = 5.0,
         client: httpx.Client | None = None,
+        breaker: CircuitBreaker | None = None,
     ) -> None:
         self.model = model
         self._api_key = api_key
         self._url = url
         self._timeout = timeout
         self._client = client or httpx.Client()
+        self.breaker = breaker
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -73,7 +133,22 @@ class GmsEmbedder:
         cleaned = [text.strip() for text in texts]
         if any(not text for text in cleaned):
             raise ValueError("빈 문장은 임베딩할 수 없습니다.")
+        if self.breaker is not None and not self.breaker.allow():
+            raise EmbeddingError(
+                f"임베딩 차단기 열림: 연속 {self.breaker.failures}회 실패해 {self.breaker.remaining_seconds():.0f}초 뒤에 다시 시도합니다."
+            )
+        try:
+            vectors = self._call(cleaned)
+        except EmbeddingError:
+            if self.breaker is not None:
+                self.breaker.record_failure()
+            raise
+        if self.breaker is not None:
+            self.breaker.record_success()
+        return vectors
 
+    def _call(self, cleaned: list[str]) -> list[list[float]]:
+        """HTTP 호출과 응답 검증. 실패는 전부 EmbeddingError(제공자 쪽 문제)로, 차단기가 세는 단위다."""
         try:
             response = self._client.post(
                 self._url,
@@ -117,9 +192,13 @@ def get_embedder() -> GmsEmbedder | None:
         log.warning("GMS_API_KEY가 없어 임베딩 없이 동작합니다. 의미 검색 결과는 비어 있게 됩니다.")
         return None
     base_url = (settings.gms_base_url or DEFAULT_GMS_BASE_URL).rstrip("/")
+    breaker = None
+    if settings.embedding_breaker_failures > 0:
+        breaker = CircuitBreaker(settings.embedding_breaker_failures, settings.embedding_breaker_open_seconds)
     return GmsEmbedder(
         api_key=settings.gms_api_key.get_secret_value(),
         url=settings.embedding_url or f"{base_url}/embeddings",
         model=settings.embedding_model,
         timeout=settings.embedding_timeout_seconds,
+        breaker=breaker,
     )
