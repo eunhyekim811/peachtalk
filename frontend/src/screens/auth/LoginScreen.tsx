@@ -17,6 +17,8 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { AuthCopyright, AuthLogo } from '../../components/auth/AuthBrand';
+import { FieldError } from '../../components/common/FieldError';
+import { AUTH_LIMITS, validateEmail, validateLoginPassword } from '../../utils/authValidation';
 
 export const LoginScreen: React.FC = () => {
   const { login } = useApp();
@@ -28,8 +30,30 @@ export const LoginScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  // 로그인 실패(401 등) 같은 서버 오류는 칸이 아니라 버튼 위에 보여 준다
   const [errorMessage, setErrorMessage] = useState('');
   const [showPasswordHelp, setShowPasswordHelp] = useState(false);
+  // 칸 아래 오류는 그 칸에 한 번이라도 입력한 뒤부터 보여 준다 (S15P31C109-300)
+  const [touched, setTouched] = useState({ email: false, password: false });
+
+  // 이메일은 가입과 같은 규칙, 비밀번호는 비어 있는지만 본다 (서버 LoginRequest와 같음)
+  const errors = { email: validateEmail(email), password: validateLoginPassword(password) };
+  const formValid = !errors.email && !errors.password;
+  const shown = {
+    email: touched.email ? errors.email : '',
+    password: touched.password ? errors.password : '',
+  };
+
+  const handleEmailChange = (value: string) => {
+    setEmail(value);
+    setErrorMessage('');
+    if (!touched.email) setTouched((previous) => ({ ...previous, email: true }));
+  };
+  const handlePasswordChange = (value: string) => {
+    setPassword(value);
+    setErrorMessage('');
+    if (!touched.password) setTouched((previous) => ({ ...previous, password: true }));
+  };
 
   const submitLogin = async (loginEmail: string, loginPassword: string) => {
     if (isSubmitting.current) return;
@@ -46,13 +70,10 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
+  // 버튼은 칸이 모두 맞을 때만 켜진다. 키보드의 이동 버튼으로 들어오면 두 칸의 오류를 보여 주고 멈춘다
   const handleLogin = async () => {
-    if (!email.trim() || !password.trim()) {
-      setErrorMessage('이메일과 비밀번호를 모두 입력해주세요.');
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setErrorMessage('올바른 이메일 형식을 입력해주세요.');
+    if (!formValid) {
+      setTouched({ email: true, password: true });
       return;
     }
     await submitLogin(email.trim(), password);
@@ -74,14 +95,15 @@ export const LoginScreen: React.FC = () => {
             <Text style={styles.title} accessibilityRole="header">로그인</Text>
 
             <Text style={styles.inputLabel}>이메일</Text>
-            <View style={styles.inputWrapper}>
+            <View style={[styles.inputWrapper, shown.email ? styles.inputWrapperError : null]}>
               <TextInput
                 style={styles.textInput}
                 placeholder="이메일을 입력해 주세요"
                 placeholderTextColor={colors.textMuted}
                 accessibilityLabel="이메일"
                 value={email}
-                onChangeText={(value) => { setEmail(value); setErrorMessage(''); }}
+                onChangeText={handleEmailChange}
+                maxLength={AUTH_LIMITS.emailMax}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -93,9 +115,10 @@ export const LoginScreen: React.FC = () => {
                 editable={!isLoading}
               />
             </View>
+            <FieldError message={shown.email} />
 
             <Text style={[styles.inputLabel, styles.passwordLabel]}>비밀번호</Text>
-            <View style={styles.inputWrapper}>
+            <View style={[styles.inputWrapper, shown.password ? styles.inputWrapperError : null]}>
               <TextInput
                 ref={passwordInput}
                 style={styles.textInput}
@@ -103,7 +126,8 @@ export const LoginScreen: React.FC = () => {
                 placeholderTextColor={colors.textMuted}
                 accessibilityLabel="비밀번호"
                 value={password}
-                onChangeText={(value) => { setPassword(value); setErrorMessage(''); }}
+                onChangeText={handlePasswordChange}
+                maxLength={AUTH_LIMITS.passwordMax}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -123,6 +147,7 @@ export const LoginScreen: React.FC = () => {
                 <Icon name={showPassword ? 'eye-off' : 'eye'} size={22} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
+            <FieldError message={shown.password} />
 
             <TouchableOpacity
               style={styles.forgotPassword}
@@ -144,6 +169,7 @@ export const LoginScreen: React.FC = () => {
               title="로그인"
               onPress={handleLogin}
               isLoading={isLoading}
+              disabled={!formValid}
               size="lg"
               style={styles.loginButton}
               textStyle={styles.loginButtonText}
@@ -223,6 +249,7 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.lg,
     paddingRight: spacing.xs,
   },
+  inputWrapperError: { borderColor: colors.error },
   textInput: {
     flex: 1,
     minWidth: 0,
