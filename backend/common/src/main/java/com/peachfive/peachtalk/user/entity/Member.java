@@ -64,6 +64,15 @@ public class Member {
     @Column(name = "withdrawal_reason", length = 200)
     private String withdrawalReason;
 
+    // 알림 설정 (S15P31C109-280). 둘 다 기본 켜짐
+    // push_enabled(V16): "새 메시지 수신 알림". 끄면 선제발화 메시지는 저장되지만 푸시만 보내지 않는다
+    @Column(name = "push_enabled", nullable = false)
+    private boolean pushEnabled;
+
+    // proactive_enabled(V15): "캐릭터 선제 발화 알림". 끄면 배치 스캔에서 빠져 선제발화 메시지 자체를 만들지 않는다
+    @Column(name = "proactive_enabled", nullable = false)
+    private boolean proactiveEnabled;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
@@ -84,6 +93,8 @@ public class Member {
         this.statusMessage = blankToNull(statusMessage);
         this.role = MemberRole.MEMBER;
         this.status = MemberStatus.ACTIVE;
+        this.pushEnabled = true;
+        this.proactiveEnabled = true;
         this.createdAt = OffsetDateTime.now();
         this.updatedAt = this.createdAt;
     }
@@ -134,6 +145,16 @@ public class Member {
         this.withdrawalReason = blankToNull(reason);
     }
 
+    // 알림 설정 수정. null인 값은 바꾸지 않는다 (PATCH)
+    public void changeNotificationSettings(Boolean pushEnabled, Boolean proactiveEnabled) {
+        if (pushEnabled != null) {
+            this.pushEnabled = pushEnabled;
+        }
+        if (proactiveEnabled != null) {
+            this.proactiveEnabled = proactiveEnabled;
+        }
+    }
+
     public boolean isSuspended() {
         return status == MemberStatus.SUSPENDED;
     }
@@ -159,6 +180,8 @@ public class Member {
     public MemberStatus getStatus() { return status; }
     public OffsetDateTime getWithdrawnAt() { return withdrawnAt; }
     public String getWithdrawalReason() { return withdrawalReason; }
+    public boolean isPushEnabled() { return pushEnabled; }
+    public boolean isProactiveEnabled() { return proactiveEnabled; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
 }
