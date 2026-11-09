@@ -29,6 +29,7 @@ import { MessageBubble } from '../../components/common/MessageBubble';
 import { SlideDownNotice } from '../../components/common/SlideDownNotice';
 import { ChatInput } from '../../components/common/ChatInput';
 import { Icon } from '../../components/common/Icon';
+import { CinemaBgmButton } from '../../components/chat/CinemaBgmButton';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
 import { showNotice } from '../../state/noticeStore';
@@ -92,6 +93,8 @@ const ChatRoomContent: React.FC = () => {
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'chat' | 'cinema'>('chat');
   const isCinema = viewMode === 'cinema';
+  const cinemaHeaderRef = useRef<View>(null);
+  const [cinemaMenuTop, setCinemaMenuTop] = useState<number | null>(null);
 
   // 모달 및 메뉴 상태
   const [isSearchVisible, setIsSearchVisible] = useState(false);
@@ -439,6 +442,17 @@ const ChatRoomContent: React.FC = () => {
     }
   };
 
+  const openRoomSettings = () => {
+    Keyboard.dismiss();
+    navigation.navigate('ChatRoomSettings', { characterId: character.id });
+  };
+
+  const openCinemaMenu = () => {
+    Keyboard.dismiss();
+    setCinemaMenuTop(0);
+    cinemaHeaderRef.current?.measureInWindow((_x, y, _width, height) => setCinemaMenuTop(y + height));
+  };
+
   // 음성 듣기 요청
   const handlePlayAudio = async (msg: ChatMessage) => {
     try { await chatService.requestAudioUrl(character.id, msg.id); }
@@ -449,10 +463,15 @@ const ChatRoomContent: React.FC = () => {
     <KeyboardScreen
       style={styles.container}
     >
-      <View onTouchStart={isCinema ? () => Keyboard.dismiss() : undefined}>
+      <View ref={cinemaHeaderRef} collapsable={false} onTouchStart={isCinema ? () => Keyboard.dismiss() : undefined}>
         <AppHeader
         compact
         title={roomSettings.roomName}
+        titleAccessory={isCinema ? (
+          <CinemaBgmButton characterId={character.id} menuVisible={cinemaMenuTop !== null}
+            menuTop={cinemaMenuTop ?? 0} onCloseMenu={() => setCinemaMenuTop(null)}
+            onOpenRoomSettings={openRoomSettings} />
+        ) : undefined}
         textColor={colors.chatTitle}
         backgroundColor={colors.backgroundSecondary}
         onBack={() => navigation.goBack()}
@@ -471,12 +490,9 @@ const ChatRoomContent: React.FC = () => {
             accessibilityLabel: '대화 검색',
           },
           {
-            icon: 'settings',
-            onPress: () => {
-              Keyboard.dismiss();
-              navigation.navigate('ChatRoomSettings', { characterId: character.id });
-            },
-            accessibilityLabel: '채팅방 설정',
+            icon: isCinema ? 'more-vertical' : 'settings',
+            onPress: isCinema ? openCinemaMenu : openRoomSettings,
+            accessibilityLabel: isCinema ? '시네마 더보기' : '채팅방 설정',
           },
         ]}
       />

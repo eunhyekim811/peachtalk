@@ -268,12 +268,16 @@ async function main() {
   actions[0].onPress();
   assert.ok(find(renderScreen(), 'CinemaChatView'));
   actions = find(renderScreen(), 'AppHeader').props.rightActions;
-  assert.deepEqual(actions.map(action => action.icon), ['chat', 'search', 'settings']);
+  assert.deepEqual(actions.map(action => action.icon), ['chat', 'search', 'more-vertical']);
   assert.equal(actions[0].accessibilityLabel, '채팅 버전으로 전환');
   actions[1].onPress();
   assert.equal(find(renderScreen(), 'ChatSearchModal').props.visible, true);
   find(renderScreen(), 'ChatSearchModal').props.onClose();
   actions[2].onPress();
+  const cinemaBgm = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(cinemaBgm.props.menuVisible, true);
+  cinemaBgm.props.onCloseMenu();
+  cinemaBgm.props.onOpenRoomSettings();
   assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: 'komi' }]]);
   actions[0].onPress();
   assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(message => message.id), beforeSwitch);
