@@ -1,7 +1,9 @@
 import { Text } from './AppText';
 import React, { useState } from 'react';
 import { View, StyleSheet, Image, ImageSourcePropType } from 'react-native';
+import { Image as RemoteImage } from 'expo-image';
 import { colors } from '../../theme/colors';
+import { useAuthImageSource } from '../../state/useAuthImageSource';
 import { Icon } from './Icon';
 
 interface AvatarProps {
@@ -29,8 +31,12 @@ export const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const borderRadius = size / 2;
   const initial = name ? name.trim().charAt(0).toUpperCase() : '';
-  const sourceKey = imageSource || imageUrl;
-  const [failedSource, setFailedSource] = useState<typeof sourceKey>(null);
+  // 서버 회원 이미지(/api/images/...)면 로그인 토큰이 붙는다 (S15P31C109-319). imageSource가 있으면 그쪽이 우선
+  const remoteSource = useAuthImageSource(imageSource ? null : imageUrl);
+  const source = imageSource || remoteSource;
+  // 실패한 source를 기억해 기본 이미지로 바꾼다. 토큰이 재발급되면 source가 새 값이 되어 다시 시도한다
+  const [failedSource, setFailedSource] = useState<typeof source>(undefined);
+  const imageStyle = { width: size, height: size, borderRadius };
 
   return (
     <View style={[styles.container, { width: size, height: size }]}>
@@ -45,12 +51,20 @@ export const Avatar: React.FC<AvatarProps> = ({
           },
         ]}
       >
-        {sourceKey && sourceKey !== failedSource ? (
+        {imageSource && imageSource !== failedSource ? (
           <Image
-            source={imageSource || { uri: imageUrl! }}
-            style={{ width: size, height: size, borderRadius }}
+            source={imageSource}
+            style={imageStyle}
             resizeMode="cover"
-            onError={() => setFailedSource(sourceKey)}
+            onError={() => setFailedSource(imageSource)}
+          />
+        ) : remoteSource && remoteSource !== failedSource ? (
+          // 서버 주소 이미지는 expo-image로 그린다. react-native Image는 Expo Go Android에서 headers를 싣지 않는다
+          <RemoteImage
+            source={remoteSource}
+            style={imageStyle}
+            contentFit="cover"
+            onError={() => setFailedSource(remoteSource)}
           />
         ) : isUserPlaceholder ? (
           <Icon name="user" size={size * 0.52} color="#FFFFFF" strokeWidth={1.8} />

@@ -1,8 +1,8 @@
 import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
+import { Image as RemoteImage } from 'expo-image';
 import {
-  Image,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -21,6 +21,8 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { Avatar } from '../../components/common/Avatar';
 import { Icon } from '../../components/common/Icon';
 import { showNotice } from '../../state/noticeStore';
+import { useAuthImageSource } from '../../state/useAuthImageSource';
+import type { RemoteImageSource } from '../../services/authImage';
 import { FieldError } from '../../components/common/FieldError';
 import { AUTH_LIMITS, validateNickname } from '../../utils/authValidation';
 
@@ -31,6 +33,10 @@ export const ProfileEditScreen: React.FC = () => {
   const [statusMessage, setStatusMessage] = useState(user.statusMessage);
   const [avatarImageUri, setAvatarImageUri] = useState(user.avatarImageUri || null);
   const [backgroundImageUri, setBackgroundImageUri] = useState(user.backgroundImageUri || null);
+  // 서버 배경 이미지면 로그인 토큰이 붙는다. 새로 고른 기기 사진(file://)은 그대로 (S15P31C109-319)
+  const backgroundSource = useAuthImageSource(backgroundImageUri);
+  // 불러오지 못하면 기본 배경색을 보여 준다. 토큰이 재발급되면 다시 시도한다
+  const [failedBackground, setFailedBackground] = useState<RemoteImageSource>();
   const [isSaving, setIsSaving] = useState(false);
   // 닉네임 칸을 한 번이라도 고친 뒤부터 규칙 오류를 보여 준다 (S15P31C109-300)
   const [nameTouched, setNameTouched] = useState(false);
@@ -100,8 +106,10 @@ export const ProfileEditScreen: React.FC = () => {
       />
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={[styles.cover, { backgroundColor: user.avatarBgColor || colors.backgroundTertiary }]}>
-          {backgroundImageUri ? (
-            <Image source={{ uri: backgroundImageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          {backgroundSource && backgroundSource !== failedBackground ? (
+            // expo-image: 서버 배경 이미지에 로그인 헤더를 실어 보낸다 (react-native Image는 Expo Go Android에서 헤더를 싣지 않음)
+            <RemoteImage source={backgroundSource} style={StyleSheet.absoluteFill} contentFit="cover"
+              onError={() => setFailedBackground(backgroundSource)} />
           ) : null}
           <TouchableOpacity
             style={styles.coverCamera}
