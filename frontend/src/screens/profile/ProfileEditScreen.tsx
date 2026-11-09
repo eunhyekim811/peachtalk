@@ -13,6 +13,7 @@ import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { pickProfileImage } from '../../services/profileImageService';
 import type { ProfileImageKind } from '../../services/profileImageService';
+import { ApiError } from '../../services/apiClient';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -28,6 +29,13 @@ export const ProfileEditScreen: React.FC = () => {
   const [avatarImageUri, setAvatarImageUri] = useState(user.avatarImageUri || null);
   const [backgroundImageUri, setBackgroundImageUri] = useState(user.backgroundImageUri || null);
   const [isSaving, setIsSaving] = useState(false);
+  // 서버가 닉네임을 거부한 경우(가드레일 차단 NICKNAME_NOT_ALLOWED) 닉네임 칸 아래에 따로 보여 준다. S15P31C109-303
+  const [nicknameError, setNicknameError] = useState('');
+
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (nicknameError) setNicknameError('');
+  };
 
   const choosePhoto = async (kind: ProfileImageKind) => {
     try {
@@ -45,6 +53,7 @@ export const ProfileEditScreen: React.FC = () => {
       alert('닉네임은 2~12자로 입력해주세요.');
       return;
     }
+    setNicknameError('');
     setIsSaving(true);
     try {
       await updateUserProfile({
@@ -55,6 +64,10 @@ export const ProfileEditScreen: React.FC = () => {
       });
       navigation.goBack();
     } catch (err: any) {
+      if (err instanceof ApiError && err.code === 'NICKNAME_NOT_ALLOWED') {
+        setNicknameError(err.message);
+        return;
+      }
       alert(err?.message || '프로필 저장에 실패했습니다.');
     } finally {
       setIsSaving(false);
@@ -114,12 +127,18 @@ export const ProfileEditScreen: React.FC = () => {
               <TextInput
                 style={styles.fieldInput}
                 value={name}
-                onChangeText={setName}
+                onChangeText={handleNameChange}
                 placeholder="닉네임을 입력해주세요."
                 placeholderTextColor={colors.textMuted}
                 maxLength={12}
                 accessibilityLabel="닉네임 입력"
               />
+              {nicknameError ? (
+                <View style={styles.fieldErrorRow}>
+                  <Icon name="alert" size={14} color={colors.error} />
+                  <Text style={styles.fieldError}>{nicknameError}</Text>
+                </View>
+              ) : null}
             </View>
             <View style={styles.fieldRow}>
               <Text style={styles.fieldLabel}>상태 메시지</Text>
@@ -192,6 +211,8 @@ const styles = StyleSheet.create({
   fieldInput: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium, paddingVertical: 0 },
   fieldValue: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
   fieldHint: { color: colors.textMuted, fontSize: fontSize.xs, marginTop: 12 },
+  fieldErrorRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
+  fieldError: { color: colors.error, fontSize: fontSize.xs, marginLeft: 4 },
 });
 
 export default ProfileEditScreen;
