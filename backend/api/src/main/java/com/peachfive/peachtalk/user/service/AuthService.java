@@ -53,11 +53,12 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final SubscriptionService subscriptionService;
     private final MemberImageService memberImageService;
+    private final AiGuardrailClient aiGuardrailClient;
 
     public AuthService(MemberRepository memberRepository, MemberConsentRepository memberConsentRepository,
                        PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
                        RefreshTokenService refreshTokenService, SubscriptionService subscriptionService,
-                       MemberImageService memberImageService) {
+                       MemberImageService memberImageService, AiGuardrailClient aiGuardrailClient) {
         this.memberRepository = memberRepository;
         this.memberConsentRepository = memberConsentRepository;
         this.passwordEncoder = passwordEncoder;
@@ -65,6 +66,7 @@ public class AuthService {
         this.refreshTokenService = refreshTokenService;
         this.subscriptionService = subscriptionService;
         this.memberImageService = memberImageService;
+        this.aiGuardrailClient = aiGuardrailClient;
     }
 
     // 회원가입: 회원·약관 동의·Free 구독·이미지(선택)를 한 트랜잭션에 저장하고 바로 로그인 상태로 만든다
@@ -84,6 +86,11 @@ public class AuthService {
         }
         if (memberRepository.existsByNicknameAndStatusNot(request.nickname(), MemberStatus.WITHDRAWN)) {
             throw new BusinessException(ErrorCode.NICKNAME_ALREADY_EXISTS);
+        }
+        // 닉네임은 채팅 프롬프트에 들어간다. 형식·중복 검사를 통과한 뒤에만 검사해 GMS 호출을 줄인다 (S15P31C109-303)
+        // 검사 서버 장애·시간 초과는 통과로 처리된다 (AiGuardrailClient)
+        if (aiGuardrailClient.isBlocked(request.nickname())) {
+            throw new BusinessException(ErrorCode.NICKNAME_NOT_ALLOWED);
         }
 
         Member member = saveMember(new Member(request.email(), passwordEncoder.encode(request.password()),

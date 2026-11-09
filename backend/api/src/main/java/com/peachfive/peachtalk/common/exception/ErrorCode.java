@@ -22,6 +22,9 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     NICKNAME_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
+    // 가드레일 입력 검사에서 차단된 닉네임 (가입·닉네임 수정, S15P31C109-303)
+    // 가드레일의 판정 사유·공지는 앱에 보내지 않고 이 문구만 보낸다
+    NICKNAME_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "사용할 수 없는 닉네임이에요."),
     FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "이미지 용량이 초과되었습니다."),
     INVALID_FILE_TYPE(HttpStatus.UNPROCESSABLE_CONTENT, "허용되지 않는 파일 형식입니다."),
     // 탈퇴 비밀번호 확인 실패. 401이 아닌 400: 401은 앱이 로그인 만료로 보고 로그인 화면으로 보낸다
