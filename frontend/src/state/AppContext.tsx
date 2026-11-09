@@ -54,7 +54,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const applyCharacters = (list: Character[]) => {
     setChatRoomSettings((previous) => Object.fromEntries(list.map(({ id, name }) => [id, Object.prototype.hasOwnProperty.call(previous, id) ? previous[id] : {
-      roomName: `${name}와의 하루`, nicknameEnabled: false, nickname: '',
+      roomName: `${name}와의 대화방`, nicknameEnabled: false, nickname: '',
       backgroundColor: colors.chatBackground, backgroundImageUri: null,
     }])));
     setCharacters(list);

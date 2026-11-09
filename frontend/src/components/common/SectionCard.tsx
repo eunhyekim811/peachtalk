@@ -1,6 +1,6 @@
 import { Text } from './AppText';
 import React, { ReactNode } from 'react';
-import { View, StyleSheet, ViewStyle } from 'react-native';
+import { View, StyleSheet, ViewStyle, TextStyle } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -10,7 +10,10 @@ interface SectionCardProps {
   subtitle?: string;
   children: ReactNode;
   style?: ViewStyle;
+  cardStyle?: ViewStyle;
+  titleStyle?: TextStyle;
   contentPadding?: boolean;
+  bordered?: boolean;
 }
 
 export const SectionCard: React.FC<SectionCardProps> = ({
@@ -18,17 +21,20 @@ export const SectionCard: React.FC<SectionCardProps> = ({
   subtitle,
   children,
   style,
+  cardStyle,
+  titleStyle,
   contentPadding = false,
+  bordered = true,
 }) => {
   return (
     <View style={[styles.wrapper, style]}>
       {title && (
         <View style={styles.header}>
-          <Text style={styles.title}>{title}</Text>
+          <Text style={[styles.title, titleStyle]}>{title}</Text>
           {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
         </View>
       )}
-      <View style={[styles.card, contentPadding && styles.padding]}>
+      <View style={[styles.card, bordered && styles.border, contentPadding && styles.padding, cardStyle]}>
         {children}
       </View>
     </View>
@@ -62,6 +68,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderRadius: 16,
     overflow: 'hidden',
+  },
+  border: {
     borderWidth: 1,
     borderColor: colors.borderLight,
   },

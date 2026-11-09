@@ -14,15 +14,16 @@ export function CinemaCharacterPortrait(props: PortraitProps) {
   return presentation ? <AnimatedCinemaPortrait {...props} presentation={presentation} /> : null;
 }
 
-function AnimatedCinemaPortrait({ characterId, characterName, expression, reactionKey, presentation }: PortraitProps & { presentation: CinemaPresentation }) {
+function AnimatedCinemaPortrait({ characterId, characterName, expression, presentation }: PortraitProps & { presentation: CinemaPresentation }) {
   const motion = presentation.motion;
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const [reduceMotion, setReduceMotion] = useState(true);
   const [active, setActive] = useState(AppState.currentState === 'active');
   const focused = useIsFocused();
   const breath = useRef(new Animated.Value(0)).current;
-  const nod = useRef(new Animated.Value(0)).current;
-  const lastReaction = useRef(reactionKey);
+  // 바운스 효과 보류. 활성화 시 reactionKey를 위 매개변수에도 추가한다.
+  // const nod = useRef(new Animated.Value(0)).current;
+  // const lastReaction = useRef(reactionKey);
 
   useEffect(() => {
     let mounted = true;
@@ -48,6 +49,7 @@ function AnimatedCinemaPortrait({ characterId, characterName, expression, reacti
     return () => { idle.stop(); breath.setValue(0); };
   }, [active, focused, reduceMotion, breath, motion]);
 
+  /* 바운스 효과 보류
   useEffect(() => {
     const changed = reactionKey !== lastReaction.current;
     lastReaction.current = reactionKey;
@@ -60,12 +62,14 @@ function AnimatedCinemaPortrait({ characterId, characterName, expression, reacti
     reaction.start();
     return () => { reaction.stop(); nod.setValue(0); };
   }, [reactionKey, active, focused, reduceMotion, nod]);
+  */
 
   const index = Number.isFinite(expression) ? Math.max(0, Math.min(4, Math.floor(expression))) : 0;
   const source = presentation.portraits[CINEMA_EXPRESSION_KEYS[index]];
   const size = Image.resolveAssetSource(source);
   // 하단 끝은 유지하고 비율대로 확대해 얼굴을 위로 올린다.
   const lift = 48;
+  // const bounceHeight = 4;
   const baseHeight = frame.width * 1.04 * size.height / size.width;
   const height = baseHeight + lift;
   const width = height * size.width / size.height;
@@ -78,6 +82,7 @@ function AnimatedCinemaPortrait({ characterId, characterName, expression, reacti
       {frame.width > 0 && <Animated.View style={{ position: 'absolute', width, height, top,
         left: (frame.width - width) / 2, transform: [
           { translateY: breath.interpolate({ inputRange: [0, 1], outputRange: [0, -motion.rise] }) },
+          // { translateY: nod.interpolate({ inputRange: [0, 1], outputRange: [0, -bounceHeight] }) },
         ] }}>
         <View style={styles.image}>{getCinemaFaceMotion(characterId) ? <SpriteFacePortrait characterId={characterId} expression={index} motionEnabled={!reduceMotion && active && focused} /> : <Image source={source} resizeMode="contain" accessible={false} style={styles.image} />}</View>
       </Animated.View>}

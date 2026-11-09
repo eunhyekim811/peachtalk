@@ -29,7 +29,6 @@ export const MoreScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>MORE</Text>
             <TouchableOpacity
               style={styles.settingsButton}
               onPress={() => navigation.navigate('Settings')}
@@ -98,13 +97,7 @@ const styles = StyleSheet.create({
     minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitle: {
-    color: colors.textPrimary,
-    fontSize: 36,
-    fontWeight: '800',
-    letterSpacing: -1,
+    justifyContent: 'flex-end',
   },
   settingsButton: {
     width: 44,

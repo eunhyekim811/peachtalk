@@ -5,10 +5,12 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './state/AppContext';
+import { NoticeProvider } from './state/NoticeContext';
 import { AppNavigator } from './navigation/AppNavigator';
 import { colors } from './theme/colors';
 import { AuthBackground } from './components/auth/AuthBrand';
 import { StartupScreen } from './screens/auth/StartupScreen';
+import { NoticeHost } from './components/common/NoticeHost';
 import { pushService } from './services/pushService';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -47,6 +49,7 @@ function AppContent() {
           )}
         </View>
       </SafeAreaView>
+      <NoticeHost />
     </View>
   );
 }
@@ -55,7 +58,10 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AppProvider>
-        <AppContent />
+        {/* 앱 테마 안내창·짧은 안내 (기본 alert 대신, S15P31C109-307) */}
+        <NoticeProvider>
+          <AppContent />
+        </NoticeProvider>
       </AppProvider>
     </SafeAreaProvider>
   );
