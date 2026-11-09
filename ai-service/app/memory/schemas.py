@@ -29,6 +29,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 MemoryKind = Literal["schedule", "preference", "fact", "episode"]
 CandidateAction = Literal["create", "correct", "cancel", "done", "delete"]
 ContextStatus = Literal["ok", "empty", "unavailable"]
+# 선제발화 직전 확인 결과 (-81). ready: 말 걸어도 됨 / stale: 계획의 일정이 더는 유효하지 않음 / hold: 기억 처리 중 / unavailable: DB 장애
+ProactiveStatus = Literal["ready", "stale", "hold", "unavailable"]
 VersionStatus = Literal["current", "superseded"]
 EventState = Literal["scheduled", "cancelled", "done"]
 EvidenceRole = Literal["user", "assistant"]
@@ -417,6 +419,41 @@ class MemoryEventList(BaseModel):
     user_id: int
     character_id: int
     facts: list[MemoryFact] = Field(default_factory=list)
+
+
+class MemorySchedules(BaseModel):
+    """선제발화 계획용 예정 일정 목록 (S15P31C109-81). 배치가 SCHEDULE 트리거 계획을 세울 때 쓴다.
+
+    current·scheduled·삭제 안 된 일정만, 날짜 → 시각(없음이 먼저) 순. 취소·완료된 일정은 없다. 없으면 빈 목록(200)이다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int
+    character_id: int
+    from_date: date = Field(description="조회 기간 시작(포함). 기본은 서비스 시간대의 오늘")
+    to_date: date = Field(description="조회 기간 끝(포함). 기본은 시작 + 7일")
+    facts: list[MemoryFact] = Field(default_factory=list, description="version_id는 발화 직전 최신성 재확인에 쓴다")
+
+
+class ProactiveCheck(BaseModel):
+    """선제발화 직전 확인 결과 (S15P31C109-81, 전략 §6.4). /proactive(-305)가 생성 전에 부른다.
+
+    ready일 때만 facts가 올 수 있다(시간 창의 예정 일정. 없으면 빈 목록이어도 ready). 나머지 상태는 facts가 비어 있고
+    reason에 이유가 있다. hold·stale·unavailable이면 /proactive는 SKIP으로 답한다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: ProactiveStatus
+    reason: str | None = Field(default=None, description="ready가 아닐 때 이유. SKIP의 reason으로 그대로 써도 된다")
+    user_id: int
+    character_id: int
+    facts: list[MemoryFact] = Field(default_factory=list, description="프롬프트에 넣을 예정 일정(선제발화 경로 조회 결과)")
+    unfinished_jobs: bool = Field(description="같은 범위에 done이 아닌 기억 작업이 있는가")
+    pending_review: bool = Field(description="같은 범위에 보류 중인 사건이 있는가")
+    version_fresh: bool | None = Field(default=None, description="version_id를 줬을 때만. 아직 current·scheduled인가")
+    checked_at: datetime = Field(description="확인 시각(시간대 포함). 이 뒤에 들어온 메시지는 반영되지 않았다")
 
 
 class MemoryVersionItem(BaseModel):

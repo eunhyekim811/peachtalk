@@ -306,6 +306,8 @@ query 없는 호출은 시간 창의 `scheduled`만 가까운 순으로 돌려�
 
 버전 재확인만으로는 "취소됐어"가 아직 작업에 머물러 있을 때를 못 잡는다. 그래서 둘째 조건이 있다. 확인 직후 새 메시지가 들어오는 틈은 FastAPI 혼자 못 막고, 접수·등록·발송 결정의 순서를 배치 연동 계약(오양호)으로 정한다.
 
+구현(-81, 2026-11-09): `app/memory/proactive.py`. 계획용 일정 조회 `list_schedules`(`GET /memory/schedules`)와 발화 직전 확인 `check_proactive`(`GET /memory/proactive-check`). 결과는 ready·stale(버전이 더는 current·scheduled 아님)·hold(끝나지 않은 작업 또는 보류 사건)·unavailable이며 stale을 hold보다 먼저 본다. 배치 쪽은 Redis 잠금 `chat:lock:{conversationId}`을 잡은 채 `/proactive`를 부르는 것으로 틈을 막기로 했다(-279). 계약은 `memory-context-contract.md` 12절.
+
 ## 7. 아키텍처 v3·-119와의 정합, -85 확인 결과
 
 | v3·-119 전제 | 이 설계에서 |

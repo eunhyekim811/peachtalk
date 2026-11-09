@@ -4,13 +4,14 @@
 입출력 형식은 schemas.py, 처리 로직은 service.py에 둔다. 라우터는 값을 꺼내 넘기기만 한다.
 """
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
-from app.memory import context, extraction, service
+from app.memory import context, extraction, proactive, service
 from app.memory.embedding import Embedder, get_embedder
 from app.memory.llm import MemoryLlm, get_extract_llm, get_gate_llm
 from app.memory.schemas import (
@@ -25,6 +26,8 @@ from app.memory.schemas import (
     MemoryEventHistory,
     MemoryEventList,
     MemoryFact,
+    MemorySchedules,
+    ProactiveCheck,
 )
 
 router = APIRouter()
@@ -61,6 +64,36 @@ def get_context(
     """
     request = ContextRequest(user_id=user_id, character_id=character_id, query=query, max_items=max_items, max_chars=max_chars)
     return context.get_context(session, request, embedder=embedder)
+
+
+@router.get("/schedules", responses={422: {"description": "to가 from보다 앞섬"}})
+def list_schedules(
+    user_id: UserId,
+    character_id: CharacterId,
+    session: SessionDep,
+    from_date: Annotated[date | None, Query(alias="from", description="기간 시작(포함). 기본 오늘")] = None,
+    to_date: Annotated[date | None, Query(alias="to", description="기간 끝(포함). 기본 시작 + 7일")] = None,
+) -> MemorySchedules:
+    """선제발화 계획용 예정 일정 목록 (S15P31C109-81). 배치 서버가 SCHEDULE 트리거 계획을 세울 때 부른다.
+
+    current·scheduled·삭제 안 된 일정만 날짜·시각 순. 없으면 빈 목록(200). DB 장애는 503 DB_UNAVAILABLE.
+    """
+    return proactive.list_schedules(session, user_id, character_id, from_date, to_date)
+
+
+@router.get("/proactive-check")
+def proactive_check(
+    user_id: UserId,
+    character_id: CharacterId,
+    session: SessionDep,
+    version_id: Annotated[int | None, Query(gt=0, description="계획이 근거로 삼은 일정의 version_id. 주면 최신성도 본다")] = None,
+) -> ProactiveCheck:
+    """선제발화 직전 확인 (S15P31C109-81). /proactive(-305)는 같은 프로세스라 함수(proactive.check_proactive)를 직접 부르고,
+    이 주소는 배치·디버깅용이다.
+
+    ready / stale(일정이 더는 유효하지 않음) / hold(기억 처리 중) / unavailable(DB 장애). DB 장애도 200이며 status로 구분한다.
+    """
+    return proactive.check_proactive(session, user_id, character_id, version_id)
 
 
 @router.post("/events", status_code=status.HTTP_201_CREATED)
