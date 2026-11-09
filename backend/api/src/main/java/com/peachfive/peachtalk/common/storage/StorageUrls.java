@@ -6,7 +6,7 @@ final class StorageUrls {
     private StorageUrls() {
     }
 
-    // "https://cdn.example.com/" + "members/1/profile-ab.jpg" → "https://cdn.example.com/members/1/profile-ab.jpg"
+    // "http://localhost:8080/api/images/" + "members/1/profile-ab.jpg" → "http://localhost:8080/api/images/members/1/profile-ab.jpg"
     static String join(String baseUrl, String key) {
         if (key == null) {
             return null;

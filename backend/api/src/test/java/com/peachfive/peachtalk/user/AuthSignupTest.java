@@ -190,9 +190,9 @@ class AuthSignupTest {
                         .file(profileImage).file(backgroundImage))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.member.profileImageUrl",
-                        matchesPattern("http://localhost:8080/fake-images/members/\\d+/profile-[0-9a-f]{8}\\.png")))
+                        matchesPattern("http://localhost:8080/api/images/members/\\d+/profile-[0-9a-f]{8}\\.png")))
                 .andExpect(jsonPath("$.member.backgroundImageUrl",
-                        matchesPattern("http://localhost:8080/fake-images/members/\\d+/background-[0-9a-f]{8}\\.jpg")));
+                        matchesPattern("http://localhost:8080/api/images/members/\\d+/background-[0-9a-f]{8}\\.jpg")));
 
         Member member = memberRepository.findByEmailIgnoreCaseAndStatusNot(email, MemberStatus.WITHDRAWN)
                 .orElseThrow();
