@@ -7,10 +7,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.peachfive.peachtalk.common.config.SecurityConfig;
 import com.peachfive.peachtalk.common.security.JwtKeyConfig;
 import com.peachfive.peachtalk.common.security.JwtProvider;
+import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 // @WebMvcTest(컨트롤러): 앱 전체가 아니라 이 컨트롤러 하나만 띄워서 테스트한다
@@ -23,6 +25,10 @@ class HealthControllerTest {
     // MockMvc: 가짜 HTTP 요청을 보내는 도구
     @Autowired
     private MockMvc mockMvc;
+
+    // WebMvcConfig(관리자 인터셉터)가 필요로 한다. 회원 기능은 이 테스트에서 띄우지 않으므로 가짜로 둔다
+    @MockitoBean
+    private MemberAccessChecker memberAccessChecker;
 
     @Test
     void health_returns_200_and_up() throws Exception {
