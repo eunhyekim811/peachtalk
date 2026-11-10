@@ -63,7 +63,7 @@
 - 서버 2대가 되면 같은 계획을 둘 다 집을 수 있다. 그때 `FOR UPDATE SKIP LOCKED` 또는 상태 선점 UPDATE 추가. 지금은 1대라 미적용.
 - `AI_CLIENT=fake`면 `FakeProactiveAiClient`가 항상 `MESSAGE`를 준다 (`peachtalk.proactive.fake-result=SKIP`이면 SKIP). SCHEDULE 요청이면 일정 ID·버전을 본문에 넣은 가짜 메시지를 준다. 푸시(FCM)는 10절.
 
-## 5. FastAPI 계약 (배치 쪽 확정안, AI 담당 합의 대기. 상세는 Notion API 명세서 `chat | AI 대화` → `/proactive`)
+## 5. FastAPI 계약 (FastAPI 구현 305, 2026-11-10 로컬 연동 확인. 상세는 Notion API 명세서 `chat | AI 대화` → `/proactive`)
 
 `/chat`과 거의 같고 세 가지만 다르다: 사용자 메시지가 없다, 응답에 SKIP이 있다, 부르는 쪽이 배치다.
 
@@ -185,7 +185,7 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 
 ### 구현 (batch `proactive.schedule` 패키지)
 
-- `ScheduleClient`(`fake`/`fastapi`, 설정 `peachtalk.ai.schedule-client` = `.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름). `/proactive`(305)가 없는 동안 일정만 실제 FastAPI에서 읽고 메시지는 가짜로 만들 수 있게 스위치를 나눴다. 일정 API는 snake_case(`event_id`·`version_id`·`event_date`·`event_time`)이고 배치는 내용(`content`)을 읽지 않는다. `FakeScheduleClient`는 기본이 일정 없음이고 `peachtalk.proactive.fake-schedule-days-ahead=0`(오늘)·`1`(내일)이면 대화방마다 가짜 일정 하나를 준다.
+- `ScheduleClient`(`fake`/`fastapi`, 설정 `peachtalk.ai.schedule-client` = `.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름). 일정만 실제 FastAPI에서 읽고 메시지는 가짜로 만들 수 있게 스위치를 나눴다 (`/proactive`(305)가 없던 동안 쓰려고 나눈 것. 지금은 둘 다 `fastapi`로 둘 수 있다). 일정 API는 snake_case(`event_id`·`version_id`·`event_date`·`event_time`)이고 배치는 내용(`content`)을 읽지 않는다. `FakeScheduleClient`는 기본이 일정 없음이고 `peachtalk.proactive.fake-schedule-days-ahead=0`(오늘)·`1`(내일)이면 대화방마다 가짜 일정 하나를 준다.
 - `ScheduleScanTargetQuery`(SQL로 대상 거르기) → `SchedulePlanService.planAll`(조회·계산·저장) → `ScheduleSendTimeRule`(순수 Java 시각 규칙). 하루 1건은 IDLE 스캔과 같은 `DailyPlanLimit`(회원의 그날 PLANNED·SENT 계획 조회)으로 저장 직전에 확인한다. 보낼 날짜가 정해져야 볼 수 있어 대상 SQL이 아니라 여기서 본다. `scheduleScanStep`은 **Tasklet**: 대화방마다 외부 호출이 끼는 처리라 반복문 하나가 단순하다 (발송 잡과 같은 이유).
 - 잡 연결: `start(scheduleScanStep).on("*").to(scanStep)`. 일정 스텝이 실패해도 IDLE 스캔은 돈다.
 - 발송: `ProactiveSendService`가 계획의 `trigger_type`으로 `Trigger.idle(...)` 또는 `Trigger.schedule(eventId, versionId)`를 고른다. 값이 없는 칸은 JSON에 넣지 않는다.
@@ -198,5 +198,5 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 - 하루 1건 때문에 못 보내는 일정이 생긴다: 같은 날 일정이 둘 이상이면(같은 방이든 다른 캐릭터 방이든) 먼저 잡힌 하나만 보낸다. IDLE 메시지가 이미 나간 날 뒤늦게 잡힌 일정(그날 말한 일정, 전날 20:00에 보내려던 이른 일정)도 그날은 보내지 않는다. 전날 저녁을 놓친 이른 일정은 당일 아침 08:00(야간 끝)이 일정 시작 전일 때만 그때 나간다.
 - 하루 1건으로 건너뛴 대화방도 일정 API는 매시간 부른다 (보낼 날짜를 알아야 판단할 수 있어서). 대화방이 많아지면 "오늘 이미 받은 회원"을 대상 SQL에서 먼저 뺀다.
 - 30일 넘게 대화가 없던 대화방의 일정은 잡지 못한다.
-- 실제 메시지 생성은 FastAPI `/proactive`(305) 구현 뒤 확인한다. 그때까지 `AI_CLIENT=fake`.
+- 실제 메시지 생성 확인 (2026-11-10, 로컬): 배치 발송 잡을 실제 FastAPI `/proactive`(305)에 붙여 IDLE 계획 4건을 돌렸다. MESSAGE 1건은 ASSISTANT 메시지 저장·SENT, SKIP 3건(기억 처리 중 1, 이어갈 화제 없음 2)은 SKIPPED. BLOCKED 응답과 SCHEDULE 트리거는 실제 연동으로 돌려 보지 않았다 (양쪽 단위 테스트만 있다). 로컬 기본값은 그대로 `AI_CLIENT=fake`.
 - 테스트: `ScheduleSendTimeRuleTest`(시각 규칙), `SchedulePlanServiceTest`(중복·재시도·일정 우선·회원당 하루 1건·조회 실패, Mockito), `FastApiScheduleClientTest`(쿼리·응답 형식, 가짜 서버), `ScheduleScanTargetQueryTest`(대상 SQL, 실제 DB), `ProactiveSendServiceTest`·`ProactiveRequestJsonTest`(SCHEDULE 트리거).

@@ -109,7 +109,7 @@ JWT 키·결제·S3 설정은 배치에 필요 없다. `backend.properties`를 �
 **2단계. 예약 활성화 (BE 오양호 확인 뒤)**
 
 - 두 `-` 줄을 지우고 상주로 올린다 (`restart: unless-stopped`).
-- 켜는 순간부터 실제 회원에게 메시지가 저장되고 푸시가 나간다. 켜기 전에 BE(오양호)와 AI(김신정)에게 FastAPI `/proactive` 연동 확인을 받는다 (9절).
+- 켜는 순간부터 실제 회원에게 메시지가 저장되고 푸시가 나간다. 배치 ↔ FastAPI `/proactive` 연동은 로컬에서 확인했다 (9절). 서버에서는 켜기 전에 BE(오양호)에게 알려 첫 발송을 같이 확인한다.
 
 **수동 실행** (정각을 기다리지 않고 한 번 돌릴 때): 잡 이름과 `runAt`을 넘기고 두 cron을 끈다. 잡이 끝나면 프로세스가 종료된다. 같은 `runAt`으로 다시 돌리면 "이미 완료됨"으로 거절된다.
 
@@ -178,13 +178,14 @@ SELECT status, count(*) FROM public.proactive_plans GROUP BY status;
 - `PUSH_CLIENT=fcm` + 키 파일로 기동 → `FCM 푸시 클라이언트 준비됨`. 키 경로를 비우면 종료 코드 1.
 - 설정 파일 없이 `prod`로 기동 → `Failed to configure a DataSource`, 종료 코드 1.
 - 실제 FCM 발송과 에뮬레이터 수신 (280 작업 때, 2026-11-09).
+- 배치 ↔ 실제 FastAPI `/proactive` 연동 (로컬, `AI_CLIENT=fastapi`, IDLE 계획 4건): MESSAGE 1건은 메시지 저장·`SENT`, SKIP 3건(기억 처리 중 1, 이어갈 화제 없음 2)은 `SKIPPED`. FastAPI는 `dev` 코드(af218a0 포함)를 직접 띄웠다.
 
 확인 못 함 (서버에서 확인 필요):
 
 - EC2에서의 기동 전체. 이 문서의 서버 값은 `infra/deploy/` 구성을 읽고 맞춘 것이다.
 - BE 계정이 아닌 계정, 또는 DB CREATE 권한이 없는 계정으로 `batch` 스키마를 미리 만들어 두는 경로.
 - Redis 비밀번호가 있는 환경 (로컬 Redis는 비밀번호가 없다. `spring.data.redis.password`는 Spring 표준 키다).
-- 배치 ↔ 실제 FastAPI `/proactive` 연동. FastAPI 코드는 `dev`에 있지만(af218a0, S15P31C109-305) 배치와 함께 돌린 확인은 아직 없다. 지금까지 배치는 `AI_CLIENT=fake`로만 확인했다.
+- 배치 ↔ FastAPI `/proactive`(S15P31C109-305)에서 BLOCKED 응답과 SCHEDULE 트리거의 실제 연동, 그리고 서버에서의 배치 ↔ `ai` 컨테이너 연동.
 - 메모리·CPU 사용량 실측값은 없다.
 
 ## 10. 푸시까지 되려면 같이 필요한 것
