@@ -80,9 +80,9 @@ export const SubscriptionScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.introBox}>
-          <Text style={styles.introTitle}>피치걸스와 매일 더 가깝게 </Text>
+          <Text style={styles.introTitle}>아티스트와 가깝게</Text>
           <Text style={styles.introSubtitle}>
-            원하는 멤버십을 선택하여 피치걸스와의 특별한 대화 및 음성 혜택을 누려보세요.
+            원하는 멤버십을 선택하여 아티스트와의 특별한 대화 및 음성 혜택을 누려보세요.
           </Text>
         </View>
 
@@ -105,10 +105,7 @@ export const SubscriptionScreen: React.FC = () => {
           return (
             <View
               key={plan.id}
-              style={[
-                styles.planCard,
-                isCurrent && styles.planCardActive,
-              ]}
+              style={styles.planCard}
             >
               <View style={styles.planHeader}>
                 <View style={styles.planTitleRow}>
@@ -127,8 +124,6 @@ export const SubscriptionScreen: React.FC = () => {
                 <Text style={styles.priceText}>{plan.priceText}</Text>
               </View>
 
-              <Text style={styles.policyBadge}>{plan.policyNotice}</Text>
-
               <View style={styles.benefitsList}>
                 {plan.benefits.map((benefit, bIdx) => (
                   <View key={bIdx} style={styles.benefitRow}>
@@ -139,7 +134,10 @@ export const SubscriptionScreen: React.FC = () => {
               </View>
 
               {plan.id === 'FREE' && !isCurrent ? (
-                <Text style={styles.freeHint}>구독 해지는 설정 &gt; 결제 내역에서 할 수 있어요. 해지하면 이용 기간이 끝난 뒤 Free 플랜으로 바뀌어요.</Text>
+                <Text style={styles.freeHint}>
+                  구독 해지는 설정 &gt; 결제 내역에서 할 수 있어요.
+                  {'\n'}해지하면 이용 기간이 끝난 뒤 Free 플랜으로 바뀌어요.
+                </Text>
               ) : (
                 <PrimaryButton
                   title={isCurrent ? '현재 이용 중인 플랜' : `${plan.name} 선택`}
@@ -167,6 +165,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.lg,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
   },
   introBox: {
@@ -207,11 +206,6 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: spacing.lg,
     marginBottom: spacing.lg,
-    borderWidth: 1.5,
-    borderColor: colors.borderLight,
-  },
-  planCardActive: {
-    borderColor: colors.peachPrimary,
   },
   planHeader: {
     flexDirection: 'row',
@@ -256,11 +250,6 @@ const styles = StyleSheet.create({
     fontSize: fontSize.base,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
-  },
-  policyBadge: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    marginBottom: spacing.md,
   },
   benefitsList: {
     marginVertical: spacing.sm,

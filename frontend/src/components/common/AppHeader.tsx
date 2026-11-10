@@ -1,6 +1,6 @@
 import { Text } from './AppText';
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, type StyleProp, type ViewStyle } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -28,6 +28,7 @@ interface AppHeaderProps {
   transparent?: boolean;
   compact?: boolean;
   borderBottom?: boolean;
+  style?: StyleProp<ViewStyle>;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -41,7 +42,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   textColor = colors.textPrimary,
   transparent = false,
   compact = false,
-  borderBottom = true,
+  borderBottom = false,
+  style,
 }) => {
   return (
     <View
@@ -53,6 +55,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           borderBottomColor: transparent ? 'transparent' : colors.borderLight,
           borderBottomWidth: borderBottom ? StyleSheet.hairlineWidth : 0,
         },
+        style,
       ]}
     >
       <View style={styles.leftContainer}>
@@ -71,7 +74,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {title && (
           <View style={styles.titleContainer}>
             <Text
-              style={[styles.title, compact && styles.titleCompact, { color: textColor }]}
+              style={[styles.title, { color: textColor }]}
               numberOfLines={1}
             >
               {title}
@@ -124,8 +127,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: 64,
-    paddingVertical: spacing.sm,
+    minHeight: 52,
+    paddingVertical: spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -136,6 +139,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
   },
   iconButton: {
     width: 40,
@@ -147,16 +151,18 @@ const styles = StyleSheet.create({
   },
   titleContainer: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   leading: { marginRight: spacing.sm },
   title: {
-    fontSize: fontSize.heading,
+    textAlign: 'left',
+    fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     letterSpacing: -0.3,
   },
-  titleCompact: { fontSize: fontSize.title },
   subtitle: {
+    textAlign: 'left',
     fontSize: fontSize.caption,
     color: colors.textSecondary,
     marginTop: 1,

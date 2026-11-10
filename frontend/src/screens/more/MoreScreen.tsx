@@ -6,6 +6,7 @@ import { Icon, IconName } from '../../components/common/Icon';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
+import { fontSize } from '../../theme/typography';
 
 interface MenuItem {
   title: string;
@@ -111,7 +112,7 @@ const styles = StyleSheet.create({
   },
   userName: {
     color: colors.textPrimary,
-    fontSize: 26,
+    fontSize: fontSize.title,
     fontWeight: '700',
     marginTop: 18,
   },

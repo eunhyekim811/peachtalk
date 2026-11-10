@@ -25,6 +25,7 @@ interface MessageBubbleProps {
   isHighlighted?: boolean;
   isPending?: boolean;
   isReplyDelayed?: boolean;
+  textScale?: number;
 }
 
 const formatBubbleTime = (isoString: string): string => {
@@ -50,6 +51,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   isHighlighted = false,
   isPending = false,
   isReplyDelayed = false,
+  textScale = 1,
 }) => {
   const isAi = message.sender === 'ai';
   const { width } = useWindowDimensions();
@@ -133,6 +135,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               android_hyphenationFrequency="none"
               style={[
                 styles.messageText,
+                { fontSize: styles.messageText.fontSize * textScale, lineHeight: styles.messageText.lineHeight * textScale },
                 isAi ? styles.messageTextAi : styles.messageTextUser,
               ]}
             >

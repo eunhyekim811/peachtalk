@@ -1,6 +1,6 @@
 import { Text } from './AppText';
 import React from 'react';
-import { Modal, View, StyleSheet } from 'react-native';
+import { Modal, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -17,6 +17,8 @@ interface ConfirmDialogProps {
   onCancel: () => void;
   children?: React.ReactNode;
   isLoading?: boolean;
+  dialogStyle?: StyleProp<ViewStyle>;
+  textButtons?: boolean;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -30,6 +32,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onCancel,
   children,
   isLoading = false,
+  dialogStyle,
+  textButtons = false,
 }) => {
   if (!visible) return null;
 
@@ -41,27 +45,29 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       onRequestClose={onCancel}
     >
       <View style={styles.overlay}>
-        <View style={styles.dialog}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.message}>{message}</Text>
+        <View style={[styles.dialog, dialogStyle]} accessibilityViewIsModal>
+          <Text style={[styles.title, textButtons && styles.textTitle]}>{title}</Text>
+          <Text style={[styles.message, textButtons && styles.textMessage]}>{message}</Text>
           {children}
 
-          <View style={styles.btnRow}>
+          <View style={[styles.btnRow, textButtons && styles.textButtonRow]}>
             <PrimaryButton
               title={cancelText}
               variant="secondary"
               size="sm"
               onPress={onCancel}
               disabled={isLoading}
-              style={{ flex: 1, marginRight: spacing.sm }}
+              style={textButtons ? styles.textButton : { flex: 1, marginRight: spacing.sm }}
+              textStyle={textButtons ? styles.textButtonLabel : undefined}
             />
             <PrimaryButton
               title={confirmText}
-              variant={isDestructive ? 'danger' : 'primary'}
+              variant={textButtons ? 'outline' : isDestructive ? 'danger' : 'primary'}
               size="sm"
               onPress={onConfirm}
               isLoading={isLoading}
-              style={{ flex: 1 }}
+              style={textButtons ? styles.textButton : { flex: 1 }}
+              textStyle={textButtons ? styles.textButtonLabel : undefined}
             />
           </View>
         </View>
@@ -104,6 +110,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     width: '100%',
   },
+  textTitle: { alignSelf: 'stretch', textAlign: 'left', marginBottom: spacing.lg },
+  textMessage: { alignSelf: 'stretch', textAlign: 'left', lineHeight: 22, marginBottom: spacing.xl },
+  textButtonRow: { justifyContent: 'flex-end', gap: spacing.sm },
+  textButton: { minWidth: 64, minHeight: 44, backgroundColor: 'transparent', borderWidth: 0 },
+  textButtonLabel: { color: colors.peachPrimary, fontSize: fontSize.base, fontWeight: fontWeight.semibold },
 });
 
 export default ConfirmDialog;

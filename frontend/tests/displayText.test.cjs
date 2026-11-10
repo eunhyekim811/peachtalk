@@ -23,6 +23,78 @@ test('ordinary text, numbers, copyright marks and line breaks survive', () => {
   const input = '1:1 대화 / 2026-10-27\n© PeachTalk ® ™ # *';
   assert.equal(display.withoutEmoji(input), input);
 });
+
+test('user names, artist names and chat titles share the list title font size', () => {
+  const React = require('react');
+  const { createServices } = require('./helpers/loadServices.cjs');
+  const services = createServices();
+  const typography = services.load('src/theme/typography.ts');
+  const imports = {
+    react: React,
+    'react-native': { View: 'View', TouchableOpacity: 'Button', ScrollView: 'ScrollView', StyleSheet: { create: styles => styles, hairlineWidth: 0.5 } },
+    '../../theme/colors': services.load('src/theme/colors.ts'),
+    '../../theme/spacing': services.load('src/theme/spacing.ts'),
+    '../../theme/typography': typography,
+    './AppText': { Text: 'Text' },
+    './Avatar': { Avatar: 'Avatar' },
+    './Icon': { Icon: 'Icon' },
+    '../../components/common/AppText': { Text: 'Text' },
+    '../../components/common/Avatar': { Avatar: 'Avatar' },
+    '../../components/common/Icon': { Icon: 'Icon' },
+    '../../components/common/AppHeader': { AppHeader: 'Header' },
+    '../../components/common/CharacterRow': { CharacterRow: 'CharacterRow' },
+    '../../state/AppContext': { useApp: () => ({ user: { name: '테스트유저', statusMessage: '소개 메시지' }, characters: [] }) },
+    '../../navigation/NavigationContext': { useNavigation: () => ({ navigate() {} }) },
+  };
+  function findNode(node, predicate) {
+    if (!React.isValidElement(node)) return undefined;
+    if (predicate(node)) return node;
+    return React.Children.toArray(node.props.children).map(child => findNode(child, predicate)).find(Boolean);
+  }
+  const findText = (node, text) => findNode(node, child => child.type === 'Text' && child.props.children === text);
+  const { CharacterListScreen } = load('src/screens/characters/CharacterListScreen.tsx', imports);
+  const { MoreScreen } = load('src/screens/more/MoreScreen.tsx', imports);
+  const { CharacterRow } = load('src/components/common/CharacterRow.tsx', imports);
+  const { ChatListItem } = load('src/components/common/ChatListItem.tsx', imports);
+  const { AppHeader } = load('src/components/common/AppHeader.tsx', imports);
+  const character = { name: '코미', englishName: 'KOMI', shortBio: '조용하지만 음악으로 마음을 전해요.', initialMessage: '반가워요' };
+  const list = CharacterListScreen();
+  const profileCard = findNode(list, node => node.props.accessibilityLabel === '마이페이지 열기');
+  assert.equal(profileCard.props.style.borderBottomWidth, 0.5);
+  assert.equal(profileCard.props.style.borderBottomColor, imports['../../theme/colors'].colors.borderLight);
+  const more = MoreScreen();
+  const moreProfile = findNode(more, node => node.type === 'View' && React.Children.toArray(node.props.children)
+    .some(child => child.props?.accessibilityLabel === '마이페이지 열기'));
+  assert.equal(moreProfile.props.style.borderBottomWidth, undefined);
+  const moreMenu = findNode(more, node => node.type === 'View' && React.Children.toArray(node.props.children)
+    .some(child => child.props?.accessibilityLabel === '마이페이지'));
+  assert.equal(moreMenu.props.style.borderTopWidth, 0.5);
+  assert.equal(moreMenu.props.style.borderTopColor, imports['../../theme/colors'].colors.borderMedium);
+  const row = CharacterRow({ character, onPress() {} });
+  const chat = ChatListItem({ character, roomName: '코미와의 대화방', onPress() {}, onProfilePress() {} });
+  const labels = [
+    findText(list, '테스트유저'), findText(list, '아티스트'),
+    findText(more, '테스트유저'), findText(row, '코미'),
+    findText(chat, '코미와의 대화방'),
+    findText(AppHeader({ title: '목록' }), '목록'),
+    findText(AppHeader({ title: '코미와의 대화방', compact: true }), '코미와의 대화방'),
+  ];
+  for (const label of labels) {
+    assert.ok(label);
+    const style = Array.isArray(label.props.style) ? Object.assign({}, ...label.props.style) : label.props.style;
+    assert.equal(style.fontSize, typography.fontSize.title);
+    assert.notEqual(label.props.allowFontScaling, false);
+  }
+  assert.equal(findText(row, 'KOMI').props.style.fontSize, findText(row, character.shortBio).props.style.fontSize);
+  for (const label of [findText(row, 'KOMI'), findText(row, character.shortBio), findText(list, '소개 메시지'),
+    findText(chat, '반가워요'), findText(chat, '오늘')]) {
+    assert.equal(label.props.style.fontSize, typography.fontSize.sm);
+    assert.notEqual(label.props.allowFontScaling, false);
+  }
+  for (const tree of [list, row, chat]) {
+    assert.equal(findNode(tree, node => node.type === 'Avatar').props.size, 64);
+  }
+});
 test('shared Text filters server strings and accessibility text without changing originals', () => {
   const React = require('react');
   const { Text } = load('src/components/common/AppText.tsx', {
@@ -37,6 +109,48 @@ test('shared Text filters server strings and accessibility text without changing
   assert.equal(tree.props.accessibilityLabel, '반가워요 ');
   assert.equal(tree.props.selectable, true);
   assert.equal(original, '반가워요 🎵');
+});
+
+test('confirmation dialogs support pink text actions while preserving the default buttons', () => {
+  const React = require('react');
+  const { createServices } = require('./helpers/loadServices.cjs');
+  const services = createServices();
+  const { ConfirmDialog } = load('src/components/common/ConfirmDialog.tsx', {
+    react: React,
+    'react-native': { Modal: 'Modal', View: 'View', StyleSheet: { create: styles => styles } },
+    './AppText': { Text: 'Text' }, './PrimaryButton': { PrimaryButton: 'PrimaryButton' },
+    '../../theme/colors': services.load('src/theme/colors.ts'),
+    '../../theme/spacing': services.load('src/theme/spacing.ts'),
+    '../../theme/typography': services.load('src/theme/typography.ts'),
+  });
+  const flatten = style => Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
+  for (const textButtons of [false, true]) {
+    const events = [];
+    const cancel = () => events.push('cancel');
+    const tree = ConfirmDialog({ visible: true, title: '편집 나가기', message: '나가시겠습니까?',
+      textButtons, onCancel: cancel, onConfirm: () => events.push('confirm') });
+    assert.equal(tree.props.onRequestClose, cancel);
+    const dialog = tree.props.children.props.children;
+    const [title, message, footer] = React.Children.toArray(dialog.props.children);
+    assert.equal(flatten(title.props.style).textAlign, textButtons ? 'left' : 'center');
+    assert.equal(flatten(message.props.style).textAlign, textButtons ? 'left' : 'center');
+    const buttons = React.Children.toArray(footer.props.children);
+    assert.equal(buttons.length, 2);
+    if (textButtons) {
+      assert.equal(flatten(footer.props.style).justifyContent, 'flex-end');
+      for (const button of buttons) {
+        assert.equal(button.props.style.backgroundColor, 'transparent');
+        assert.equal(button.props.style.borderWidth, 0);
+        assert.equal(button.props.textStyle.color, '#F45B98');
+      }
+    } else {
+      assert.equal(buttons[0].props.variant, 'secondary');
+      assert.equal(buttons[1].props.variant, 'primary');
+    }
+    buttons[0].props.onPress();
+    buttons[1].props.onPress();
+    assert.deepEqual(events, ['cancel', 'confirm']);
+  }
 });
 
 test('message Text preserves emoji sequences, whitespace and accessibility text', () => {
@@ -84,19 +198,25 @@ test('user and AI message bubbles preserve content and avoid additional shrinkin
   for (const sender of ['user', 'ai']) {
     for (const text of ['불고기', '오늘은 불고기를 먹고 싶어', '😀💖👍🏽🇰🇷1️⃣👨‍👩‍👧‍👦', '반가워요  🎵\n오늘도 좋아요 💖']) {
       for (const width of [320, 390, 768]) {
-        windowWidth = width;
-        const tree = MessageBubble({
-          character: { id: '1', name: '캐릭터' },
-          message: { id: '1', sender, text, status: 'sent', voiceState: 'none', createdAt: '2026-11-06T00:00:00Z' },
-        });
-        assert.equal(messageText(tree), text);
-        const content = find(tree, node => node.type === Text && node.props.preserveEmoji);
-        assert.equal(content.props.textBreakStrategy, 'highQuality');
-        assert.equal(content.props.lineBreakStrategyIOS, 'hangul-word');
-        const bubble = find(tree, node => node.type === 'Button' && node.props.delayLongPress === 300);
-        const bubbleStyle = Object.assign({}, ...bubble.props.style.filter(Boolean));
-        assert.equal(bubbleStyle.flexShrink, 0);
-        assert.ok(bubbleStyle.maxWidth <= width - 122);
+        for (const textScale of [0.9, 1, 1.2]) {
+          windowWidth = width;
+          const tree = MessageBubble({
+            textScale,
+            character: { id: '1', name: '캐릭터' },
+            message: { id: '1', sender, text, status: 'sent', voiceState: 'none', createdAt: '2026-11-06T00:00:00Z' },
+          });
+          assert.equal(messageText(tree), text);
+          const content = find(tree, node => node.type === Text && node.props.preserveEmoji);
+          assert.equal(content.props.textBreakStrategy, 'highQuality');
+          assert.equal(content.props.lineBreakStrategyIOS, 'hangul-word');
+          const textStyle = Object.assign({}, ...content.props.style);
+          assert.equal(textStyle.fontSize, 15 * textScale);
+          assert.equal(textStyle.lineHeight, 24 * textScale);
+          const bubble = find(tree, node => node.type === 'Button' && node.props.delayLongPress === 300);
+          const bubbleStyle = Object.assign({}, ...bubble.props.style.filter(Boolean));
+          assert.equal(bubbleStyle.flexShrink, 0);
+          assert.ok(bubbleStyle.maxWidth <= width - 122);
+        }
       }
     }
   }

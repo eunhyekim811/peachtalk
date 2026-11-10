@@ -19,7 +19,8 @@ import { showNotice } from '../../state/noticeStore';
 import { BackgroundColorPicker } from '../../components/chat/BackgroundColorPicker';
 
 export const ChatRoomSettingsScreen: React.FC = () => {
-  const { characters, chatRoomSettings, updateChatRoomSettings, leaveChatRoom } = useApp();
+  const { characters, chatRoomSettings, updateChatRoomSettings, leaveChatRoom,
+    chatPreferences, chatPreferencesReady, updateChatPreferences } = useApp();
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
@@ -29,6 +30,11 @@ export const ChatRoomSettingsScreen: React.FC = () => {
   const [leaveVisible, setLeaveVisible] = useState(false);
   const [backgroundVisible, setBackgroundVisible] = useState(false);
   const [colorPickerVisible, setColorPickerVisible] = useState(false);
+
+  const changeTextSize = () => {
+    const current = chatPreferences.textSize;
+    updateChatPreferences({ textSize: current === '보통' ? '크게' : current === '크게' ? '작게' : '보통' });
+  };
 
   const saveName = () => {
     const value = roomName.trim() || defaultRoomName;
@@ -81,6 +87,19 @@ export const ChatRoomSettingsScreen: React.FC = () => {
               <Text style={styles.nameSaveText}>저장</Text>
             </TouchableOpacity>
           </View>
+        </SectionCard>
+
+        <SectionCard title="채팅 화면" titleStyle={styles.sectionTitle} cardStyle={styles.settingsCard} bordered={false}>
+          <SettingsRow label="글자 크기"
+            style={styles.settingRow} labelStyle={styles.settingLabel} valueTextStyle={styles.settingValue}
+            valueText={chatPreferences.textSize} onPress={changeTextSize}
+            disabled={!chatPreferencesReady} borderBottom={false} />
+          <SettingsRow label="Enter 키로 전송"
+            style={styles.settingRow} labelStyle={styles.settingLabel}
+            subLabel={chatPreferences.enterToSend ? 'Enter 키로 메시지를 전송합니다' : 'Enter 키로 줄을 바꿉니다'}
+            hasSwitch switchValue={chatPreferences.enterToSend}
+            onSwitchChange={(enterToSend) => updateChatPreferences({ enterToSend })}
+            disabled={!chatPreferencesReady} borderBottom={false} />
         </SectionCard>
 
         <SectionCard title="대화 설정" titleStyle={styles.sectionTitle} cardStyle={styles.settingsCard} bordered={false}>
@@ -169,18 +188,18 @@ export const ChatRoomSettingsScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.backgroundSecondary },
-  content: { paddingVertical: spacing.lg, paddingBottom: spacing.xxl },
-  sectionTitle: { fontSize: fontSize.subtitle, color: '#777777', marginBottom: spacing.xs },
+  content: { paddingVertical: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
+  sectionTitle: { fontSize: fontSize.sm, color: '#777777', marginBottom: spacing.xs },
   settingsCard: { borderRadius: 24 },
   settingRow: { minHeight: 56, paddingVertical: spacing.xs, backgroundColor: 'transparent' },
-  settingLabel: { fontSize: fontSize.title, color: '#222222', fontWeight: fontWeight.regular },
-  settingValue: { fontSize: fontSize.base, color: '#777777' },
+  settingLabel: { fontSize: fontSize.base, color: '#222222', fontWeight: fontWeight.regular },
+  settingValue: { fontSize: fontSize.sm, color: '#777777' },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: '#ECECEC', marginHorizontal: spacing.lg },
   nameRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, gap: spacing.xs },
   nameField: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  nameInput: { flex: 1, minWidth: 0, minHeight: 44, padding: spacing.xs, color: '#222222', fontSize: fontSize.title },
+  nameInput: { flex: 1, minWidth: 0, minHeight: 44, padding: spacing.xs, color: '#222222', fontSize: fontSize.base },
   nameSave: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 44, justifyContent: 'center' },
-  nameSaveText: { color: colors.peachPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.title },
+  nameSaveText: { color: colors.peachPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.base },
   backgroundOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
   backgroundDialog: { width: '100%', maxWidth: 360, maxHeight: '80%', borderRadius: 20, backgroundColor: colors.card, overflow: 'hidden' },
   backgroundHeader: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.xs },

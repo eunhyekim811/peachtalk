@@ -1,8 +1,10 @@
 import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CommonActions, useNavigation, usePreventRemove, type NavigationAction } from '@react-navigation/native';
 import {
   Image,
+  Keyboard,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -10,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
-import { useNavigation } from '../../navigation/NavigationContext';
 import { pickProfileImage } from '../../services/profileImageService';
 import type { ProfileImageKind } from '../../services/profileImageService';
 import { ApiError } from '../../services/apiClient';
@@ -22,6 +23,7 @@ import { Avatar } from '../../components/common/Avatar';
 import { Icon } from '../../components/common/Icon';
 import { showNotice } from '../../state/noticeStore';
 import { FieldError } from '../../components/common/FieldError';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { AUTH_LIMITS, validateNickname } from '../../utils/authValidation';
 
 export const ProfileEditScreen: React.FC = () => {
@@ -31,6 +33,15 @@ export const ProfileEditScreen: React.FC = () => {
   const [avatarImageUri, setAvatarImageUri] = useState(user.avatarImageUri || null);
   const [backgroundImageUri, setBackgroundImageUri] = useState(user.backgroundImageUri || null);
   const [isSaving, setIsSaving] = useState(false);
+  const [pendingAction, setPendingAction] = useState<NavigationAction | null>(null);
+  const [confirmationAction, setConfirmationAction] = useState<NavigationAction | null>(null);
+  const initialProfile = useRef({
+    name: user.name.trim(),
+    avatarImageUri: user.avatarImageUri || null,
+    backgroundImageUri: user.backgroundImageUri || null,
+  });
+  const saveInProgress = useRef(false);
+  const confirmationOpen = useRef(false);
   // 닉네임 칸을 한 번이라도 고친 뒤부터 규칙 오류를 보여 준다 (S15P31C109-300)
   const [nameTouched, setNameTouched] = useState(false);
   // 서버가 닉네임을 거부한 경우 닉네임 칸 아래에 보여 준다. 닉네임을 다시 고치면 지운다
@@ -39,6 +50,20 @@ export const ProfileEditScreen: React.FC = () => {
 
   const nicknameRuleError = validateNickname(name);
   const nicknameError = (nameTouched && nicknameRuleError) || nicknameServerError;
+  const hasUnsavedChanges = name.trim() !== initialProfile.current.name
+    || avatarImageUri !== initialProfile.current.avatarImageUri
+    || backgroundImageUri !== initialProfile.current.backgroundImageUri;
+
+  usePreventRemove((hasUnsavedChanges || isSaving) && !pendingAction, ({ data }) => {
+    if (saveInProgress.current || confirmationOpen.current) return;
+    Keyboard.dismiss();
+    confirmationOpen.current = true;
+    setConfirmationAction(data.action);
+  });
+
+  useEffect(() => {
+    if (pendingAction) navigation.dispatch(pendingAction);
+  }, [navigation, pendingAction]);
 
   const handleNameChange = (value: string) => {
     setName(value);
@@ -57,22 +82,24 @@ export const ProfileEditScreen: React.FC = () => {
     }
   };
 
-  const handleSave = async () => {
+  const handleSave = async (action: NavigationAction = CommonActions.goBack()) => {
     // 저장 버튼은 닉네임이 맞을 때만 켜지지만, 혹시 눌리면 닉네임 오류를 보여 주고 멈춘다
-    if (isSaving) return;
+    if (saveInProgress.current) return;
     if (nicknameRuleError) {
       setNameTouched(true);
       return;
     }
     setNicknameServerError('');
+    saveInProgress.current = true;
     setIsSaving(true);
+    Keyboard.dismiss();
     try {
       await updateUserProfile({
         name: name.trim(),
         avatarImageUri,
         backgroundImageUri,
       });
-      navigation.goBack();
+      setPendingAction(action);
     } catch (err: any) {
       if (err instanceof ApiError && (err.code === 'NICKNAME_ALREADY_EXISTS' || err.code === 'NICKNAME_NOT_ALLOWED')) {
         setNicknameServerError(err.message);
@@ -80,18 +107,25 @@ export const ProfileEditScreen: React.FC = () => {
       }
       showNotice(err?.message || '프로필 저장에 실패했습니다.', { kind: 'error' });
     } finally {
+      saveInProgress.current = false;
       setIsSaving(false);
     }
+  };
+
+  const dismissConfirmation = () => {
+    confirmationOpen.current = false;
+    setConfirmationAction(null);
   };
 
   return (
     <KeyboardScreen style={styles.container}>
       <AppHeader
         title="프로필 편집"
+        backgroundColor={colors.white}
         onBack={() => navigation.goBack()}
         rightActions={[{
           text: isSaving ? '저장 중' : '저장',
-          onPress: handleSave,
+          onPress: () => { void handleSave(); },
           disabled: isSaving || !!nicknameRuleError,
           accessibilityLabel: '프로필 저장',
         }]}
@@ -106,6 +140,7 @@ export const ProfileEditScreen: React.FC = () => {
             onPress={() => choosePhoto('background')}
             accessibilityRole="button"
             accessibilityLabel="프로필 배경 사진 변경"
+            disabled={isSaving}
           >
             <Icon name="camera" size={23} color="#FFFFFF" />
           </TouchableOpacity>
@@ -127,6 +162,7 @@ export const ProfileEditScreen: React.FC = () => {
               onPress={() => choosePhoto('avatar')}
               accessibilityRole="button"
               accessibilityLabel="프로필 사진 변경"
+              disabled={isSaving}
             >
               <Icon name="camera" size={21} color="#FFFFFF" />
             </TouchableOpacity>
@@ -136,13 +172,15 @@ export const ProfileEditScreen: React.FC = () => {
             <View style={styles.fieldRow}>
               <Text style={styles.fieldLabel}>닉네임</Text>
               <TextInput
-                style={styles.fieldInput}
+                style={styles.fieldValue}
                 value={name}
                 onChangeText={handleNameChange}
                 placeholder="닉네임을 입력해주세요."
                 placeholderTextColor={colors.textMuted}
                 maxLength={AUTH_LIMITS.nicknameMax}
                 accessibilityLabel="닉네임 입력"
+                editable={!isSaving}
+                underlineColorAndroid="transparent"
               />
               <FieldError message={nicknameError} style={styles.fieldErrorRow} />
             </View>
@@ -153,7 +191,7 @@ export const ProfileEditScreen: React.FC = () => {
             <View style={styles.fieldRow}>
               <Text style={styles.fieldLabel}>생일</Text>
               <TextInput
-                style={styles.fieldInput}
+                style={styles.fieldValue}
                 value={user.birthday || ''}
                 editable={false}
                 placeholder="YYYY-MM-DD"
@@ -161,17 +199,32 @@ export const ProfileEditScreen: React.FC = () => {
                 keyboardType="numbers-and-punctuation"
                 maxLength={10}
                 accessibilityLabel="가입 시 등록한 생일"
+                underlineColorAndroid="transparent"
               />
             </View>
           </View>
         </View>
       </ScrollView>
+      <ConfirmDialog
+        visible={!!confirmationAction}
+        title="편집 나가기"
+        message="화면을 나가면 변경사항은 저장되지 않습니다. 나가시겠습니까?"
+        confirmText="확인"
+        cancelText="취소"
+        textButtons
+        dialogStyle={styles.exitDialog}
+        onCancel={dismissConfirmation}
+        onConfirm={() => {
+          setPendingAction(confirmationAction);
+          dismissConfirmation();
+        }}
+      />
     </KeyboardScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.white },
   scrollContent: { paddingBottom: spacing.xxl },
   cover: { height: 220 },
   coverCamera: {
@@ -182,8 +235,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.7)',
   },
   details: {
-    marginTop: -20, backgroundColor: colors.background,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    marginTop: -20, backgroundColor: colors.white,
     minHeight: 620,
   },
   avatarWrapper: { alignSelf: 'center', marginTop: -70, marginBottom: spacing.md },
@@ -192,7 +244,7 @@ const styles = StyleSheet.create({
     position: 'absolute', right: 2, bottom: 8,
     width: 42, height: 42, borderRadius: 21,
     alignItems: 'center', justifyContent: 'center',
-    backgroundColor: colors.peachPrimary, borderWidth: 2, borderColor: colors.background,
+    backgroundColor: colors.peachPrimary, borderWidth: 2, borderColor: colors.white,
   },
   fields: { paddingHorizontal: spacing.xl },
   fieldRow: {
@@ -200,10 +252,20 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderLight,
   },
-  fieldLabel: { color: colors.textMuted, fontSize: fontSize.sm, marginBottom: 10 },
-  fieldInput: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium, paddingVertical: 0 },
-  fieldValue: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium },
+  fieldLabel: {
+    color: colors.textMuted, fontSize: fontSize.sm, lineHeight: 20,
+    textAlign: 'left', includeFontPadding: false, marginBottom: 10,
+  },
+  fieldValue: {
+    color: colors.textPrimary, fontSize: fontSize.base, fontWeight: fontWeight.medium,
+    lineHeight: 22, minHeight: 24, padding: 0,
+    textAlign: 'left', textAlignVertical: 'center', includeFontPadding: false,
+  },
   fieldErrorRow: { marginTop: 12 },
+  exitDialog: {
+    backgroundColor: colors.white, borderRadius: 24,
+    padding: spacing.xxl, maxWidth: 360,
+  },
 });
 
 export default ProfileEditScreen;

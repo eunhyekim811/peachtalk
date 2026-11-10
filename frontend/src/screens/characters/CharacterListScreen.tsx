@@ -22,7 +22,7 @@ export const CharacterListScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <AppHeader title="목록" />
+      <AppHeader title="목록" style={styles.header} />
 
       <ScrollView
         style={styles.scrollView}
@@ -88,6 +88,11 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+  },
+  header: {
+    minHeight: 64,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
   },
   scrollContent: {
     paddingBottom: spacing.xxl,

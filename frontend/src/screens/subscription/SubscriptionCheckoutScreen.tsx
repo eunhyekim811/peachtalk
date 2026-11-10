@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.backgroundSecondary },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scrollView: { flex: 1 },
-  scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  scrollContent: { padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
   errorText: { color: colors.textSecondary, marginBottom: spacing.md },
   summaryBox: {
     backgroundColor: '#FFFFFF',

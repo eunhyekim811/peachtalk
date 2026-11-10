@@ -32,10 +32,10 @@ function harness(keyboard = { visible: false, focused: false }, character = { id
     if (name === '../../theme/colors') return { colors: {} };
     return new Proxy({}, { get: (_, key) => key });
   });
-  return (messages, isLoading = false) => {
+  return (messages, isLoading = false, textScale = 1) => {
     cursor = 0;
     return CinemaChatView({ character, user: { name: '팬' },
-      messages, isLoading, onRetry() {}, onLongPress() {}, onPlayAudio() {} });
+      messages, isLoading, textScale, onRetry() {}, onLongPress() {}, onPlayAudio() {} });
   };
 }
 function find(tree, predicate) {
@@ -64,6 +64,18 @@ test('cinema dialogue preserves user and AI emoji content', () => {
     const dialogue = find(tree, node => node.props.accessibilityLiveRegion === 'polite');
     assert.equal(dialogue.props.preserveEmoji, true);
     assert.deepEqual(dialogue.children, [text]);
+  }
+});
+
+test('cinema scales both dialogue font size and line height for every speaker', () => {
+  for (const textScale of [0.9, 1, 1.2]) {
+    for (const sender of ['user', 'ai']) {
+      const tree = harness()([message('10', 'happy', sender)], false, textScale);
+      const dialogue = find(tree, node => node.props.accessibilityLiveRegion === 'polite');
+      const style = Object.assign({}, ...dialogue.props.style);
+      assert.equal(style.fontSize, 15 * textScale);
+      assert.equal(style.lineHeight, 23 * textScale);
+    }
   }
 });
 

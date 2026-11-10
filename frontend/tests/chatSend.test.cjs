@@ -37,7 +37,10 @@ const find = (tree, type) => {
   return tree.children.flat(Infinity).map(x => find(x, type)).find(Boolean);
 };
 async function main() {
-  const input = load('src/components/common/ChatInput.tsx', { 'react-native': native }).ChatInput;
+  const input = load('src/components/common/ChatInput.tsx', {
+    'react-native': native,
+    '../../theme/typography': createServices().load('src/theme/typography.ts'),
+  }).ChatInput;
   let accepted = 0, blocked = 0;
   const renderInput = props => { cursor = 0; return input(props); };
   const props = { onSend: () => { accepted++; return false; } };
@@ -68,6 +71,31 @@ async function main() {
   slots = []; cursor = 0;
   assert.equal(find(renderInput(draftProps), 'TextInput').props.value, '');
   assert.equal(find(renderInput(draftProps), 'TextInput').props.submitBehavior, 'newline');
+  assert.equal(find(renderInput(draftProps), 'TextInput').props.onSubmitEditing, undefined);
+  const sentFromEnter = [];
+  const enterProps = { enterToSend: true, onSend: text => { sentFromEnter.push(text); } };
+  find(renderInput(enterProps), 'TextInput').props.onChangeText('엔터로 전송');
+  const enterTree = renderInput(enterProps);
+  const enterField = find(enterTree, 'TextInput');
+  assert.equal(enterField.props.submitBehavior, 'submit');
+  assert.equal(enterField.props.returnKeyType, 'send');
+  assert.equal(enterField.props.onSubmitEditing, find(enterTree, 'Button').props.onPress);
+  enterField.props.onSubmitEditing();
+  assert.deepEqual(sentFromEnter, ['엔터로 전송']);
+  assert.equal(find(renderInput(enterProps), 'TextInput').props.value, '');
+  find(renderInput(enterProps), 'TextInput').props.onChangeText('보존할 초안');
+  for (const blockedProps of [{ disabled: true }, { sendDisabled: true }, { isLoading: true }]) {
+    find(renderInput({ ...enterProps, ...blockedProps }), 'TextInput').props.onSubmitEditing();
+    assert.equal(sentFromEnter.length, 1);
+    assert.equal(find(renderInput(enterProps), 'TextInput').props.value, '보존할 초안');
+  }
+  find(renderInput({ ...enterProps, onSend: () => false }), 'TextInput').props.onSubmitEditing();
+  assert.equal(find(renderInput(enterProps), 'TextInput').props.value, '보존할 초안');
+  for (const textScale of [0.9, 1, 1.2]) {
+    const inputStyle = Object.assign({}, ...find(renderInput({ ...enterProps, textScale }), 'TextInput').props.style);
+    assert.equal(inputStyle.fontSize, 14 * textScale);
+    assert.equal(inputStyle.lineHeight, 20 * textScale);
+  }
   // 잠금 안내: 입력창 대신 안내와 버튼만 보이고, 쓰던 초안은 잠금이 풀리면 그대로 돌아온다
   let planOpened = 0;
   find(renderInput(draftProps), 'TextInput').props.onChangeText('잠금 전 초안');
@@ -92,7 +120,9 @@ async function main() {
   const navigationCalls = [];
   const historical = id => ({ ...reply, id, text: '이전 대화 ' + id });
   const sending = new Promise(resolve => { resolveSend = resolve; });
+  const preferences = { textSize: '보통', enterToSend: false };
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
+    '../../types/chatPreferences': createServices().load('src/types/chatPreferences.ts'),
     'react-native': native,
     '@react-navigation/native': { useFocusEffect: () => {} },
     '../../services/subscriptionService': { subscriptionService: { getTodayUsage: async () => { throw new Error('usage unavailable'); } } },
@@ -100,7 +130,8 @@ async function main() {
     'expo-clipboard': { setStringAsync: async text => { copied = text; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../state/AppContext': { useApp: () => ({ characters: [{ id: 'komi', name: '코미' }],
-      user: { name: '신' }, chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
+      user: { name: '신' }, chatPreferences: preferences,
+      chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }),
       useNavigation: () => ({ navigate: (...args) => navigationCalls.push(args) }) },
     '../../services/apiClient': { ApiError },
@@ -126,6 +157,12 @@ async function main() {
   }, '\nexports.testContent = ChatRoomContent;').testContent;
   slots[2] = false;
   const renderScreen = () => { cursor = 0; return screen({}); };
+  preferences.textSize = '크게';
+  preferences.enterToSend = true;
+  assert.equal(find(renderScreen(), 'ChatInput').props.textScale, 1.2);
+  assert.equal(find(renderScreen(), 'ChatInput').props.enterToSend, true);
+  preferences.textSize = '보통';
+  preferences.enterToSend = false;
   const send = find(renderScreen(), 'ChatInput').props.onSend;
   assert.equal(send('첫 메시지'), true);
   for (let i = 0; i < 100; i++) assert.equal(send('후속 메시지'), false);
@@ -138,6 +175,7 @@ async function main() {
   const waitingKey = waitingList.props.keyExtractor(waitingMessage);
   const waitingRow = waitingList.props.renderItem({ item: waitingMessage, index: 0 });
   assert.equal(find(waitingRow, 'MessageBubble').props.isPending, true);
+  assert.equal(find(waitingRow, 'MessageBubble').props.textScale, 1);
   assert.equal(waitingList.props.ListFooterComponent.children[0], '답변은 모두 AI가 생성한 내용이에요');
   assert.equal(find(renderScreen(), 'SlideDownNotice').props.visible, true);
   resolveSend(reply); await new Promise(resolve => setImmediate(resolve));
@@ -265,7 +303,9 @@ async function main() {
   let actions = find(renderScreen(), 'AppHeader').props.rightActions;
   assert.deepEqual(actions.map(action => action.icon), ['film', 'search', 'settings']);
   actions[0].onPress();
-  assert.ok(find(renderScreen(), 'CinemaChatView'));
+  preferences.textSize = '작게';
+  assert.equal(find(renderScreen(), 'CinemaChatView').props.textScale, 0.9);
+  preferences.textSize = '보통';
   actions = find(renderScreen(), 'AppHeader').props.rightActions;
   assert.deepEqual(actions.map(action => action.icon), ['chat', 'search', 'settings']);
   assert.equal(actions[0].accessibilityLabel, '채팅 버전으로 전환');

@@ -3,7 +3,7 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './state/AppContext';
 import { AppNavigator } from './navigation/AppNavigator';
 import { colors } from './theme/colors';
@@ -13,9 +13,20 @@ import { NoticeHost } from './components/common/NoticeHost';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
+const screenTopBackgrounds: Record<string, string> = {
+  Settings: colors.backgroundSecondary,
+  NotificationSettings: colors.backgroundSecondary,
+  CustomerSupport: colors.backgroundSecondary,
+  PaymentHistory: colors.backgroundSecondary,
+  ChatRoomSettings: colors.backgroundSecondary,
+  ProfileEdit: colors.white,
+};
+
 function AppContent() {
   const { isAuthenticated, isRestoringSession, characters, charactersLoading, charactersError, refreshCharacters } = useApp();
   const [isSplashDone, setIsSplashDone] = useState(false);
+  const [routeName, setRouteName] = useState<string | undefined>();
+  const insets = useSafeAreaInsets();
   const finishStartup = useCallback(() => setIsSplashDone(true), []);
   // 시작 화면은 로고 표시가 끝나고 자동 로그인 확인도 끝나야 넘어간다 (로그인 화면이 잠깐 보였다 사라지지 않게).
   const isStarting = !isSplashDone || isRestoringSession;
@@ -41,10 +52,16 @@ function AppContent() {
               )}
             </View>
           ) : (
-            <AppNavigator />
+            <AppNavigator onRouteChange={setRouteName} />
           )}
         </View>
       </SafeAreaView>
+      {!showAuthBackground && (
+        <View pointerEvents="none" style={[styles.statusBarBackground, {
+          height: insets.top,
+          backgroundColor: screenTopBackgrounds[routeName ?? ''] ?? colors.background,
+        }]} />
+      )}
       <NoticeHost />
     </View>
   );
@@ -64,6 +81,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   authContainer: { backgroundColor: colors.backgroundSecondary },
   safeArea: { flex: 1 },
+  statusBarBackground: { position: 'absolute', top: 0, left: 0, right: 0 },
   content: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
   loadingText: { color: colors.textPrimary, fontSize: 16, textAlign: 'center' },

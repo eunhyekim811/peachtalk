@@ -67,11 +67,13 @@ function MainTabs() {
   );
 }
 
-export function AppNavigator() {
+export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string | undefined) => void }) {
   const { isAuthenticated } = useApp();
+  const handleRouteChange = () => onRouteChange?.(navigationRef.getCurrentRoute()?.name);
 
   return (
-    <NavigationContainer ref={navigationRef} theme={isAuthenticated ? navigationTheme : authNavigationTheme}>
+    <NavigationContainer ref={navigationRef} theme={isAuthenticated ? navigationTheme : authNavigationTheme}
+      onReady={handleRouteChange} onStateChange={handleRouteChange}>
       <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: isAuthenticated ? colors.background : 'transparent' } }}>
         {isAuthenticated ? (
           <>
