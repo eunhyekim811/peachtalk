@@ -33,6 +33,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/peachtalk-notification-icon.png",
           "color": "#F45B98",
           "defaultChannel": "default"
         }
