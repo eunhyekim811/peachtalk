@@ -36,10 +36,21 @@ test('screenshot empty JSON tail is hidden on AI messages while emotion is prese
   assert.equal(parseMessage(message(wrapped)).text,text);
 });
 
-test('meaningful JSON, quoted examples, English words and user messages are preserved', () => {
-  for (const text of ['오류 내용은 {"oops":"확인 필요"}', '예시는 \'{"oops":""}\'야.',
-    '내가 잘못 봤네. ("oops!")', '주말(토요일)에 보자.', '{"another":""}',
-    '{"oops":""}\n그건 예시야.']) {
+test('AI dialogue hides empty, malformed, inline and nested brace blocks', () => {
+  for (const [raw, expected] of [
+    ['반가워.\n{"?}', '반가워.'],
+    ['반가워.\n{}', '반가워.'],
+    ['반가워.\n{"missing":', '반가워.'],
+    ['반가워. {"meta":{"value":"}"}}다음에 보자.', '반가워. 다음에 보자.'],
+    ['{"oops":""}\n그건 예시야.', '그건 예시야.'],
+    ['{"another":""}', '답변을 표시하지 못했어요. 다시 대화해 주세요.'],
+  ]) {
+    assert.equal(parseMessage(message(raw)).text, expected);
+  }
+});
+
+test('ordinary parentheses, English words and user messages are preserved', () => {
+  for (const text of ['내가 잘못 봤네. ("oops!")', '주말(토요일)에 보자.']) {
     assert.equal(parseMessage(message(text)).text,text);
   }
   const text='오늘은 반숙이 좋아.\n{"oops":""}';
