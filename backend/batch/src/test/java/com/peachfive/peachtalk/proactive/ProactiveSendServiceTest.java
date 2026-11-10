@@ -152,6 +152,43 @@ class ProactiveSendServiceTest {
     }
 
     @Test
+    void 일정_기반_계획이면_요청에_SCHEDULE_트리거와_일정_ID_버전이_담긴다() {
+        ProactivePlan schedulePlan = schedulePlan();
+        when(aiClient.generate(any())).thenReturn(new ProactiveResponse(ProactiveResponse.MESSAGE,
+                new ProactiveResponse.Message("오늘 면접이지? 화이팅!", "happy"), null, null));
+
+        Outcome outcome = service.send(schedulePlan);
+
+        ArgumentCaptor<ProactiveRequest> captor = ArgumentCaptor.forClass(ProactiveRequest.class);
+        verify(aiClient).generate(captor.capture());
+        assertThat(captor.getValue().trigger()).isEqualTo(ProactiveRequest.Trigger.schedule(100L, 7L));
+        assertThat(outcome).isEqualTo(Outcome.SENT);
+        assertThat(schedulePlan.getStatus()).isEqualTo(ProactivePlanStatus.SENT);
+    }
+
+    @Test
+    void 일정_기반_계획도_SKIP이면_SKIPPED로_닫는다() {
+        // 일정이 바뀌었거나 취소됐으면(stale), 기억 처리 중이면(hold) FastAPI가 SKIP으로 답한다
+        ProactivePlan schedulePlan = schedulePlan();
+        when(aiClient.generate(any())).thenReturn(
+                new ProactiveResponse(ProactiveResponse.SKIP, null, "그 일정은 정정·취소됐습니다", null));
+
+        Outcome outcome = service.send(schedulePlan);
+
+        assertThat(outcome).isEqualTo(Outcome.SKIPPED);
+        assertThat(schedulePlan.getStatus()).isEqualTo(ProactivePlanStatus.SKIPPED);
+        verify(messageRepository, never()).save(any());
+        verify(lock).unlock(CONVERSATION_ID, HOLDER);
+    }
+
+    private ProactivePlan schedulePlan() {
+        ProactivePlan schedulePlan = ProactivePlan.forSchedule(
+                CONVERSATION_ID, OffsetDateTime.now().minusMinutes(1), 100L, 7L);
+        ReflectionTestUtils.setField(schedulePlan, "id", PLAN_ID);
+        return schedulePlan;
+    }
+
+    @Test
     void SKIP이면_저장하지_않고_SKIPPED로_바꾼다() {
         when(aiClient.generate(any())).thenReturn(new ProactiveResponse(ProactiveResponse.SKIP, null, "할 말 없음", null));
 

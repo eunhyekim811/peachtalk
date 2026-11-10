@@ -3,6 +3,7 @@ package com.peachfive.peachtalk.proactive.repository;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlanStatus;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -16,4 +17,10 @@ public interface ProactivePlanRepository extends JpaRepository<ProactivePlan, Lo
     // 서버 1대 전제. 2대가 되면 둘이 같은 계획을 집을 수 있으므로 FOR UPDATE SKIP LOCKED나 상태 선점 UPDATE 추가
     Optional<ProactivePlan> findFirstByStatusAndSendAtLessThanEqualOrderBySendAtAsc(
             ProactivePlanStatus status, OffsetDateTime now);
+
+    // 일정 스캔(321): 같은 대화에 잡혀 있는 PLANNED 계획. 부분 고유 인덱스 덕에 많아야 하나다
+    Optional<ProactivePlan> findByConversationIdAndStatus(Long conversationId, ProactivePlanStatus status);
+
+    // 일정 스캔(321): 이 일정·버전으로 만든 계획 전부. PLANNED·SENT가 있으면 다시 만들지 않고, 나머지 수로 재시도 횟수를 센다
+    List<ProactivePlan> findByScheduleIdAndScheduleVersion(Long scheduleId, Long scheduleVersion);
 }
