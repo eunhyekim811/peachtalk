@@ -90,17 +90,19 @@ async function main() {
   let refreshed = [reply];
   const pageQueries = [], contextQueries = [];
   const navigationCalls = [];
+  const savedModes = new Map();
   const historical = id => ({ ...reply, id, text: '이전 대화 ' + id });
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
     'react-native': native,
     '@react-navigation/native': { useFocusEffect: () => {} },
+    '@react-native-async-storage/async-storage': { setItem: async (key, value) => { savedModes.set(key, value); } },
     '../../services/subscriptionService': { subscriptionService: { getTodayUsage: async () => { throw new Error('usage unavailable'); } } },
     '../../assets/cinemaCharacters': { getCinemaPresentation: () => undefined },
     'expo-clipboard': { setStringAsync: async text => { copied = text; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../state/AppContext': { useApp: () => ({ characters: [{ id: '12', code: 'komi', name: '코미' }],
-      user: { name: '신' }, chatRoomSettings: { '12': { roomName: '코미' } }, reopenChatRoom() {} }) },
+      user: { id: '7', name: '신' }, chatRoomSettings: { '12': { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: '12' } }),
       useNavigation: () => ({ navigate: (...args) => navigationCalls.push(args) }) },
     '../../services/apiClient': { ApiError },
@@ -267,6 +269,7 @@ async function main() {
   assert.deepEqual(actions.map(action => action.icon), ['film', 'search', 'settings']);
   actions[0].onPress();
   assert.ok(find(renderScreen(), 'CinemaChatView'));
+  assert.equal(savedModes.get('chat-view-mode:7:12'), 'cinema');
   actions = find(renderScreen(), 'AppHeader').props.rightActions;
   assert.deepEqual(actions.map(action => action.icon), ['chat', 'search', 'more-vertical']);
   assert.equal(actions[0].accessibilityLabel, '채팅 버전으로 전환');
@@ -281,6 +284,7 @@ async function main() {
   cinemaBgm.props.onOpenRoomSettings();
   assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: '12' }]]);
   actions[0].onPress();
+  assert.equal(savedModes.get('chat-view-mode:7:12'), 'chat');
   assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(message => message.id), beforeSwitch);
   console.log('Send UI checks passed: first-only concurrency, rejection draft, busy notice, unlock. Hook harness; no device rendering.');
 }

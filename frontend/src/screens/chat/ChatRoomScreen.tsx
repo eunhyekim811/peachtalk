@@ -11,6 +11,7 @@ import {
   AppState,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import type { PlanTier } from '../../types/subscription';
 import { subscriptionService } from '../../services/subscriptionService';
@@ -36,6 +37,7 @@ import { showNotice } from '../../state/noticeStore';
 
 // 차단 공지는 화면에서만 표시하며 서버의 실제 AI 답변과 구분한다.
 type RoomMessage = ChatMessage & { isBlockedNotice?: true };
+type ChatViewMode = 'chat' | 'cinema';
 
 // A route change starts a separate screen state, so a delayed response from the
 // previous character cannot replace this room's messages.
@@ -91,7 +93,23 @@ const ChatRoomContent: React.FC = () => {
   };
   const [showSendNotice, setShowSendNotice] = useState(false);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'chat' | 'cinema'>('chat');
+  const viewModeKey = `chat-view-mode:${user.id}:${character.id}`;
+  const [roomViewMode, setRoomViewMode] = useState<{ key: string; mode: ChatViewMode }>();
+  const viewMode = roomViewMode?.key === viewModeKey ? roomViewMode.mode : 'chat';
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(viewModeKey).then((savedMode) => {
+      if (!active || (savedMode !== 'chat' && savedMode !== 'cinema')) return;
+      // A mode chosen while storage is loading takes priority over the saved value.
+      setRoomViewMode((current) => current?.key === viewModeKey ? current : { key: viewModeKey, mode: savedMode });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [viewModeKey]);
+
+  function setViewMode(mode: ChatViewMode) {
+    setRoomViewMode({ key: viewModeKey, mode });
+  }
   const isCinema = viewMode === 'cinema';
   const cinemaHeaderRef = useRef<View>(null);
   const [cinemaMenuTop, setCinemaMenuTop] = useState<number | null>(null);
@@ -480,7 +498,9 @@ const ChatRoomContent: React.FC = () => {
             icon: isCinema ? 'chat' : 'film',
             onPress: () => {
               Keyboard.dismiss();
-              setViewMode(isCinema ? 'chat' : 'cinema');
+              const nextMode = isCinema ? 'chat' : 'cinema';
+              setViewMode(nextMode);
+              void AsyncStorage.setItem(viewModeKey, nextMode).catch(() => {});
             },
             accessibilityLabel: isCinema ? '채팅 버전으로 전환' : '시네마 버전으로 전환',
           },
