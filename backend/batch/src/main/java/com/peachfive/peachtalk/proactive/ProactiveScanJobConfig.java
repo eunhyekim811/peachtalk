@@ -39,7 +39,7 @@ public class ProactiveScanJobConfig {
     // 선제발화 대상 대화방. 거르기는 전부 여기(DB)서 하고, 보낼 시각 계산은 SendTimeRule(Java)이 한다 (설계 3절)
     //  - 기준 시각(마지막 메시지·마지막 계획 send_at 중 늦은 쪽) + 캐릭터 N시간 <= 지금
     //  - 회원이 ACTIVE이고 선제발화 수신 켬
-    //  - 같은 대화에 PLANNED 없음, 연속 무응답 3회 미만
+    //  - 같은 대화에 PLANNED 없음(일정 기반 계획 포함. 일정 스텝이 먼저 돈다), 연속 무응답 3회 미만
     //  - 회원당 최근 24시간 안에 만든 계획 없음 (하루 1건). 같은 회원의 대화방이 여럿이면 가장 최근 대화 하나만 (DISTINCT ON)
     private static final String SCAN_SQL = """
             SELECT DISTINCT ON (c.member_id)
@@ -133,10 +133,13 @@ public class ProactiveScanJobConfig {
                 .build();
     }
 
+    // 스캔 잡 = 일정 스캔(scheduleScanStep, 321) → IDLE 스캔(scanStep).
+    // on("*").to(...): 일정 스텝이 어떻게 끝나든(실패 포함) IDLE 스캔은 돌린다. 일정 쪽 문제로 기존 선제발화까지 멈추지 않게
     @Bean
-    Job proactiveScanJob(JobRepository jobRepository, Step scanStep) {
+    Job proactiveScanJob(JobRepository jobRepository, Step scheduleScanStep, Step scanStep) {
         return new JobBuilder("proactiveScanJob", jobRepository)
-                .start(scanStep)
+                .start(scheduleScanStep).on("*").to(scanStep)
+                .end()
                 .build();
     }
 

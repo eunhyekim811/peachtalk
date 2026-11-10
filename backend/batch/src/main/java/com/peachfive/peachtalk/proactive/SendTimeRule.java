@@ -3,7 +3,6 @@ package com.peachfive.peachtalk.proactive;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.Optional;
 import java.util.Random;
 
@@ -21,15 +20,11 @@ public class SendTimeRule {
 
     private static final int MAX_NO_REPLY = 3;   // 3회 연속 무응답이면 사용자가 먼저 말 걸 때까지 중단
 
-    private final LocalTime quietStart;   // 야간 시작 (예: 23:00)
-    private final LocalTime quietEnd;     // 야간 끝 = 아침 (예: 08:00). 자정을 넘기는 구간만 지원
-    private final ZoneId zone;            // 야간 판단 기준 시간대
+    private final QuietHours quietHours;   // 야간 규칙 (SCHEDULE 규칙과 같이 쓴다)
     private final Random random;
 
     public SendTimeRule(LocalTime quietStart, LocalTime quietEnd, ZoneId zone, Random random) {
-        this.quietStart = quietStart;
-        this.quietEnd = quietEnd;
-        this.zone = zone;
+        this.quietHours = new QuietHours(quietStart, quietEnd, zone);
         this.random = random;
     }
 
@@ -53,7 +48,7 @@ public class SendTimeRule {
         if (sendAt.isBefore(now)) {
             sendAt = now;                                    // 첫 배포·서버 다운 뒤 첫 스캔에서만 생긴다
         }
-        return Optional.of(postponeIfQuiet(sendAt));
+        return Optional.of(quietHours.postpone(sendAt));
     }
 
     private static OffsetDateTime later(OffsetDateTime a, OffsetDateTime b) {
@@ -67,18 +62,5 @@ public class SendTimeRule {
     private long randomMinutes(int minHours, int maxHours) {
         int span = (maxHours - minHours) * 60;
         return minHours * 60L + random.nextInt(span + 1);
-    }
-
-    // 야간이면 아침(quietEnd)으로 미룬다. 23시 이후면 다음날 아침, 새벽이면 그날 아침
-    private OffsetDateTime postponeIfQuiet(OffsetDateTime sendAt) {
-        ZonedDateTime local = sendAt.atZoneSameInstant(zone);
-        LocalTime time = local.toLocalTime();
-        if (!time.isBefore(quietStart)) {
-            return local.plusDays(1).with(quietEnd).toOffsetDateTime();
-        }
-        if (time.isBefore(quietEnd)) {
-            return local.with(quietEnd).toOffsetDateTime();
-        }
-        return sendAt;
     }
 }

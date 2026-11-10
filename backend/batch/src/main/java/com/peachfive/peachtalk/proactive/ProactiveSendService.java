@@ -16,6 +16,7 @@ import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.chat.service.ChatReplyLock;
 import com.peachfive.peachtalk.proactive.ProactiveRequest.Trigger;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
+import com.peachfive.peachtalk.proactive.entity.ProactiveTriggerType;
 import com.peachfive.peachtalk.proactive.push.ProactivePushService;
 import com.peachfive.peachtalk.proactive.repository.ProactivePlanRepository;
 import com.peachfive.peachtalk.user.entity.Member;
@@ -31,7 +32,8 @@ import org.springframework.stereotype.Service;
 /**
  * 계획 하나를 보낸다 (설계: backend/docs/proactive-message.md 4절).
  * 1. 대화방 잠금(chat:lock, 값 proactive:{planId}) → 못 잡으면 사용자가 대화 중이므로 CANCELED
- * 2. 페르소나·닉네임·최근 이력을 public에서 조회해 요청 조립 (/chat과 같은 조립, 사용자 메시지 없음)
+ * 2. 페르소나·닉네임·최근 이력을 public에서 조회해 요청 조립 (/chat과 같은 조립, 사용자 메시지 없음).
+ *    trigger는 계획의 trigger_type에 따라 IDLE(경과 시간) 또는 SCHEDULE(일정 ID·버전, 321)
  * 3. FastAPI 호출 → MESSAGE면 ASSISTANT 메시지 저장·SENT, SKIP·BLOCKED면 SKIPPED, 실패면 CANCELED
  * 4. SENT면 커밋 뒤 푸시 (ProactivePushService, 280. 실패해도 SENT 유지)
  * 5. finally 잠금 해제
@@ -102,14 +104,10 @@ public class ProactiveSendService {
                 .findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
                         conversation.getId(), MessageStatus.NORMAL, Long.MAX_VALUE, Limit.of(HISTORY_LIMIT))
                 .reversed();
-        OffsetDateTime now = OffsetDateTime.now();
-        OffsetDateTime lastAt = recent.isEmpty() ? plan.getCreatedAt() : recent.getLast().getCreatedAt();
-        long idleHours = Math.max(0, Duration.between(lastAt, now).toHours());
-
         ProactiveRequest request = new ProactiveRequest(member.getId(), character.getId(),
                 recent.stream().map(AiMessage::from).toList(),
                 Persona.of(group, character, member),
-                Trigger.idle(idleHours));
+                triggerOf(plan, recent));
 
         ProactiveResponse response;
         try {
@@ -139,6 +137,17 @@ public class ProactiveSendService {
         }
         log.warn("선제발화 취소(알 수 없는 result={}): plan={}", response.result(), plan.getId());
         return close(plan, Outcome.CANCELED);
+    }
+
+    // 왜 말을 거는지 힌트. 일정 기반 계획이면 일정 ID·버전을 넘겨 FastAPI가 "아직 유효한 일정인지" 확인하게 한다 (321).
+    // 일정이 바뀌었거나 취소됐으면 FastAPI가 SKIP으로 답하고, 아래에서 SKIPPED로 닫힌다
+    private static Trigger triggerOf(ProactivePlan plan, List<Message> recent) {
+        if (plan.getTriggerType() == ProactiveTriggerType.SCHEDULE) {
+            return Trigger.schedule(plan.getScheduleId(), plan.getScheduleVersion());
+        }
+        OffsetDateTime lastAt = recent.isEmpty() ? plan.getCreatedAt() : recent.getLast().getCreatedAt();
+        long idleHours = Math.max(0, Duration.between(lastAt, OffsetDateTime.now()).toHours());
+        return Trigger.idle(idleHours);
     }
 
     private Outcome close(ProactivePlan plan, Outcome outcome) {
