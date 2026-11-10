@@ -1,0 +1,114 @@
+"""GMS speech generation followed by a private RunPod voice-conversion worker."""
+
+import asyncio
+import base64
+import binascii
+import io
+import wave
+
+import httpx
+
+_BASE_STYLE = "Natural conversational Korean, with short natural endings."
+_EMOTION_STYLES = {
+    "neutral": "Speak evenly at a relaxed pace.",
+    "happy": "Sound warmly pleased, with a light and slightly lively delivery.",
+    "surprised": "React with a brief lift at the start, then settle into a natural tone.",
+    "worried": "Sound gently concerned and sympathetic, with a soft voice and a slightly slower pace.",
+    "shy": "Sound softly bashful, with a brief hesitation and a gentle delivery.",
+}
+
+
+class TtsError(RuntimeError):
+    def __init__(self, stage: str, code: str):
+        self.stage = stage
+        self.code = code
+        super().__init__(f"{stage}: {code}")
+
+
+def wav_bytes(data: bytes, stage: str) -> bytes:
+    try:
+        with wave.open(io.BytesIO(data), "rb") as audio:
+            if audio.getnframes() < 1 or not audio.readframes(1):
+                raise ValueError
+    except (wave.Error, EOFError, ValueError):
+        raise TtsError(stage, "invalid_audio") from None
+    return data
+
+
+async def _post(client, stage, url, timeout, **kwargs):
+    try:
+        async with asyncio.timeout(timeout):
+            response = await client.post(url, timeout=timeout, follow_redirects=False, **kwargs)
+    except (TimeoutError, httpx.TimeoutException):
+        raise TtsError(stage, "timeout") from None
+    except httpx.RequestError:
+        raise TtsError(stage, "unavailable") from None
+
+    if response.status_code in (401, 403):
+        raise TtsError(stage, "authentication_failed")
+    if stage == "runpod" and response.status_code == 404:
+        raise TtsError(stage, "voice_not_configured")
+    if not response.is_success:
+        raise TtsError(stage, "upstream_failure")
+    return response
+
+
+def _gms_audio(response):
+    try:
+        payload = response.json()
+        blocks = [payload.get("output_audio"), *payload.get("outputs", [])]
+        for step in payload.get("steps", []):
+            blocks.extend(step.get("content", []))
+        for block in blocks:
+            if block and block.get("type", "audio") == "audio" and block.get("data"):
+                return wav_bytes(base64.b64decode(block["data"], validate=True), "gms")
+    except (AttributeError, ValueError, TypeError):
+        pass
+    raise TtsError("gms", "invalid_audio")
+
+
+async def synthesize(
+    text: str,
+    voice_id: str,
+    *,
+    gms_url: str,
+    gms_key: str,
+    gms_model: str,
+    gms_voice: str,
+    runpod_url: str,
+    runpod_token: str,
+    client: httpx.AsyncClient,
+    emotion: str | None = None,
+    gms_timeout: float = 45,
+    runpod_timeout: float = 90,
+) -> bytes:
+    """Return PCM WAV bytes for a voice ID configured on the worker."""
+    text = text.strip()
+    if not text or len(text) > 1000 or not voice_id.strip():
+        raise TtsError("input", "invalid_request")
+    if not all((gms_url, gms_key, gms_model, gms_voice, runpod_url, runpod_token)):
+        raise TtsError("config", "not_configured")
+
+    style = f"{_BASE_STYLE} {_EMOTION_STYLES.get(emotion, _EMOTION_STYLES['neutral'])}"
+    speech = await _post(
+        client, "gms", gms_url, gms_timeout,
+        headers={"x-goog-api-key": gms_key},
+        json={
+            "model": gms_model,
+            "input": [{"type": "user_input", "content": [{
+                "type": "text", "text": text,
+                "annotations": [{"type": "speech_metadata",
+                                 "style": style}],
+            }]}],
+            "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": gms_voice}]},
+            "store": False,
+        },
+    )
+    converted = await _post(
+        client, "runpod", runpod_url, runpod_timeout,
+        headers={"Authorization": f"Bearer {runpod_token}", "X-Voice-Id": voice_id,
+                 "Content-Type": "audio/wav", "Accept": "audio/wav"},
+        content=_gms_audio(speech),
+    )
+    return wav_bytes(converted.content, "runpod")
