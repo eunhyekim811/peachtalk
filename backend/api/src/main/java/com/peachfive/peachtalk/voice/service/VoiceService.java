@@ -17,7 +17,6 @@ import com.peachfive.peachtalk.subscription.service.UsageService;
 import com.peachfive.peachtalk.voice.dto.AiTtsRequest;
 import com.peachfive.peachtalk.voice.dto.VoiceStateResponse;
 import com.peachfive.peachtalk.voice.entity.MessageVoice;
-import com.peachfive.peachtalk.voice.entity.VoiceStatus;
 import com.peachfive.peachtalk.voice.repository.MessageVoiceRepository;
 import com.peachfive.peachtalk.voice.service.VoiceSynthesisService.SynthesisJob;
 import java.time.Clock;
@@ -54,8 +53,8 @@ public class VoiceService {
     private final UsageService usageService;
     private final VoiceSynthesisService voiceSynthesisService;
     private final ImageStorage storage;
+    private final VoiceStateReader voiceStateReader;
     private final Clock clock;
-    private final Duration generatingTimeout;
     private final Duration retryAfter;
 
     public VoiceService(ConversationRepository conversationRepository,
@@ -65,8 +64,8 @@ public class VoiceService {
                         UsageService usageService,
                         VoiceSynthesisService voiceSynthesisService,
                         ImageStorage storage,
+                        VoiceStateReader voiceStateReader,
                         Clock clock,
-                        @Value("${peachtalk.voice.generating-timeout}") Duration generatingTimeout,
                         @Value("${peachtalk.voice.retry-after}") Duration retryAfter) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
@@ -75,8 +74,8 @@ public class VoiceService {
         this.usageService = usageService;
         this.voiceSynthesisService = voiceSynthesisService;
         this.storage = storage;
+        this.voiceStateReader = voiceStateReader;
         this.clock = clock;
-        this.generatingTimeout = generatingTimeout;
         this.retryAfter = retryAfter;
     }
 
@@ -98,8 +97,11 @@ public class VoiceService {
         VoiceTarget target = checkTarget(memberId, characterId, messageId);
 
         MessageVoice current = messageVoiceRepository.findById(messageId).orElse(null);
-        if (current != null && (current.isReady() || isInProgress(current))) {
-            return toResponse(current);
+        if (current != null) {
+            VoiceStateResponse response = toResponse(current);
+            if (!VoiceStateResponse.FAILED.equals(response.voiceState())) {
+                return response;   // ready 또는 진행 중인 generating
+            }
         }
 
         // 마이크로초로 자른다: DB(TIMESTAMPTZ)에 저장된 값과 같아야 결과 반영 때 같은 요청인지 비교할 수 있다
@@ -184,19 +186,12 @@ public class VoiceService {
         return stripped.codePointCount(0, stripped.length()) <= MAX_TEXT_LENGTH;
     }
 
+    // 상태 판정은 채팅 메시지 응답과 같은 규칙(VoiceStateReader)을 쓴다. generating에만 다시 물어볼 시간을 붙인다
     private VoiceStateResponse toResponse(MessageVoice voice) {
-        if (voice.getStatus() == VoiceStatus.READY) {
-            return VoiceStateResponse.of(voice.getMessageId(), VoiceStateResponse.READY);
-        }
-        if (voice.getStatus() == VoiceStatus.FAILED || voice.isStale(staleBefore())) {
-            return VoiceStateResponse.of(voice.getMessageId(), VoiceStateResponse.FAILED);
-        }
-        return VoiceStateResponse.generating(voice.getMessageId(), retryAfter.toMillis());
-    }
-
-    // 기준 시간 안의 GENERATING (진행 중)
-    private boolean isInProgress(MessageVoice voice) {
-        return voice.getStatus() == VoiceStatus.GENERATING && !voice.isStale(staleBefore());
+        String state = voiceStateReader.stateOf(voice);
+        return VoiceStateResponse.GENERATING.equals(state)
+                ? VoiceStateResponse.generating(voice.getMessageId(), retryAfter.toMillis())
+                : VoiceStateResponse.of(voice.getMessageId(), state);
     }
 
     // 저장된 답변의 본문·감정과 캐릭터 음성 ID로 FastAPI 요청을 만든다
@@ -211,9 +206,9 @@ public class VoiceService {
                 target.voiceId());
     }
 
-    // 이 시각보다 먼저 요청된 GENERATING은 멈춘 것으로 본다
+    // 이 시각보다 먼저 요청된 GENERATING은 멈춘 것으로 본다 (다시 합성할 수 있는 기준. 상태 판정과 같은 값)
     OffsetDateTime staleBefore() {
-        return OffsetDateTime.now(clock).minus(generatingTimeout);
+        return voiceStateReader.staleBefore();
     }
 
     // 확인을 통과한 음성 요청 대상. 합성 요청(AiTtsRequest)을 만들 때 쓴다

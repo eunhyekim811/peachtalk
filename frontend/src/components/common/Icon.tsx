@@ -39,6 +39,7 @@ import {
   Link2,
   Film,
   Play,
+  Pause,
   History,
   Search,
   Calendar,
@@ -97,6 +98,7 @@ export type IconName =
   | 'link'
   | 'film'
   | 'play'
+  | 'pause'
   | 'history'
   | 'search'
   | 'calendar'
@@ -148,6 +150,7 @@ const ICON_MAP: Record<IconName, React.ComponentType<any>> = {
   'link': Link2,
   'film': Film,
   'play': Play,
+  'pause': Pause,
   'history': History,
   'search': Search,
   'calendar': Calendar,

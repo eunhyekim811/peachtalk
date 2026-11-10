@@ -30,13 +30,16 @@ public class ChatHistoryService {
     private final CharacterRepository characterRepository;
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
+    private final ChatMessageAssembler chatMessageAssembler;
 
     public ChatHistoryService(CharacterRepository characterRepository,
                               ConversationRepository conversationRepository,
-                              MessageRepository messageRepository) {
+                              MessageRepository messageRepository,
+                              ChatMessageAssembler chatMessageAssembler) {
         this.characterRepository = characterRepository;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
+        this.chatMessageAssembler = chatMessageAssembler;
     }
 
     // cursor가 없으면 최신 메시지부터, 있으면 그 ID보다 오래된 메시지부터 limit개
@@ -84,9 +87,7 @@ public class ChatHistoryService {
         messages.add(target);
         messages.addAll(hasNewer ? newerOldestFirst.subList(0, size) : newerOldestFirst);
 
-        List<ChatMessageResponse> items = messages.stream()
-                .map(message -> ChatMessageResponse.from(message, characterId))
-                .toList();
+        List<ChatMessageResponse> items = chatMessageAssembler.toResponses(messages, characterId);
         String previousCursor = hasOlder ? items.getFirst().id() : null;   // 이력 조회의 cursor로
         String nextCursor = hasNewer ? items.getLast().id() : null;        // 이력 조회의 after로
         return new ChatContextResponse(items, previousCursor, nextCursor);
@@ -100,9 +101,7 @@ public class ChatHistoryService {
         boolean hasMore = newestFirst.size() > size; // limit 보다 더 많이 가져왔다 -> 메시지가 더 있다 (DB에 COUNT 집계 안 하기 위해서 이렇게)
         List<Message> page = hasMore ? newestFirst.subList(0, size) : newestFirst;
 
-        List<ChatMessageResponse> items = page.reversed().stream()   // 오래된 순으로 뒤집기
-                .map(message -> ChatMessageResponse.from(message, characterId))
-                .toList();
+        List<ChatMessageResponse> items = chatMessageAssembler.toResponses(page.reversed(), characterId);   // 오래된 순으로 뒤집기
         String nextCursor = hasMore ? items.getFirst().id() : null;   // nextCursor가 null이 되면 더 읽을 메시지가 없음
         return new MessagePageResponse(items, nextCursor);
     }
@@ -115,9 +114,7 @@ public class ChatHistoryService {
         boolean hasMore = oldestFirst.size() > size;
         List<Message> page = hasMore ? oldestFirst.subList(0, size) : oldestFirst;
 
-        List<ChatMessageResponse> items = page.stream()
-                .map(message -> ChatMessageResponse.from(message, characterId))
-                .toList();
+        List<ChatMessageResponse> items = chatMessageAssembler.toResponses(page, characterId);
         String nextCursor = hasMore ? items.getLast().id() : null;
         return new MessagePageResponse(items, nextCursor);
     }

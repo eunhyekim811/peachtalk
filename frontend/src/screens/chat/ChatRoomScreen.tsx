@@ -34,6 +34,7 @@ import { CinemaBgmButton } from '../../components/chat/CinemaBgmButton';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
 import { showNotice } from '../../state/noticeStore';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 
 // 차단 공지는 화면에서만 표시하며 서버의 실제 AI 답변과 구분한다.
 type RoomMessage = ChatMessage & { isBlockedNotice?: true };
@@ -471,10 +472,51 @@ const ChatRoomContent: React.FC = () => {
     cinemaHeaderRef.current?.measureInWindow((_x, y, _width, height) => setCinemaMenuTop(y + height));
   };
 
-  // 음성 듣기 요청
+  // 음성 듣기 (S15P31C109-328). 버튼 → 음성 요청·준비 대기(chatService) → 재생. 같은 답변을 재생 중에 누르면 멈춘다
+  // 재생기는 대화방에 하나만 두고, 다른 답변을 누르면 그 음성으로 바꾼다
+  const voicePlayer = useAudioPlayer(null);
+  const voicePlayerStatus = useAudioPlayerStatus(voicePlayer);
+  const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const voiceRequests = useRef(new Map<string, AbortController>());   // 준비를 기다리는 답변들. 화면을 떠나면 모두 멈춘다
+  useEffect(() => {
+    const requests = voiceRequests.current;
+    return () => { requests.forEach((controller) => controller.abort()); requests.clear(); };
+  }, []);
+  useEffect(() => {
+    if (voicePlayerStatus.didJustFinish) setPlayingVoiceId(null);
+  }, [voicePlayerStatus.didJustFinish]);
+
   const handlePlayAudio = async (msg: ChatMessage) => {
-    try { await chatService.requestAudioUrl(character.id, msg.id); }
-    catch (failure) { showNotice(failure instanceof Error ? failure.message : '음성을 재생하지 못했습니다.', { kind: 'error' }); }
+    if (msg.id === playingVoiceId) {
+      voicePlayer.pause();
+      setPlayingVoiceId(null);
+      return;
+    }
+    if (msg.voiceState === 'generating' || voiceRequests.current.has(msg.id)) return;
+    const setVoice = (voiceState: ChatMessage['voiceState']) =>
+      setMessages((previous) => previous.map((m) => (m.id === msg.id ? { ...m, voiceState } : m)));
+    // 이미 만든 음성은 서버가 바로 ready를 주므로 로딩을 보이지 않는다
+    if (msg.voiceState !== 'ready') setVoice('generating');
+    const controller = new AbortController();
+    voiceRequests.current.set(msg.id, controller);
+    try {
+      const result = await chatService.requestAudioUrl(character.id, msg.id, controller.signal);
+      setVoice(result.state);
+      if (result.state === 'ready') {
+        voicePlayer.replace(result.source);
+        voicePlayer.play();
+        setPlayingVoiceId(msg.id);
+      } else {
+        showNotice('음성을 만들지 못했어요. 다시 눌러 주세요.', { kind: 'error' });
+      }
+    } catch (failure) {
+      // 화면을 떠났거나 로그아웃한 경우는 알리지 않는다
+      if (failure instanceof ApiError && ['REQUEST_CANCELLED', 'SESSION_CHANGED'].includes(failure.code)) return;
+      setVoice(msg.voiceState);
+      showNotice(failure instanceof Error ? failure.message : '음성을 재생하지 못했습니다.', { kind: 'error' });
+    } finally {
+      voiceRequests.current.delete(msg.id);
+    }
   };
 
   return (
@@ -568,6 +610,8 @@ const ChatRoomContent: React.FC = () => {
             isHighlighted={item.id === highlightedMessageId}
             isPending={isLoading && item.id === pendingReply?.id}
             isReplyDelayed={isReplyDelayed}
+            showVoice={!item.isBlockedNotice}
+            isVoicePlaying={item.id === playingVoiceId}
           />
           </View>
         )}

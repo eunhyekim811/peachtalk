@@ -32,7 +32,8 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-function requestUrl(path: string) {
+// API 경로(/chats/...)를 서버 전체 주소로 바꾼다. fetch를 거치지 않는 재생기·이미지가 같은 주소 검사를 쓰도록 내보낸다
+export function requestUrl(path: string) {
   let base: URL;
   try { base = new URL(API_CONFIG.baseUrl); }
   catch { throw new ApiError('API_NOT_CONFIGURED', '서버 연결 주소가 설정되지 않았습니다.'); }

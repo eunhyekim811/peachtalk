@@ -24,13 +24,16 @@ public class ChatSearchService {
     private final CharacterRepository characterRepository;
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
+    private final ChatMessageAssembler chatMessageAssembler;
 
     public ChatSearchService(CharacterRepository characterRepository,
                              ConversationRepository conversationRepository,
-                             MessageRepository messageRepository) {
+                             MessageRepository messageRepository,
+                             ChatMessageAssembler chatMessageAssembler) {
         this.characterRepository = characterRepository;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
+        this.chatMessageAssembler = chatMessageAssembler;
     }
 
     // cursor가 없으면 최신 메시지부터, 있으면 그 ID보다 오래된 메시지부터 limit개
@@ -58,9 +61,7 @@ public class ChatSearchService {
         List<Message> page = hasMore ? newestFirst.subList(0, size) : newestFirst;
 
         // 이력 조회와 달리 뒤집지 않는다: 검색 결과는 최신순으로 보여 준다
-        List<ChatMessageResponse> items = page.stream()
-                .map(message -> ChatMessageResponse.from(message, characterId))
-                .toList();
+        List<ChatMessageResponse> items = chatMessageAssembler.toResponses(page, characterId);
         String nextCursor = hasMore ? items.getLast().id() : null;
         return new MessagePageResponse(items, nextCursor);
     }
