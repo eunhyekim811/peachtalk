@@ -45,7 +45,7 @@ backend/
 | 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). 일정 기반(321): `schedule-morning-time`(09:00)·`schedule-evening-time`(20:00)·`schedule-plan-ahead`(2h, 보낼 시각이 이 안에 들어온 일정만 계획)·`schedule-recent-days`(30, 최근 대화한 방만 조회)·`fake-schedule-days-ahead`(fake 일정: 비우면 없음, 0 오늘, 1 내일), 일정 조회 클라이언트 `peachtalk.ai.schedule-client`(`.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름)·`schedules-path`. FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
 | 푸시 설정 | `peachtalk.push.client`(`.env`의 `PUSH_CLIENT`): `fake`(기본. 보내지 않고 로그만) / `fcm`(Firebase Admin SDK로 실제 발송). `fcm`이면 `FCM_SERVICE_ACCOUNT_FILE`에 Firebase 서비스 계정 키(JSON) 절대 경로가 필요하고, 비어 있으면 서버가 뜨지 않는다. 키 파일은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다. 기기 토큰은 `public.push_tokens`(V16, 메인 API가 등록·삭제), "새 메시지 수신 알림"은 `members.push_enabled`(V16). 설계는 [docs/proactive-message.md](docs/proactive-message.md) 10절 |
 | Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다. Redis가 없으면 그 계획은 실패한다 |
-| Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다 |
+| Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다. 서버 실행에 필요한 설정·권한·주의사항은 [docs/batch-server-handoff.md](docs/batch-server-handoff.md) (인프라 인수 자료, S15P31C109-152·330) |
 
 로컬 기동 (DB는 메인 API를 먼저 한 번 띄워 `public` 테이블이 있어야 한다. 배치는 엔티티와 테이블이 맞는지 검사만 한다):
 
@@ -103,7 +103,7 @@ com.peachfive.peachtalk
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
 ├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
-└── admin/           관리자 API (오양호, 예정)              ...
+└── admin/           관리자 API (오양호, 예정). 주소는 /admin/...로 시작 (아래 "관리자 API")   ...
 ```
 
 각 기능 패키지 안은 아래 다섯 하위 패키지로 나누고, 처음엔 필요한 것만 만들고 파일이 생길 때 추가한다. 기능 전용 설정·예외가 필요하면 `config`·`exception`을 더 둔다 (`subscription/` 참고).
@@ -119,6 +119,33 @@ com.peachfive.peachtalk
 ## 오류 응답
 
 오류는 `{"code", "message"}` 두 필드로 응답한다 (앱·FastAPI와 합의, S15P31C109-105). 기능 코드는 `throw new BusinessException(ErrorCode.X)`만 하고, 응답 변환은 `common/exception/GlobalExceptionHandler`가 맡는다. 새 오류는 `ErrorCode`에 대문자 스네이크 케이스로 한 줄 추가한다.
+
+## 관리자 API
+
+관리자(`members.role = 'ADMIN'`)만 부를 수 있는 API다 (권한 설정 S15P31C109-329).
+
+**컨트롤러 규칙**: 주소를 `/admin/...`로 시작하면(context-path 포함 `/api/admin/...`) 따로 설정하지 않아도 관리자 전용이 된다. 컨트롤러에 권한 확인 코드를 넣지 않는다.
+
+- `SecurityConfig`: 경로 `/admin/**`(`ADMIN_PATH_PATTERN`)는 토큰의 역할이 ADMIN이어야 통과한다.
+- `common/security/AdminAccessInterceptor`(`WebMvcConfig`에서 같은 경로로 등록): 요청마다 DB의 회원 상태와 역할을 다시 확인한다 (`MemberAccessChecker.checkAdmin`). 토큰의 역할은 Access 만료(최대 30분)까지 남기 때문에, 권한을 회수하거나 탈퇴·이용 제한하면 바로 막히도록 DB를 본다.
+
+| 상황 | 응답 |
+| --- | --- |
+| 토큰 없음·잘못됨 / 만료 | 401 `UNAUTHORIZED` / `ACCESS_TOKEN_EXPIRED` (다른 API와 같다) |
+| 탈퇴한 관리자 | 401 `UNAUTHORIZED` |
+| 이용 제한된 관리자 | 403 `MEMBER_SUSPENDED` |
+| 관리자가 아님 (토큰 또는 DB의 역할이 MEMBER) | 403 `ADMIN_REQUIRED` |
+
+관리자 토큰으로도 일반 회원 API(`/members/me` 등)는 지금처럼 쓸 수 있다.
+
+**관리자 계정 만들기**: 가입 API로는 MEMBER만 생긴다. 로컬·서버 모두 앱(또는 가입 API)으로 가입한 뒤 DB에서 역할을 바꾼다. 비밀번호가 들어가는 시드 계정은 Flyway에 넣지 않는다.
+
+```bash
+# 로컬 (저장소 최상위 폴더). 서버는 서버 DB에 접속해 같은 SQL을 실행한다
+docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c "UPDATE members SET role = 'ADMIN' WHERE email = '관리자이메일@example.com'"
+```
+
+바꾼 뒤에는 **다시 로그인**해야 한다. 이미 받은 토큰에는 MEMBER가 남아 있어 관리자 API가 403이다. 권한을 회수할 때는 `role = 'MEMBER'`로 바꾸면 기존 토큰으로도 바로 막힌다.
 
 ## 이미지 저장소
 

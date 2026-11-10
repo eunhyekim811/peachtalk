@@ -602,6 +602,9 @@ class ExtractionReport(BaseModel):
         default_factory=list, description="본 추출 때 LLM에 보여 준 후보 사건 ID. target_event_id는 이 안에서만 허용"
     )
     rejected: list[RejectedCandidate] = Field(default_factory=list)
+    adjusted: list[str] = Field(
+        default_factory=list, description="서버가 거부하는 대신 모양을 바꿔 받은 후보의 설명(-332). 예: 날짜 없는 일정 → 사실"
+    )
     usage: list[LlmCallUsage] = Field(default_factory=list)
 
     @model_validator(mode="after")

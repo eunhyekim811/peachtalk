@@ -9,6 +9,7 @@ import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.common.security.JwtKeyConfig;
 import com.peachfive.peachtalk.common.security.JwtProperties;
 import com.peachfive.peachtalk.common.security.JwtProvider;
+import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import java.security.KeyPair;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,6 +41,10 @@ class SecurityConfigTest {
 
     @Autowired
     private KeyPair jwtKeyPair;
+
+    // WebMvcConfig(관리자 인터셉터)가 필요로 한다. 회원 기능은 이 테스트에서 띄우지 않으므로 가짜로 둔다
+    @MockitoBean
+    private MemberAccessChecker memberAccessChecker;
 
     // 테스트 전용 컨트롤러. 실제 서비스 코드에는 없다
     @RestController

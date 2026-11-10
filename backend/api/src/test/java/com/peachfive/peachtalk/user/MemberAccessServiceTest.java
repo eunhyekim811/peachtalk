@@ -86,4 +86,39 @@ class MemberAccessServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo(ErrorCode.UNAUTHORIZED));
     }
+
+    // ===== 관리자 확인 (checkAdmin, S15P31C109-329) =====
+
+    @Test
+    void checkAdmin_adminMember_passes() {
+        changeStatus("UPDATE members SET role = 'ADMIN' WHERE id = ?");
+
+        assertThatCode(() -> memberAccessChecker.checkAdmin(member.getId())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void checkAdmin_normalMember_is403AdminRequired() {
+        assertThatThrownBy(() -> memberAccessChecker.checkAdmin(member.getId()))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo(ErrorCode.ADMIN_REQUIRED));
+    }
+
+    @Test
+    void checkAdmin_suspendedAdmin_is403MemberSuspended() {
+        // 이용 제한이 역할보다 먼저다
+        changeStatus("UPDATE members SET role = 'ADMIN', status = 'SUSPENDED' WHERE id = ?");
+
+        assertThatThrownBy(() -> memberAccessChecker.checkAdmin(member.getId()))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo(ErrorCode.MEMBER_SUSPENDED));
+    }
+
+    @Test
+    void checkAdmin_withdrawnAdmin_is401() {
+        changeStatus("UPDATE members SET role = 'ADMIN', status = 'WITHDRAWN', withdrawn_at = now() WHERE id = ?");
+
+        assertThatThrownBy(() -> memberAccessChecker.checkAdmin(member.getId()))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo(ErrorCode.UNAUTHORIZED));
+    }
 }
