@@ -88,3 +88,28 @@ WHERE j.status IN ('queued','retry')
   AND EXISTS (SELECT 1 FROM ai.memory_jobs f WHERE f.user_id = j.user_id AND f.character_id = j.character_id
               AND f.status = 'failed' AND f.source_message_id < j.source_message_id)
 GROUP BY 1,2 ORDER BY waiting_since;
+
+\echo '=== 12) 큐 지표 한 줄 (S15P31C109-318): 밀린 작업 수, 가장 오래 기다린 작업의 나이(초), 경보 여부 ==='
+-- 밀린 작업 = registered·queued·retry·running. failed는 사람이 풀 때까지 멈춰 있는 것이라 따로 센다(11번에서 본다).
+-- 경보 기준(제안): 밀린 작업 50건 이상 또는 가장 오래된 것이 600초(10분) 이상. 근거는 eval/results/worker-throughput-2026-11-10.md.
+-- 50건은 워커 1개(시간당 약 1,200건)가 2.5분 걸려 비우는 양이다. 기준을 넘으면 워커가 멈췄거나 들어오는 양이 처리량을 넘은 것.
+SELECT count(*) FILTER (WHERE status <> 'failed') AS backlog,
+       count(*) FILTER (WHERE status = 'registered') AS registered,
+       count(*) FILTER (WHERE status = 'queued') AS queued,
+       count(*) FILTER (WHERE status = 'retry') AS retry,
+       count(*) FILTER (WHERE status = 'running') AS running,
+       count(*) FILTER (WHERE status = 'failed') AS failed,
+       coalesce(round(max(extract(epoch FROM now() - created_at)) FILTER (WHERE status <> 'failed')), 0) AS oldest_wait_s,
+       CASE WHEN count(*) FILTER (WHERE status <> 'failed') >= 50
+              OR coalesce(max(extract(epoch FROM now() - created_at)) FILTER (WHERE status <> 'failed'), 0) >= 600
+            THEN 'ALERT' ELSE 'ok' END AS alert
+FROM ai.memory_jobs WHERE status <> 'done';
+
+\echo '=== 12b) 최근 24시간 시간대별 들어온 작업 수와 그 작업들의 등록→완료 시간. 들어오는 양이 워커 처리량에 가까워지는지 ==='
+-- 워커 1개의 처리량은 시간당 약 1,200건(12번 주석의 보고서). jobs가 1,000에 가까워지면 워커를 늘릴 때다.
+SELECT date_trunc('hour', created_at) AS hour, count(*) AS jobs,
+       count(*) FILTER (WHERE status <> 'done') AS not_done,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM updated_at - created_at))
+             FILTER (WHERE status = 'done')::numeric, 1) AS median_s,
+       round(max(extract(epoch FROM updated_at - created_at)) FILTER (WHERE status = 'done')::numeric, 1) AS max_s
+FROM ai.memory_jobs WHERE created_at > now() - interval '24 hours' GROUP BY 1 ORDER BY 1 DESC;
