@@ -65,6 +65,7 @@ Jenkins ──테스트·이미지 빌드──▶ EC2 (배포 단계는 구성 
    - 푸시: FCM으로 알림 → 앱이 알림을 눌러 해당 대화로 이동. (280, 예정)
 5. 관리자: 브라우저 → nginx `/admin` 정적 파일 → 관리자 웹이 메인 API를 호출해 캐릭터·회원·대화·구독·신고 현황을 관리. (예정)
 6. 음성(TTS) (314·315, 예정. Notion API 명세서 `voice | 음성` VOICE-1~3): 앱이 캐릭터 답변의 음성 버튼 → `POST /api/chats/{characterId}/messages/{messageId}/voice` → 메인 API가 본인 대화의 ASSISTANT 메시지인지·Pro·Max 플랜인지 확인 → 이미 만든 음성이면 한도 차감 없이 그대로 사용 → 처음이면 `TTS_DAILY` 한도 차감(PRO 80·MAX 240, FREE는 없음. 요청 키 `tts:{messageId}`, 실패 시 환불) → `public.message_voices`에 상태 기록 → FastAPI `POST /tts`(메시지 ID·캐릭터 ID·본문·`voiceId`)를 비동기 호출 → FastAPI가 TTS 합성 후 WAV를 비공개 S3 `chat-audio/{characterId}/{messageId}.wav`에 저장하고 키 반환 → 메인 API가 키를 메시지 음성에 연결. 앱은 `GET .../voice`로 상태를 확인하고 `GET .../voice/audio`로 메인 API가 S3에서 읽어 주는 `audio/wav`를 재생한다. 한 메시지는 한 번만 합성하고 다시 듣기는 저장된 파일을 쓴다.
+   - 음성 삭제(184, 예정): 메인 API는 답변·대화 삭제 또는 회원 탈퇴가 DB에 반영된 뒤, 삭제 대상의 객체 키를 사용해 비공개 S3에서 관련 WAV를 직접 삭제한다. S3 삭제에 실패하면 같은 객체 키로 재시도할 수 있도록 실패를 기록한다. [184번 설계 합의](https://ssafy.atlassian.net/browse/S15P31C109-184?focusedCommentId=315242)
 7. 비공개 이미지 조회 (207): 앱이 받은 이미지 주소(`STORAGE_BASE_URL` + 키 = `GET /api/images/{키}`)를 토큰과 함께 부름 → 메인 API가 키 형식 확인 → 키 앞부분에 맞는 `ImageAccessPolicy`로 볼 권한 확인(지금은 `members/`, 본인의 현재 프로필·배경만) → S3에서 읽어 원래 Content-Type으로 전달(`Cache-Control: private, max-age=31536000, immutable`). 규칙 없음·권한 없음·파일 없음은 모두 404.
 
 ### 메인 API ↔ FastAPI 대화 계약 (S15P31C109-118, camelCase)
