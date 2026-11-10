@@ -207,9 +207,11 @@ def parse_extraction_output(text: str) -> list[dict]:
 
 
 def validate_candidates(
-    items: list[dict], presented: list[MemoryFact]
+    items: list[dict], presented: list[MemoryFact], adjusted: list[str] | None = None
 ) -> tuple[list[MemoryCandidate], list[RejectedCandidate]]:
     """모델이 낸 후보를 하나씩 MemoryCandidate로 바꾸며 거부·보류를 정한다. 거부는 이유와 원문을 남긴다.
+
+    거부하기 전에 "일정 모양"을 맞춰 준다(_fit_schedule_shape, -332). adjusted 목록을 주면 무엇을 바꿨는지 한 줄씩 적어 준다.
 
     거부(저장 안 함): 형식 오류, 보여 준 목록 밖의 target_event_id(설계 위반 로그), 대상 사건과 종류 불일치,
       캐릭터 발화만을 근거로 한 새 사건, 같은 사건을 두 후보가 바꾸려 함.
@@ -227,6 +229,7 @@ def validate_candidates(
         if raw.get("action") == "none":
             continue
         cleaned = {key: value for key, value in raw.items() if not (key in ("changed_fields", "evidence") and value is None)}
+        cleaned = _fit_schedule_shape(cleaned, by_id, adjusted)
         cleaned = _drop_echoed_values(cleaned, by_id)
         try:
             candidate = MemoryCandidate.model_validate(cleaned)
@@ -248,6 +251,34 @@ def validate_candidates(
             touched.add(candidate.target_event_id)
         accepted.append(candidate)
     return accepted, rejected
+
+
+def _fit_schedule_shape(raw: dict, by_id: dict[int, MemoryFact], adjusted: list[str] | None) -> dict:
+    """날짜가 있고 없음에 따라 후보의 모양을 맞춘다. 거부하면 기억이 통째로 사라지는 두 경우를 받아 준다 (-332).
+
+    2026-11-10 실제 호출로 둘 다 재현했다(eval/results/date-only-schedule-2026-11-10.md).
+    - 날짜 없는 일정 만들기("나 면접 보게 됐어") → 사실(fact)로 바꾼다. 일정은 날짜가 필수라 그대로 두면 형식 오류로 거부되고
+      "면접을 본다"는 것 자체가 남지 않는다. 시각만 있는 값은 버린다(문장에는 남아 있다).
+    - 일정이 아닌 사건에 날짜를 넣는 정정("면접 날짜는 19일이야", 대상이 날짜 없는 사실) → 새 일정 만들기로 바꾼다.
+      사건의 종류는 바꿀 수 없어 그대로 두면 거부되고 날짜가 영영 저장되지 않는다. 옛 사실은 그대로 둔다(틀린 내용이 아니다).
+    모델을 고쳐 쓰게 하지 않고 서버가 바꾸는 이유: 모델의 제안 자체는 맞았고, 서버 규칙으로 바꾸면 매번 같은 결과가 나온다.
+    """
+    action, kind = raw.get("action"), raw.get("kind")
+    if action == "create" and kind == "schedule" and not raw.get("event_date"):
+        _note(adjusted, "날짜 없는 일정 후보를 사실(fact)로 바꿔 받았습니다.")
+        return {**raw, "kind": "fact", "event_date": None, "event_time": None}
+    if action == "correct" and raw.get("event_date"):
+        target = by_id.get(raw.get("target_event_id"))
+        if target is not None and target.kind != "schedule":
+            _note(adjusted, f"사건 {target.event_id}({target.kind})에 날짜를 넣는 정정을 새 일정 만들기로 바꿔 받았습니다.")
+            return {**raw, "action": "create", "kind": "schedule", "target_event_id": None, "changed_fields": []}
+    return raw
+
+
+def _note(adjusted: list[str] | None, text: str) -> None:
+    log.info("추출 후보 조정: %s", text)
+    if adjusted is not None:
+        adjusted.append(text)
 
 
 def _drop_echoed_values(raw: dict, by_id: dict[int, MemoryFact]) -> dict:
@@ -352,7 +383,8 @@ async def extract(
         items = parse_extraction_output(text)
     except ValueError as exc:
         raise ExtractionError(str(exc), usage) from None
-    accepted, rejected = validate_candidates(items, presented)
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates(items, presented, adjusted)
 
     return ExtractionReport(
         result=result.model_copy(update={"candidates": accepted}),
@@ -360,6 +392,7 @@ async def extract(
         gate=gate,
         presented_event_ids=[fact.event_id for fact in presented],
         rejected=rejected,
+        adjusted=adjusted,
         usage=usage,
     )
 
