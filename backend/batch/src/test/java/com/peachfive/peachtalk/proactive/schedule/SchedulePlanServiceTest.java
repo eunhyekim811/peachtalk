@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.peachfive.peachtalk.proactive.DailyPlanLimit;
 import com.peachfive.peachtalk.proactive.ProactiveProperties;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlanStatus;
@@ -21,6 +22,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +53,7 @@ class SchedulePlanServiceTest {
     private final SchedulePlanService service = new SchedulePlanService(targetQuery, scheduleClient,
             new ScheduleSendTimeRule(properties.scheduleMorningTime(), properties.scheduleEveningTime(),
                     properties.quietHours()),
-            planRepository, properties);
+            planRepository, new DailyPlanLimit(planRepository, properties), properties);
 
     @BeforeEach
     void setUp() {
@@ -172,6 +174,96 @@ class SchedulePlanServiceTest {
         InOrder order = inOrder(planRepository);
         order.verify(planRepository).saveAndFlush(idle);
         order.verify(planRepository).save(any(ProactivePlan.class));
+    }
+
+    // ── 회원당 하루 1건 (캐릭터·트리거 구분 없음, 일정 우선) ──
+
+    // 같은 회원(1번)의 오늘 계획으로 조회되는 것들. 다른 대화방(다른 캐릭터)의 계획도 여기 들어온다
+    private void memberPlansToday(ProactivePlan... plans) {
+        when(planRepository.findMemberPlans(eq(1L), any(), any(), any())).thenReturn(List.of(plans));
+    }
+
+    @Test
+    void 하루_1건은_보낼_시각의_서비스_날짜_하루를_PLANNED와_SENT로_센다() {
+        schedules(new ScheduleFact(100L, 7L, TODAY, null));
+
+        service.planAll(NOW);
+
+        // 보낼 시각 11/12 09:00 KST → 11/12 00:00 ~ 11/13 00:00 KST
+        verify(planRepository).findMemberPlans(1L,
+                List.of(ProactivePlanStatus.PLANNED, ProactivePlanStatus.SENT),
+                OffsetDateTime.of(2026, 11, 12, 0, 0, 0, 0, PLUS9), OffsetDateTime.of(2026, 11, 13, 0, 0, 0, 0, PLUS9));
+    }
+
+    @Test
+    void 같은_날_이미_나간_IDLE_메시지가_있으면_일정_계획을_만들지_않는다() {
+        schedules(new ScheduleFact(100L, 7L, TODAY, null));
+        ProactivePlan idleSent = new ProactivePlan(99L, NOW.minusHours(1), ProactiveTriggerType.IDLE);   // 다른 캐릭터 대화방
+        idleSent.markSent(501L);
+        memberPlansToday(idleSent);
+
+        assertThat(service.planAll(NOW)).isZero();
+
+        verify(planRepository, never()).save(any());
+        verify(planRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 다른_대화방의_같은_날_IDLE_계획은_취소하고_일정_계획을_넣는다() {
+        schedules(new ScheduleFact(100L, 7L, TODAY, null));
+        ProactivePlan otherRoomIdle = new ProactivePlan(99L, NOW.plusHours(5), ProactiveTriggerType.IDLE);
+        memberPlansToday(otherRoomIdle);
+
+        assertThat(service.planAll(NOW)).isEqualTo(1);
+
+        assertThat(otherRoomIdle.getStatus()).isEqualTo(ProactivePlanStatus.CANCELED);
+        InOrder order = inOrder(planRepository);
+        order.verify(planRepository).saveAndFlush(otherRoomIdle);
+        order.verify(planRepository).save(any(ProactivePlan.class));
+        assertThat(savedPlan().getConversationId()).isEqualTo(42L);
+    }
+
+    @Test
+    void 같은_날_먼저_잡힌_일정_계획이_있으면_두_번째_일정은_만들지_않는다() {
+        schedules(new ScheduleFact(100L, 7L, TODAY, null));
+        memberPlansToday(ProactivePlan.forSchedule(99L, TODAY_9, 300L, 1L));   // 다른 캐릭터에게 말한 일정
+
+        assertThat(service.planAll(NOW)).isZero();
+
+        verify(planRepository, never()).save(any());
+    }
+
+    @Test
+    void 한_회원의_대화방_둘에_같은_날_일정이_있으면_먼저_본_대화방만_만든다() {
+        ScheduleScanTarget otherRoom = new ScheduleScanTarget(43L, 1L, 3L);   // 같은 회원, 다른 캐릭터
+        when(targetQuery.findTargets(30)).thenReturn(List.of(TARGET, otherRoom));
+        schedules(new ScheduleFact(100L, 7L, TODAY, null));
+        when(scheduleClient.findSchedules(eq(1L), eq(3L), any(), any()))
+                .thenReturn(List.of(new ScheduleFact(200L, 9L, TODAY, null)));
+        // 저장한 계획이 뒤따르는 "회원의 오늘 계획" 조회에 보이게 한다 (실제 DB에서 일어나는 일)
+        List<ProactivePlan> stored = new ArrayList<>();
+        when(planRepository.save(any(ProactivePlan.class))).thenAnswer(invocation -> {
+            stored.add(invocation.getArgument(0));
+            return invocation.getArgument(0);
+        });
+        when(planRepository.findMemberPlans(eq(1L), any(), any(), any())).thenAnswer(invocation -> List.copyOf(stored));
+
+        assertThat(service.planAll(NOW)).isEqualTo(1);
+
+        assertThat(stored).extracting(ProactivePlan::getConversationId).containsExactly(42L);
+    }
+
+    @Test
+    void 같은_대화방의_IDLE_계획은_다른_날_것이어도_취소한다() {
+        // 대화방당 PLANNED는 하나(V14 인덱스)라 날짜와 상관없이 비켜야 한다. 회원의 "오늘 계획" 조회에는 안 나온다
+        schedules(new ScheduleFact(100L, 7L, TODAY, null));
+        ProactivePlan tomorrowIdle = new ProactivePlan(42L, NOW.plusDays(1), ProactiveTriggerType.IDLE);
+        when(planRepository.findByConversationIdAndStatus(42L, ProactivePlanStatus.PLANNED))
+                .thenReturn(Optional.of(tomorrowIdle));
+
+        assertThat(service.planAll(NOW)).isEqualTo(1);
+
+        assertThat(tomorrowIdle.getStatus()).isEqualTo(ProactivePlanStatus.CANCELED);
     }
 
     @Test

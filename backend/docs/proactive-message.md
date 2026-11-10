@@ -43,9 +43,12 @@
 - 무응답 배수: "마지막 사용자 메시지 이후 SENT인데 `replied = false`인 계획 수"가 연속 무응답 횟수. 1회면 ×2, 2회면 ×4, 3회면 계획을 만들지 않는다(사용자가 먼저 말 걸 때까지 중단). 사용자가 답하면 그 뒤 계획만 세므로 자동으로 0.
 - 계산한 시각이 이미 지났으면 **지금으로 당긴다**. 정상 운영에선 생기지 않고 첫 배포·서버 다운 뒤 첫 스캔에서만 생긴다 (오래 방치된 사용자일수록 먼저 말을 건다).
 - 야간(기본 23~08시, 설정값)에 걸리면 그날 또는 다음날 08시로 미룬다. 지금으로 당긴 뒤에도 적용.
-- 사용자당 하루 1건(회원당 최근 24시간 안에 만든 계획이 없을 때. 같은 회원의 대화방이 여럿이면 가장 최근 대화 하나만). 알림 끈 회원(`members.proactive_enabled = false`)·탈퇴·정지 회원 제외. N·M은 `characters.proactive_min_hours`·`proactive_max_hours` (V15). 같은 대화에 PLANNED가 이미 있으면 만들지 않는다 (DB 부분 고유 인덱스가 최종 보장). 일정 기반 계획(11절)도 PLANNED·24시간 계산에 같이 들어간다.
+- **회원당 하루 1건** (팀 결정 2026-11-09): 캐릭터(대화방)·트리거(IDLE·SCHEDULE)를 가리지 않고 회원에게 하루 한 통만 보낸다. "하루"는 **보낼 시각(`send_at`)의 서비스 날짜**(`peachtalk.proactive.zone`, 기본 Asia/Seoul)이고, 나갈 예정(PLANNED)·나간(SENT) 계획만 센다. SKIPPED·CANCELED는 메시지가 나가지 않았으므로 세지 않는다. 같은 날 겹치면 일정이 우선이다 (11절).
+  - 버린 기준: "최근 24시간 안에 **만든**(`created_at`) 계획 없음"(278 첫 구현). 야간에 만들어 다음날 08:00으로 미룬 계획 뒤, 만든 지 24시간이 지난 같은 날 저녁에 한 건이 더 나갈 수 있고, 미리 만드는 일정 계획과 날짜가 어긋난다.
+  - 확인은 두 번: 스캔 SQL이 "오늘 날짜에 PLANNED·SENT가 있는 회원"을 제외하고, 계산한 보낼 시각이 내일로 넘어가는 경우(야간·N~M 랜덤)를 위해 Processor가 **그 보낼 시각의 날짜**로 한 번 더 본다 (`DailyPlanLimit`).
+- 같은 회원의 대화방이 여럿이면 가장 최근 대화 하나만. 알림 끈 회원(`members.proactive_enabled = false`)·탈퇴·정지 회원 제외. N·M은 `characters.proactive_min_hours`·`proactive_max_hours` (V15). 같은 대화에 PLANNED가 이미 있으면 만들지 않는다 (DB 부분 고유 인덱스가 최종 보장). 일정 기반 계획(11절)도 PLANNED·하루 1건 계산에 같이 들어간다.
 
-구현(batch 모듈 `proactive` 패키지): `ProactiveScanScheduler`(매시간 정각 `peachtalk.proactive.scan-cron`, 실행 시각을 `runAt` 파라미터로 넣어 매번 새 JobInstance) → `proactiveScanJob` → (`scheduleScanStep`, 11절) → `scanStep`(chunk 100): `JdbcCursorItemReader`(위 조건을 SQL로 거름. 커서라 Writer가 PLANNED를 넣어도 읽을 목록이 안 밀림) → `ItemProcessor`(`SendTimeRule.decide` → `ProactivePlan`) → `ItemWriter`(`ProactivePlanRepository.saveAll`). 규칙은 `SendTimeRuleTest` 10개로 검증.
+구현(batch 모듈 `proactive` 패키지): `ProactiveScanScheduler`(매시간 정각 `peachtalk.proactive.scan-cron`, 실행 시각을 `runAt` 파라미터로 넣어 매번 새 JobInstance) → `proactiveScanJob` → (`scheduleScanStep`, 11절) → `scanStep`(chunk 100): `JdbcCursorItemReader`(위 조건을 SQL로 거름. 커서라 Writer가 PLANNED를 넣어도 읽을 목록이 안 밀림) → `ItemProcessor`(`SendTimeRule.decide` → 보낼 날짜의 하루 1건 확인 → `ProactivePlan`) → `ItemWriter`(`ProactivePlanRepository.saveAll`). 규칙은 `SendTimeRuleTest` 10개, 하루 1건은 `ProactiveScanSqlTest`(스캔 SQL, 실제 DB)·`DailyPlanLimitTest`(날짜 경계·상태, 실제 DB)·`ScanTargetProcessorTest`로 검증.
 
 ## 4. 발송 잡 (279)
 
@@ -116,7 +119,7 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 
 `architecture_latest.md` v6(2026-11-09)에 반영했다: 흐름 4를 "마지막 대화 시각 기준 스캔 → 계획 → 발송"으로 바꾸고 일정·기억은 첫 버전에서 제외했음을 명시. 전체 구성 그림(png)은 아직 v3라 배치 서버의 Redis 잠금·`/proactive`·`batch` 스키마 연결이 그림에 없다. 280(푸시)의 FCM 직접 발송·`push_tokens` 테이블·알림 설정 API는 v6에 "예정"으로만 있어 갱신이 필요하다.
 
-321(일정 기반)로 달라진 점 (아키텍처 문서는 322에서 갱신): 흐름 4의 "첫 버전은 마지막 대화 시각만 보고 … 일정 기반은 81 연동 때 추가"가 구현됐다. 스캔 잡에 일정 스텝이 생겨 **배치 서버 → FastAPI `GET /memory/schedules`** 호출이 추가됐고(한눈에 보기·구성 요소 표에 없음), `/proactive` 계약의 `trigger`에 `{ type: "SCHEDULE", eventId, versionId }`가 추가됐다.
+321(일정 기반)로 달라진 점 (아키텍처 문서는 322에서 갱신): 흐름 4의 "첫 버전은 마지막 대화 시각만 보고 … 일정 기반은 81 연동 때 추가"가 구현됐다. 스캔 잡에 일정 스텝이 생겨 **배치 서버 → FastAPI `GET /memory/schedules`** 호출이 추가됐고(한눈에 보기·구성 요소 표에 없음), `/proactive` 계약의 `trigger`에 `{ type: "SCHEDULE", eventId, versionId }`가 추가됐다. 흐름 4의 "회원당 24시간 1건"은 "회원당 하루 1건(보낼 시각의 서비스 날짜 기준, 일정 포함·일정 우선)"으로 바뀌었다 (아키텍처 문서에는 아직 예전 문구).
 
 ## 10. 푸시 알림 (280)
 
@@ -158,7 +161,8 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
                  │    ├ 일정마다 보낼 시각 계산 (ScheduleSendTimeRule) → 2시간 안에 보낼 것만
                  │    ├ 같은 일정·버전으로 이미 만든 계획이 있으면 제외
                  │    └ 대화방당 가장 이른 것 하나를 PLANNED 저장 (trigger_type=SCHEDULE, schedule_id=event_id, schedule_version=version_id)
-                 │       · 같은 대화에 IDLE PLANNED가 있으면 CANCELED로 바꾸고 넣는다 (일정 우선)
+                 │       · 회원당 하루 1건: 같은 회원에게 그날 이미 나갔거나(SENT) 일정 계획이 잡혀 있으면 만들지 않는다
+                 │       · 같은 회원의 그날 IDLE PLANNED(다른 대화방 포함)는 CANCELED로 바꾸고 넣는다 (일정 우선)
                  └ 2. scanStep (IDLE, 3절) ← 일정 스텝이 어떻게 끝나든 돈다
 발송 잡(매분)   ─ 시각 된 PLANNED → POST /proactive { …, trigger: { type: "SCHEDULE", eventId, versionId } }
                     FastAPI가 versionId로 직전 확인: 일정이 바뀜·취소됨·기억 처리 중이면 SKIP → SKIPPED
@@ -173,15 +177,16 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 | 지난 일정 | 그렇게 정한 시각이 일정 시작(시각 없으면 그날 끝) 이후면 계획을 만들지 않는다 | 끝난 일정에 "화이팅"이라고 하지 않는다 |
 | 조회 대상 | 수신 켠(`proactive_enabled`) ACTIVE 회원의 대화방 중 **최근 30일 안에 사용자 메시지가 있는 방**(`schedule-recent-days`), 일정 PLANNED가 없는 방. 주기는 기존 스캔과 같은 매시간 | 일정 API가 회원 × 캐릭터 단위라 대화방 수만큼 부른다. 오래 떠난 사용자까지 매시간 부르지 않는다. 당일에 말한 일정도 다음 정각에 잡힌다 |
 | 미리 만들지 않는다 | 보낼 시각이 **2시간 안**(`schedule-plan-ahead`)으로 들어왔을 때만 계획한다 | 대화방당 PLANNED는 하나(V14)라, 며칠 전에 만들면 그동안 그 방의 IDLE 선제발화가 멈춘다. 늦게 만들수록 일정 버전도 최신이다 |
-| IDLE과 겹칠 때 | 인덱스는 그대로 두고 **일정 우선**: 일정 계획을 넣을 때 잡혀 있던 IDLE PLANNED를 취소. 일정 PLANNED가 있으면 IDLE 스캔 SQL이 건너뛴다 | 짧은 간격으로 두 통을 보내지 않는다. 버린 대안: 인덱스를 트리거별로 나눠 둘 다 보내기 |
+| 회원당 하루 1건 | 일정 계획도 3절의 하루 1건에 들어간다 (팀 결정 11/09). 새 일정 계획의 보낼 날짜에 같은 회원(모든 대화방)의 계획이 있으면: **SENT**(이미 나감) → 만들지 않는다 / **PLANNED SCHEDULE**(먼저 잡힌 일정) → 만들지 않는다 / **PLANNED IDLE** → 취소하고 일정 계획을 넣는다. 이렇게 건너뛴 일정은 계획을 만들지 않으므로 재시도 횟수에 들어가지 않는다 | 하루에 여러 캐릭터가 번갈아 말을 걸면 알림이 스팸처럼 느껴진다. 일정은 사용자가 직접 말한 것이라 "뭐해?"(IDLE)보다 우선한다 |
+| IDLE과 겹칠 때 | 인덱스는 그대로 두고 **일정 우선**: 같은 대화방의 IDLE PLANNED는 날짜와 상관없이 취소(대화방당 PLANNED 1개라 비켜야 넣을 수 있다), 다른 대화방의 IDLE PLANNED는 같은 날 것만 취소. 일정 스텝이 IDLE 스텝보다 먼저 돌고, 그날 일정 PLANNED가 있으면 IDLE 스캔 SQL이 그 회원을 건너뛴다 | 짧은 간격으로 두 통을 보내지 않는다. 버린 대안: 인덱스를 트리거별로 나눠 둘 다 보내기 |
 | 중복 방지 | 같은 일정·버전으로 PLANNED·SENT가 있으면 만들지 않는다. 조회로 거르고 DB 부분 고유 인덱스(V18)가 최종 보장. 일정이 고쳐져 버전이 바뀌면 새 일정으로 본다 | V14의 "대화방당 PLANNED 1개"와 같은 방식 |
 | 재시도 | SKIPPED·CANCELED로 끝난 일정은 다음 스캔이 다시 계획한다 (지난 시각이므로 "지금"). 같은 일정·버전당 **최대 3번** | FastAPI는 기억 처리 중(hold)도 SKIP으로 답해 배치가 구분할 수 없다. 횟수 제한이 없으면 "할 말 없음"인 일정을 일정이 지날 때까지 매시간 부른다 |
-| IDLE 제한 미적용 | "회원당 24시간 1건"·"연속 무응답 3회"는 SCHEDULE에 적용하지 않는다 | 기억 담당과 합의. 일정은 사용자가 직접 말한 것이라 우선한다. 반대로 SCHEDULE 계획은 IDLE의 24시간·무응답 계산에 포함된다 (SQL이 트리거를 가리지 않음) |
+| 무응답 제한 미적용 | "연속 무응답 3회면 중단"은 SCHEDULE에 적용하지 않는다 (하루 1건은 위 행대로 적용한다) | 기억 담당과 합의. 일정은 사용자가 직접 말한 것이다. 반대로 SCHEDULE 계획은 IDLE의 하루 1건·무응답 계산에 포함된다 (SQL이 트리거를 가리지 않음) |
 
 ### 구현 (batch `proactive.schedule` 패키지)
 
 - `ScheduleClient`(`fake`/`fastapi`, 설정 `peachtalk.ai.schedule-client` = `.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름). `/proactive`(305)가 없는 동안 일정만 실제 FastAPI에서 읽고 메시지는 가짜로 만들 수 있게 스위치를 나눴다. 일정 API는 snake_case(`event_id`·`version_id`·`event_date`·`event_time`)이고 배치는 내용(`content`)을 읽지 않는다. `FakeScheduleClient`는 기본이 일정 없음이고 `peachtalk.proactive.fake-schedule-days-ahead=0`(오늘)·`1`(내일)이면 대화방마다 가짜 일정 하나를 준다.
-- `ScheduleScanTargetQuery`(SQL로 대상 거르기) → `SchedulePlanService.planAll`(조회·계산·저장) → `ScheduleSendTimeRule`(순수 Java 시각 규칙). `scheduleScanStep`은 **Tasklet**: 대화방마다 외부 호출이 끼는 처리라 반복문 하나가 단순하다 (발송 잡과 같은 이유).
+- `ScheduleScanTargetQuery`(SQL로 대상 거르기) → `SchedulePlanService.planAll`(조회·계산·저장) → `ScheduleSendTimeRule`(순수 Java 시각 규칙). 하루 1건은 IDLE 스캔과 같은 `DailyPlanLimit`(회원의 그날 PLANNED·SENT 계획 조회)으로 저장 직전에 확인한다. 보낼 날짜가 정해져야 볼 수 있어 대상 SQL이 아니라 여기서 본다. `scheduleScanStep`은 **Tasklet**: 대화방마다 외부 호출이 끼는 처리라 반복문 하나가 단순하다 (발송 잡과 같은 이유).
 - 잡 연결: `start(scheduleScanStep).on("*").to(scanStep)`. 일정 스텝이 실패해도 IDLE 스캔은 돈다.
 - 발송: `ProactiveSendService`가 계획의 `trigger_type`으로 `Trigger.idle(...)` 또는 `Trigger.schedule(eventId, versionId)`를 고른다. 값이 없는 칸은 JSON에 넣지 않는다.
 - `QuietHours`: `SendTimeRule` 안에 있던 야간 규칙을 꺼내 두 규칙이 같이 쓴다.
@@ -190,7 +195,8 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 
 - 일정 조회 실패(연결 실패·시간 초과·503 `DB_UNAVAILABLE`): 그 회차의 일정 계획을 **멈춘다** (남은 대화방을 부르지 않음). FastAPI가 죽었을 때 대화방 수 × 연결 대기를 피한다. 이미 만든 계획은 유지되고 다음 스캔이 다시 본다. IDLE 스캔은 그대로 돈다.
 - 스캔 1번이 트랜잭션 1개라 일정 조회를 기다리는 동안 DB 커넥션 하나를 잡는다. 대상을 SQL로 먼저 줄이는 것으로 버틴다. 대화방이 많아지면 청크로 바꾼다.
-- 한 대화방에 같은 날 일정이 둘이면 첫 번째를 보낸 뒤 다음 스캔이 두 번째를 "지금"으로 계획해 한 시간 간격으로 두 통이 갈 수 있다.
+- 하루 1건 때문에 못 보내는 일정이 생긴다: 같은 날 일정이 둘 이상이면(같은 방이든 다른 캐릭터 방이든) 먼저 잡힌 하나만 보낸다. IDLE 메시지가 이미 나간 날 뒤늦게 잡힌 일정(그날 말한 일정, 전날 20:00에 보내려던 이른 일정)도 그날은 보내지 않는다. 전날 저녁을 놓친 이른 일정은 당일 아침 08:00(야간 끝)이 일정 시작 전일 때만 그때 나간다.
+- 하루 1건으로 건너뛴 대화방도 일정 API는 매시간 부른다 (보낼 날짜를 알아야 판단할 수 있어서). 대화방이 많아지면 "오늘 이미 받은 회원"을 대상 SQL에서 먼저 뺀다.
 - 30일 넘게 대화가 없던 대화방의 일정은 잡지 못한다.
 - 실제 메시지 생성은 FastAPI `/proactive`(305) 구현 뒤 확인한다. 그때까지 `AI_CLIENT=fake`.
-- 테스트: `ScheduleSendTimeRuleTest`(시각 규칙), `SchedulePlanServiceTest`(중복·재시도·일정 우선·조회 실패, Mockito), `FastApiScheduleClientTest`(쿼리·응답 형식, 가짜 서버), `ScheduleScanTargetQueryTest`(대상 SQL, 실제 DB), `ProactiveSendServiceTest`·`ProactiveRequestJsonTest`(SCHEDULE 트리거).
+- 테스트: `ScheduleSendTimeRuleTest`(시각 규칙), `SchedulePlanServiceTest`(중복·재시도·일정 우선·회원당 하루 1건·조회 실패, Mockito), `FastApiScheduleClientTest`(쿼리·응답 형식, 가짜 서버), `ScheduleScanTargetQueryTest`(대상 SQL, 실제 DB), `ProactiveSendServiceTest`·`ProactiveRequestJsonTest`(SCHEDULE 트리거).

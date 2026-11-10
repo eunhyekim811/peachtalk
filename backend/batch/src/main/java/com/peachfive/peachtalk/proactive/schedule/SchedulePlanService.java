@@ -1,5 +1,6 @@
 package com.peachfive.peachtalk.proactive.schedule;
 
+import com.peachfive.peachtalk.proactive.DailyPlanLimit;
 import com.peachfive.peachtalk.proactive.ProactiveProperties;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlanStatus;
@@ -10,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -19,7 +21,8 @@ import org.springframework.stereotype.Service;
  * 1. 대상 대화방 조회 (ScheduleScanTargetQuery: 수신 켠 활성 회원, 최근 대화, 일정 계획 없음)
  * 2. 대화방마다 일정 API(ScheduleClient)로 오늘~내일 예정 일정 조회
  * 3. 일정마다 보낼 시각 계산(ScheduleSendTimeRule) → 곧 보낼 것(plan-ahead 안)만, 같은 일정·버전으로 이미 만든 것은 제외
- * 4. 대화방당 가장 이른 것 하나를 PLANNED로 저장. 같은 대화에 IDLE 계획이 잡혀 있으면 취소한다 (일정 우선)
+ * 4. 대화방당 가장 이른 것 하나를 PLANNED로 저장. 단 회원당 하루 1건(DailyPlanLimit)이라 같은 회원에게 그날 이미 나갔거나
+ *    일정 계획이 잡혀 있으면 만들지 않고, IDLE 계획이 잡혀 있으면 취소하고 넣는다 (일정 우선)
  * 트랜잭션은 이 메서드를 부르는 Tasklet 스텝이 건다 (스캔 1번 = 트랜잭션 1개).
  */
 @Service
@@ -34,15 +37,17 @@ public class SchedulePlanService {
     private final ScheduleClient scheduleClient;
     private final ScheduleSendTimeRule sendTimeRule;
     private final ProactivePlanRepository planRepository;
+    private final DailyPlanLimit dailyPlanLimit;
     private final ProactiveProperties properties;
 
     public SchedulePlanService(ScheduleScanTargetQuery targetQuery, ScheduleClient scheduleClient,
                                ScheduleSendTimeRule sendTimeRule, ProactivePlanRepository planRepository,
-                               ProactiveProperties properties) {
+                               DailyPlanLimit dailyPlanLimit, ProactiveProperties properties) {
         this.targetQuery = targetQuery;
         this.scheduleClient = scheduleClient;
         this.sendTimeRule = sendTimeRule;
         this.planRepository = planRepository;
+        this.dailyPlanLimit = dailyPlanLimit;
         this.properties = properties;
     }
 
@@ -65,7 +70,7 @@ public class SchedulePlanService {
                 break;
             }
             Optional<ProactivePlan> plan = choose(target, facts, now, horizon);
-            if (plan.isPresent() && makeRoom(target.conversationId())) {
+            if (plan.isPresent() && makeRoom(target, plan.get().getSendAt())) {
                 planRepository.save(plan.get());
                 created++;
                 log.info("일정 기반 선제발화 계획: conversation={}, event={}, version={}, sendAt={}",
@@ -97,20 +102,33 @@ public class SchedulePlanService {
         return !active && previous.size() < MAX_ATTEMPTS;
     }
 
-    // 대화방당 PLANNED는 하나뿐이다 (V14 인덱스). IDLE 계획이 잡혀 있으면 취소해 자리를 만든다 (일정 우선).
-    // 취소를 바로 DB에 반영(flush)해야 뒤따르는 INSERT가 고유 인덱스에 걸리지 않는다
-    private boolean makeRoom(long conversationId) {
-        Optional<ProactivePlan> planned = planRepository.findByConversationIdAndStatus(
-                conversationId, ProactivePlanStatus.PLANNED);
-        if (planned.isEmpty()) {
-            return true;
+    // 새 일정 계획이 들어갈 자리가 있는지 보고, 비켜 줄 IDLE 계획은 취소한다. 걸리는 계획은 두 종류다.
+    //  - 회원당 하루 1건: 같은 회원(모든 대화방)에게 sendAt과 같은 날 나갈 예정(PLANNED)이거나 이미 나간(SENT) 계획
+    //  - 대화방당 PLANNED 1개(V14 인덱스): 같은 대화방의 PLANNED. 이건 날짜와 상관없이 비켜야 INSERT가 된다
+    // 이미 나간 것(SENT)이나 먼저 잡힌 일정 계획이 있으면 만들지 않는다 (계획을 만들지 않으므로 시도 횟수에도 들어가지 않는다).
+    // IDLE PLANNED뿐이면 취소하고 넣는다 (일정 우선). 취소를 바로 DB에 반영(flush)해야 뒤따르는 INSERT가 고유 인덱스에 걸리지 않는다
+    private boolean makeRoom(ScheduleScanTarget target, OffsetDateTime sendAt) {
+        List<ProactivePlan> inTheWay = Stream.concat(
+                        dailyPlanLimit.plansOnSameDay(target.memberId(), sendAt).stream(),
+                        planRepository.findByConversationIdAndStatus(
+                                target.conversationId(), ProactivePlanStatus.PLANNED).stream())
+                .distinct()   // 같은 대화방의 오늘 PLANNED는 양쪽에 다 나온다
+                .toList();
+        Optional<ProactivePlan> blocker = inTheWay.stream()
+                .filter(plan -> plan.getStatus() == ProactivePlanStatus.SENT
+                        || plan.getTriggerType() == ProactiveTriggerType.SCHEDULE)
+                .findFirst();
+        if (blocker.isPresent()) {
+            log.info("일정 계획 건너뜀(회원당 하루 1건): conversation={}, 먼저 있는 계획={}({} {})",
+                    target.conversationId(), blocker.get().getId(), blocker.get().getTriggerType(),
+                    blocker.get().getStatus());
+            return false;
         }
-        if (planned.get().getTriggerType() == ProactiveTriggerType.SCHEDULE) {
-            return false;   // 대상 조회가 이미 걸러서 보통 여기 오지 않는다
+        for (ProactivePlan idle : inTheWay) {
+            idle.cancel();
+            planRepository.saveAndFlush(idle);
+            log.info("일정 계획을 넣기 위해 IDLE 계획 취소: plan={}, conversation={}", idle.getId(), idle.getConversationId());
         }
-        planned.get().cancel();
-        planRepository.saveAndFlush(planned.get());
-        log.info("일정 계획을 넣기 위해 IDLE 계획 취소: plan={}, conversation={}", planned.get().getId(), conversationId);
         return true;
     }
 }

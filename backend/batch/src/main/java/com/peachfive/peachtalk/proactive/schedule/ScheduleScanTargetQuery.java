@@ -9,7 +9,8 @@ import org.springframework.stereotype.Component;
  *  - 회원이 ACTIVE이고 선제발화 수신 켬 (IDLE 스캔과 같은 조건)
  *  - 최근 N일 안에 사용자 메시지가 있는 대화방만 (일정은 사용자 메시지에서 나온다. 오래 떠난 사용자는 부르지 않는다)
  *  - 일정 기반 PLANNED 계획이 이미 잡혀 있는 대화방은 제외 (대화방당 PLANNED는 하나라 더 만들 수 없다)
- * IDLE과 달리 "회원당 24시간 1건"·"연속 무응답 3회" 제한은 두지 않는다.
+ * "회원당 하루 1건"은 보낼 시각이 정해진 뒤 SchedulePlanService가 확인한다 (보낼 날짜를 여기서는 모른다).
+ * IDLE과 달리 "연속 무응답 3회" 제한은 두지 않는다.
  */
 @Component
 public class ScheduleScanTargetQuery {
