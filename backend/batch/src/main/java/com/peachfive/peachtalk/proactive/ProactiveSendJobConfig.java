@@ -38,6 +38,11 @@ public class ProactiveSendJobConfig {
                 return RepeatStatus.FINISHED;
             }
             Outcome outcome = sendService.send(due.get());
+            if (outcome == Outcome.DEFERRED) {
+                // Roll back this attempt and keep PLANNED. Do not spin on the same
+                // row, cancel the plan, or mark this identifying run as completed.
+                throw new IllegalStateException("BATCH_PLAN_DEFERRED: wait for the previous Batch lock to expire");
+            }
             // 메타 테이블 기록: write = 보낸 수, filter = 건너뛰거나 취소한 수
             if (outcome == Outcome.SENT) {
                 contribution.incrementWriteCount(1);
