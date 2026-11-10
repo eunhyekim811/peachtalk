@@ -90,13 +90,13 @@ POST /proactive  (이름은 배치 제안. 바뀌면 peachtalk.ai.proactive-path
 | send_at | 보낼 시각 |
 | status | PLANNED · SENT · SKIPPED · CANCELED |
 | trigger_type | IDLE · SCHEDULE(321) |
-| schedule_id, schedule_version | SCHEDULE 계획일 때 일정 API의 `event_id`·`version_id` (둘 다 BIGINT, V17). IDLE이면 NULL |
+| schedule_id, schedule_version | SCHEDULE 계획일 때 일정 API의 `event_id`·`version_id` (둘 다 BIGINT, V18). IDLE이면 NULL |
 | sent_message_id | SENT일 때 저장한 메시지 ID |
 | replied | 사용자가 답했는지 (무응답 배수·효과 측정용) |
 | created_at | |
 
 **스키마는 `public`** (278에서 결정, `V14__create_proactive_plans.sql`). 이유: 발송 잡·관리자 API가 `messages`·`conversations`와 같이 읽고 `sent_message_id`가 `messages`를 참조한다. `batch` 스키마는 Spring Batch 메타 테이블 전용으로 남긴다. 엔티티 `ProactivePlan`은 api·batch가 같이 쓰므로 common에 둔다.
-DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE status = 'PLANNED'`), SENT면 `sent_message_id` 필수, 발송 폴링용 `(status, send_at)` 인덱스. V17(321): SCHEDULE이면 `schedule_id`·`schedule_version` 필수, 같은 일정·버전으로 PLANNED·SENT 하나만(부분 고유 인덱스 `ux_proactive_plans_schedule_active`).
+DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE status = 'PLANNED'`), SENT면 `sent_message_id` 필수, 발송 폴링용 `(status, send_at)` 인덱스. V18(321): SCHEDULE이면 `schedule_id`·`schedule_version` 필수, 같은 일정·버전으로 PLANNED·SENT 하나만(부분 고유 인덱스 `ux_proactive_plans_schedule_active`).
 
 ## 7. batch 스키마 (277)
 
@@ -174,7 +174,7 @@ DB 제약: 같은 대화에 PLANNED 하나만(부분 고유 인덱스 `WHERE sta
 | 조회 대상 | 수신 켠(`proactive_enabled`) ACTIVE 회원의 대화방 중 **최근 30일 안에 사용자 메시지가 있는 방**(`schedule-recent-days`), 일정 PLANNED가 없는 방. 주기는 기존 스캔과 같은 매시간 | 일정 API가 회원 × 캐릭터 단위라 대화방 수만큼 부른다. 오래 떠난 사용자까지 매시간 부르지 않는다. 당일에 말한 일정도 다음 정각에 잡힌다 |
 | 미리 만들지 않는다 | 보낼 시각이 **2시간 안**(`schedule-plan-ahead`)으로 들어왔을 때만 계획한다 | 대화방당 PLANNED는 하나(V14)라, 며칠 전에 만들면 그동안 그 방의 IDLE 선제발화가 멈춘다. 늦게 만들수록 일정 버전도 최신이다 |
 | IDLE과 겹칠 때 | 인덱스는 그대로 두고 **일정 우선**: 일정 계획을 넣을 때 잡혀 있던 IDLE PLANNED를 취소. 일정 PLANNED가 있으면 IDLE 스캔 SQL이 건너뛴다 | 짧은 간격으로 두 통을 보내지 않는다. 버린 대안: 인덱스를 트리거별로 나눠 둘 다 보내기 |
-| 중복 방지 | 같은 일정·버전으로 PLANNED·SENT가 있으면 만들지 않는다. 조회로 거르고 DB 부분 고유 인덱스(V17)가 최종 보장. 일정이 고쳐져 버전이 바뀌면 새 일정으로 본다 | V14의 "대화방당 PLANNED 1개"와 같은 방식 |
+| 중복 방지 | 같은 일정·버전으로 PLANNED·SENT가 있으면 만들지 않는다. 조회로 거르고 DB 부분 고유 인덱스(V18)가 최종 보장. 일정이 고쳐져 버전이 바뀌면 새 일정으로 본다 | V14의 "대화방당 PLANNED 1개"와 같은 방식 |
 | 재시도 | SKIPPED·CANCELED로 끝난 일정은 다음 스캔이 다시 계획한다 (지난 시각이므로 "지금"). 같은 일정·버전당 **최대 3번** | FastAPI는 기억 처리 중(hold)도 SKIP으로 답해 배치가 구분할 수 없다. 횟수 제한이 없으면 "할 말 없음"인 일정을 일정이 지날 때까지 매시간 부른다 |
 | IDLE 제한 미적용 | "회원당 24시간 1건"·"연속 무응답 3회"는 SCHEDULE에 적용하지 않는다 | 기억 담당과 합의. 일정은 사용자가 직접 말한 것이라 우선한다. 반대로 SCHEDULE 계획은 IDLE의 24시간·무응답 계산에 포함된다 (SQL이 트리거를 가리지 않음) |
 

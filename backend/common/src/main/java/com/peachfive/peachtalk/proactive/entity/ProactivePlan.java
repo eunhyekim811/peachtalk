@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
  * proactive_plans 테이블 (V14__create_proactive_plans.sql).
  * 캐릭터가 먼저 말을 걸 대화방과 시각. 배치 스캔 잡이 PLANNED로 만들고 발송 잡이 결과 상태로 바꾼다.
  * 같은 대화에 PLANNED는 하나만 (ux_proactive_plans_conversation_planned).
- * 일정 기반(SCHEDULE) 계획은 같은 일정·버전으로 PLANNED·SENT가 하나만 (V17 ux_proactive_plans_schedule_active).
+ * 일정 기반(SCHEDULE) 계획은 같은 일정·버전으로 PLANNED·SENT가 하나만 (V18 ux_proactive_plans_schedule_active).
  */
 @Entity
 @Table(name = "proactive_plans")
