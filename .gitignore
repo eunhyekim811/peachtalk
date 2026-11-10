@@ -17,3 +17,6 @@ CLAUDE.local.md
 # private/ 밖에 실수로 둔 경우를 위해 이름으로도 막는다
 # (앱용 frontend/google-services.json은 APK에 그대로 들어가는 공개 설정이라 커밋한다)
 *firebase-adminsdk*.json
+
+# 로컬 Redis Compose 보조 설정
+/infra/compose.host.local.yaml
