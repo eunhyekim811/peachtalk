@@ -10,17 +10,32 @@ import { colors } from './theme/colors';
 import { AuthBackground } from './components/auth/AuthBrand';
 import { StartupScreen } from './screens/auth/StartupScreen';
 import { NoticeHost } from './components/common/NoticeHost';
+import type { CharacterStackParamList, MainTabParamList, RootStackParamList } from './types/navigation';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const screenTopBackgrounds: Record<string, string> = {
+  Login: 'transparent',
+  Register: colors.background,
+  MainTabs: colors.background,
+  CharactersTab: colors.background,
+  CharacterList: colors.background,
+  PeachGirls: colors.background,
+  ChatTab: colors.background,
+  MoreTab: colors.background,
+  Subscription: colors.backgroundSecondary,
+  SubscriptionCheckout: colors.backgroundSecondary,
+  CharacterProfile: '#05080D',
+  CharacterChannel: colors.backgroundTertiary,
+  ChatRoom: colors.backgroundSecondary,
   Settings: colors.backgroundSecondary,
   NotificationSettings: colors.backgroundSecondary,
   CustomerSupport: colors.backgroundSecondary,
   PaymentHistory: colors.backgroundSecondary,
   ChatRoomSettings: colors.backgroundSecondary,
   ProfileEdit: colors.white,
-};
+  Notices: colors.background,
+} satisfies Record<keyof RootStackParamList | keyof MainTabParamList | keyof CharacterStackParamList, string>;
 
 function AppContent() {
   const { isAuthenticated, isRestoringSession, characters, charactersLoading, charactersError, refreshCharacters } = useApp();
@@ -31,12 +46,15 @@ function AppContent() {
   // 시작 화면은 로고 표시가 끝나고 자동 로그인 확인도 끝나야 넘어간다 (로그인 화면이 잠깐 보였다 사라지지 않게).
   const isStarting = !isSplashDone || isRestoringSession;
   const showAuthBackground = isStarting || !isAuthenticated;
+  const topBackgroundColor = showAuthBackground && routeName !== 'Register'
+    ? 'transparent'
+    : screenTopBackgrounds[routeName ?? ''] ?? colors.background;
 
   return (
     <View style={[styles.container, showAuthBackground && styles.authContainer]}>
       {showAuthBackground && <AuthBackground />}
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style={!showAuthBackground && routeName === 'CharacterProfile' ? 'light' : 'dark'} />
         <View style={styles.content}>
           {isStarting ? (
             <StartupScreen onFinish={finishStartup} />
@@ -56,10 +74,10 @@ function AppContent() {
           )}
         </View>
       </SafeAreaView>
-      {!showAuthBackground && (
+      {!isStarting && (
         <View pointerEvents="none" style={[styles.statusBarBackground, {
           height: insets.top,
-          backgroundColor: screenTopBackgrounds[routeName ?? ''] ?? colors.background,
+          backgroundColor: topBackgroundColor,
         }]} />
       )}
       <NoticeHost />

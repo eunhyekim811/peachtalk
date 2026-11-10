@@ -81,7 +81,7 @@ export const TossBillingAuthModal: React.FC<TossBillingAuthModalProps> = ({ visi
   if (!visible || !('html' in page)) return null;
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => finish({ type: 'cancel' })}>
+    <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => finish({ type: 'cancel' })}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <AppHeader
           title="카드 등록"

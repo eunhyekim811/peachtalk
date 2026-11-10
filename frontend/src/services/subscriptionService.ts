@@ -110,7 +110,7 @@ export const subscriptionService = {
         const label = key === 'chatDaily' ? '하루 채팅' : key === 'ttsDaily' ? '하루 음성' : null;
         return label ? [label + ' ' + value + '회'] : [];
       });
-      return { id: planCode(plan.planCode), name: string(plan.name), priceText: plan.monthlyPrice.toLocaleString('ko-KR') + '원 / 월',
+      return { id: planCode(plan.planCode), name: string(plan.name), priceText: plan.monthlyPrice.toLocaleString('ko-KR') + '원',
         benefits };
     });
   },

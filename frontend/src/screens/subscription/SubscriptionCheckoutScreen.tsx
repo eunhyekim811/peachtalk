@@ -170,7 +170,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <AppHeader title="결제 수단 선택" onBack={() => navigation.goBack()} />
+      <AppHeader title="결제 수단 선택" onBack={() => navigation.goBack()} backgroundColor={colors.backgroundSecondary} />
 
       {isLoading ? (
         <View style={styles.center}><ActivityIndicator color={colors.peachPrimary} /></View>

@@ -95,13 +95,12 @@ export const CustomerSupportScreen: React.FC = () => {
             underlineColorAndroid="transparent"
           />
           <PrimaryButton
-            title="접수하기"
-            variant="outline"
+            title="문의하기"
+            variant="primary"
             onPress={handleSubmitInquiry}
             isLoading={isSubmitting}
             size="md"
             style={styles.inquirySubmit}
-            textStyle={styles.inquirySubmitText}
           />
         </View>
       </ScrollView>
@@ -167,7 +166,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   inquiryCard: {
-    paddingVertical: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
   },
   inquiryDesc: {
     fontSize: fontSize.xs,
@@ -188,11 +188,6 @@ const styles = StyleSheet.create({
   },
   inquirySubmit: {
     marginTop: spacing.md,
-    backgroundColor: colors.white,
-    borderColor: colors.peachPrimary,
-  },
-  inquirySubmitText: {
-    color: '#000000',
   },
 });
 

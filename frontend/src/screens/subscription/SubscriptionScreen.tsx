@@ -4,9 +4,12 @@ import {
   View,
   StyleSheet,
   ScrollView,
+  Image,
+  useWindowDimensions,
+  type ImageSourcePropType,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import type { SubscriptionPlan } from '../../types/subscription';
+import type { PlanTier, SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { subscriptionService } from '../../services/subscriptionService';
@@ -15,15 +18,24 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
-import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { showNotice } from '../../state/noticeStore';
+
+// 투명 여백을 제외한 그림 높이로 배율을 맞춘다.
+const planImages: Record<PlanTier, { source: ImageSourcePropType; width: number; visibleHeight: number }> = {
+  FREE: { source: require('../../../assets/subscription/fruit-single.png'), width: 571, visibleHeight: 576 },
+  PRO: { source: require('../../../assets/subscription/fruit-pair.png'), width: 1167, visibleHeight: 609 },
+  MAX: { source: require('../../../assets/subscription/fruit-trio.png'), width: 1920, visibleHeight: 609 },
+};
 
 // 구독 멤버십: 플랜 목록. 유료 플랜을 고르면 결제 수단 선택 화면(SubscriptionCheckout)으로 이동한다 (S15P31C109-289)
 // 내 구독 정보와 해지 버튼은 결제 내역 화면 상단에 있다. Free 플랜 선택으로 해지하지 않는다 (S15P31C109-290)
 export const SubscriptionScreen: React.FC = () => {
   const navigation = useNavigation();
   const { currentPlan, setCurrentPlan } = useApp();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 360 || fontScale > 1.2;
+  const peachHeight = (compact ? 96 : 120) * planImages.MAX.visibleHeight / planImages.MAX.width;
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isPaymentPending, setIsPaymentPending] = useState(hasPendingPayment);
@@ -72,7 +84,7 @@ export const SubscriptionScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <AppHeader title="구독 멤버십" onBack={() => navigation.goBack()} />
+      <AppHeader title="구독 멤버십" onBack={() => navigation.goBack()} backgroundColor={colors.backgroundSecondary} />
 
       <ScrollView
         style={styles.scrollView}
@@ -98,58 +110,62 @@ export const SubscriptionScreen: React.FC = () => {
           </View>
         )}
 
-        {/* 플랜 카드 목록 (Free, Pro, Max) */}
         {plans.map((plan) => {
           const isCurrent = plan.id === currentPlan;
+          const image = planImages[plan.id];
 
           return (
             <View
               key={plan.id}
-              style={styles.planCard}
+              style={[styles.planCard, isCurrent && styles.currentPlanCard]}
             >
-              <View style={styles.planHeader}>
-                <View style={styles.planTitleRow}>
-                  <Text style={styles.planName}>{plan.name}</Text>
-                  {plan.badge && (
-                    <View style={styles.badgePill}>
-                      <Text style={styles.badgeText}>{plan.badge}</Text>
-                    </View>
-                  )}
-                  {isCurrent && (
-                    <View style={styles.currentPill}>
-                      <Text style={styles.currentPillText}>이용 중</Text>
-                    </View>
+              {isCurrent && (
+                <View style={[styles.currentPillAnchor, compact && styles.currentPillAnchorCompact]}>
+                  <View style={styles.currentPill}>
+                    <Text style={styles.currentPillText}>이용 중</Text>
+                  </View>
+                </View>
+              )}
+              <View style={[styles.planRow, compact && styles.planRowCompact]}>
+                <View style={[styles.planImageFrame, compact && styles.planImageFrameCompact]}>
+                  <Image source={image.source} resizeMode="contain"
+                    style={{ width: peachHeight * image.width / image.visibleHeight, height: '100%' }} accessible={false} />
+                </View>
+                <View style={styles.planInfo}>
+                  <View style={styles.planTitleRow}>
+                    <Text style={styles.planName}>{plan.name}</Text>
+                    {plan.badge && (
+                      <View style={styles.badgePill}>
+                        <Text style={styles.badgeText}>{plan.badge}</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.benefitsList}>
+                    {plan.benefits.map((benefit, bIdx) => (
+                      <Text key={bIdx} style={styles.benefitText} numberOfLines={1} adjustsFontSizeToFit>{benefit}</Text>
+                    ))}
+                  </View>
+                </View>
+                <View style={[styles.priceAction, compact && styles.priceActionCompact]}>
+                  {plan.id === 'FREE' ? (
+                    <Text style={styles.priceText}>무료</Text>
+                  ) : (
+                    <PrimaryButton title={plan.priceText}
+                      variant={isCurrent ? 'secondary' : 'primary'} disabled={isCurrent}
+                      onPress={() => handleSelectPlan(plan)} size="sm"
+                      style={styles.planButton} textStyle={styles.planButtonText} />
                   )}
                 </View>
-                <Text style={styles.priceText}>{plan.priceText}</Text>
               </View>
-
-              <View style={styles.benefitsList}>
-                {plan.benefits.map((benefit, bIdx) => (
-                  <View key={bIdx} style={styles.benefitRow}>
-                    <Icon name="check" size={14} color={colors.peachPrimary} strokeWidth={2.2} />
-                    <Text style={styles.benefitText}>{benefit}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {plan.id === 'FREE' && !isCurrent ? (
-                <Text style={styles.freeHint}>
-                  구독 해지는 설정 &gt; 결제 내역에서 할 수 있어요.
-                  {'\n'}해지하면 이용 기간이 끝난 뒤 Free 플랜으로 바뀌어요.
-                </Text>
-              ) : (
-                <PrimaryButton
-                  title={isCurrent ? '현재 이용 중인 플랜' : `${plan.name} 선택`}
-                  variant={isCurrent ? 'secondary' : 'primary'}
-                  disabled={isCurrent}
-                  onPress={() => handleSelectPlan(plan)}
-                  style={styles.planButton}
-                />
-              )}
             </View>
           );
         })}
+        {currentPlan !== 'FREE' && (
+          <Text style={styles.freeHint}>
+            구독 해지는 설정 &gt; 결제 내역에서 할 수 있어요.
+            {'\n'}해지하면 이용 기간이 끝난 뒤 Free 플랜으로 바뀌어요.
+          </Text>
+        )}
       </ScrollView>
     </View>
   );
@@ -202,75 +218,93 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   planCard: {
-    backgroundColor: '#FFFFFF',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.sm,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
     borderRadius: 18,
-    padding: spacing.lg,
-    marginBottom: spacing.lg,
   },
-  planHeader: {
+  currentPlanCard: { borderColor: colors.peachPrimary },
+  planRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.xs,
+    gap: spacing.sm,
   },
+  planRowCompact: { flexWrap: 'wrap' },
+  planImageFrame: { width: 120, height: 64, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  planImageFrameCompact: { width: 96, height: 56 },
+  planInfo: { flex: 1, minWidth: 0 },
   planTitleRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    gap: 6,
   },
   planName: {
     fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   badgePill: {
     backgroundColor: colors.peachLight,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-    marginLeft: 6,
   },
   badgeText: {
     color: colors.peachPrimary,
     fontSize: 10,
     fontWeight: '800',
   },
+  currentPillAnchor: {
+    position: 'absolute',
+    top: -1.5,
+    right: spacing.md,
+    width: 80,
+    alignItems: 'center',
+  },
+  currentPillAnchorCompact: { left: spacing.md + 104, width: 'auto' },
   currentPill: {
-    backgroundColor: colors.charcoalDark,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginLeft: 6,
+    backgroundColor: colors.peachPrimary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
   },
   currentPillText: {
-    color: '#FFFFFF',
-    fontSize: 10,
+    color: colors.white,
+    fontSize: fontSize.xs,
     fontWeight: '700',
   },
   priceText: {
     fontSize: fontSize.base,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
+    textAlign: 'center',
   },
+  priceAction: { width: 80, minHeight: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  priceActionCompact: { width: '100%', paddingLeft: 104 },
   benefitsList: {
-    marginVertical: spacing.sm,
-  },
-  benefitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 4,
+    marginTop: spacing.xs,
+    gap: spacing.xs,
   },
   benefitText: {
     fontSize: fontSize.sm,
-    color: colors.textPrimary,
-    marginLeft: spacing.sm,
+    color: colors.textSecondary,
+    lineHeight: 19,
   },
   planButton: {
-    marginTop: spacing.md,
+    minHeight: 44,
+    minWidth: 64,
+    paddingHorizontal: 6,
   },
+  planButtonText: { fontSize: fontSize.sm, textAlign: 'center' },
   freeHint: {
     fontSize: fontSize.caption,
     color: colors.textSecondary,
-    marginTop: spacing.md,
+    lineHeight: 18,
   },
 });
 

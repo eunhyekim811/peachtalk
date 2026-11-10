@@ -14,6 +14,78 @@ function load(relative, imports = {}) {
   return module.exports;
 }
 const display = load('src/utils/displayText.ts');
+test('status bar backgrounds follow every screen and restore icon contrast on navigation', () => {
+  const React = require('react');
+  const { createServices } = require('./helpers/loadServices.cjs');
+  const { colors } = createServices().load('src/theme/colors.ts');
+  const slots = [];
+  let index = 0;
+  let top = 24;
+  const app = { isAuthenticated: true, isRestoringSession: false, characters: [{}], charactersLoading: false };
+  const imports = {
+    react: {
+      ...React,
+      useCallback: callback => callback,
+      useState(initial) {
+        const slot = index++;
+        if (!Object.hasOwn(slots, slot)) slots[slot] = initial;
+        return [slots[slot], value => { slots[slot] = value; }];
+      },
+    },
+    'react-native': { View: 'View', ActivityIndicator: 'Spinner', TouchableOpacity: 'Button', StyleSheet: { create: value => value } },
+    'expo-status-bar': { StatusBar: 'StatusBar' },
+    'expo-splash-screen': { preventAutoHideAsync: async () => {} },
+    'react-native-safe-area-context': {
+      SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top }),
+    },
+    './state/AppContext': { AppProvider: 'AppProvider', useApp: () => app },
+    './theme/colors': { colors },
+  };
+  for (const [path, component] of [
+    ['./components/common/AppText', 'Text'], ['./navigation/AppNavigator', 'AppNavigator'],
+    ['./components/auth/AuthBrand', 'AuthBackground'], ['./screens/auth/StartupScreen', 'StartupScreen'],
+    ['./components/common/NoticeHost', 'NoticeHost'],
+  ]) imports[path] = { [component]: component };
+  const { default: App } = load('src/App.tsx', imports);
+  function nodes(node) {
+    return React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(nodes)] : [];
+  }
+  const content = nodes(App()).find(node => typeof node.type === 'function').type;
+  const render = () => { index = 0; return content(); };
+  const find = type => nodes(render()).find(node => node.type === type);
+  const strip = () => nodes(render()).find(node => node.props.pointerEvents === 'none');
+  assert.equal(strip(), undefined);
+  find('StartupScreen').props.onFinish();
+  const backgrounds = {
+    MainTabs: colors.background, CharactersTab: colors.background, CharacterList: colors.background,
+    PeachGirls: colors.background, ChatTab: colors.background, MoreTab: colors.background,
+    Subscription: colors.backgroundSecondary, SubscriptionCheckout: colors.backgroundSecondary,
+    CharacterProfile: '#05080D', CharacterChannel: colors.backgroundTertiary,
+    ChatRoom: colors.backgroundSecondary, ChatRoomSettings: colors.backgroundSecondary,
+    Settings: colors.backgroundSecondary, NotificationSettings: colors.backgroundSecondary,
+    CustomerSupport: colors.backgroundSecondary, PaymentHistory: colors.backgroundSecondary,
+    ProfileEdit: colors.white, Notices: colors.background,
+  };
+  for (const [route, color] of Object.entries(backgrounds)) {
+    find('AppNavigator').props.onRouteChange(route);
+    assert.equal(strip().props.style[1].backgroundColor, color, route);
+    assert.equal(find('StatusBar').props.style, route === 'CharacterProfile' ? 'light' : 'dark');
+    assert.deepEqual(find('SafeAreaView').props.edges, ['top', 'bottom']);
+  }
+  for (const inset of [0, 24, 44]) {
+    top = inset;
+    assert.equal(strip().props.style[1].height, inset);
+    assert.equal(strip().props.pointerEvents, 'none');
+  }
+  app.isAuthenticated = false;
+  find('AppNavigator').props.onRouteChange('Register');
+  assert.equal(strip().props.style[1].backgroundColor, colors.background);
+  find('AppNavigator').props.onRouteChange('Login');
+  assert.equal(strip().props.style[1].backgroundColor, 'transparent');
+  assert.ok(find('AuthBackground'));
+  assert.equal(find('StatusBar').props.style, 'dark');
+});
+
 test('display strips joined emoji, modifiers, flags, keycaps and decorative hearts', () => {
   assert.equal(display.withoutEmoji('안녕 👨‍👩‍👧‍👦 👍🏽 🇰🇷 1️⃣ ♡ 🎶!'), '안녕 !');
   assert.equal(display.withoutEmoji('테스트 🏃‍♀️💨 끝'), '테스트 끝');
