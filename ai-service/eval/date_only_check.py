@@ -58,7 +58,6 @@ def build_cases(today: date) -> list[dict]:
     d = today + timedelta(days=9)  # 9일 뒤. 다음 주 안쪽
     next_monday = today - timedelta(days=today.weekday()) + timedelta(days=7)
     early = today - timedelta(days=5)  # 이번 달에서는 이미 지난 날. 일만 말하면 다음 달로 읽어야 한다
-    next_month_early = (early.replace(day=1) + timedelta(days=32)).replace(day=early.day)
     full = f"{d.month}월 {d.day}일"
     past = today - timedelta(days=22)  # 지난달의 어느 날
     return [
@@ -68,7 +67,8 @@ def build_cases(today: date) -> list[dict]:
         {"id": "S4", "label": "상대 표현: 모레", "steps": ["모레 피치회사 면접이야."], "expect_date": today + timedelta(days=2), "expect_time": None},
         {"id": "S5", "label": "상대 표현 + 대강의 때: 내일 오후", "steps": ["내일 오후에 피치회사 면접 보러 가."], "expect_date": today + timedelta(days=1), "expect_time": None},
         {"id": "S6", "label": "감정이 섞임", "steps": [f"피치회사 면접이 {full}인데 벌써 너무 떨려."], "expect_date": d, "expect_time": None},
-        {"id": "S7", "label": "이번 달에는 이미 지난 날(일만)", "steps": [f"{early.day}일에 피치회사 면접이 잡혔어."], "expect_date": next_month_early, "expect_time": None},
+        # -333부터: 어느 달인지 확실하지 않은 날짜는 일정으로 확정하지 않고 사용자의 말 그대로 사실로 남긴다
+        {"id": "S7", "label": "이번 달에는 이미 지난 날(일만). 확정하지 않아야 한다", "steps": [f"{early.day}일에 피치회사 면접이 잡혔어."], "expect_date": None, "expect_time": None},
         {"id": "S8", "label": "비교: 날짜와 시간을 다 말함", "steps": [f"{full} 오후 2시에 피치회사 면접이 있어."], "expect_date": d, "expect_time": "14:00"},
         {"id": "S9", "label": "비교: 날짜가 없음", "steps": ["나 곧 피치회사 면접 봐."], "expect_date": None, "expect_time": None},
         {"id": "T1", "label": "먼저 '면접 봐', 나중에 날짜", "steps": ["나 피치회사 면접 보게 됐어.", f"면접 날짜는 {full}이야."], "expect_date": d, "expect_time": None},
