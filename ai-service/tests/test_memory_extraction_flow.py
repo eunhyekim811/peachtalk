@@ -315,3 +315,65 @@ def test_post_extract_validates_input(client: TestClient) -> None:
 
     assert response.status_code == 422
     assert "시간대" in response.json()["message"]
+
+
+# --- 날짜가 있고 없음에 따라 후보 모양 맞추기 (S15P31C109-332) ---------------------
+
+PLAN_503 = MemoryFact(
+    event_id=503, version_id=3, version=1, kind="fact", content="사용자는 피치회사 면접을 볼 예정임", source_message_id=90,
+)
+
+
+def test_validate_schedule_without_date_is_kept_as_fact() -> None:
+    """ "나 면접 보게 됐어": 날짜 없는 일정 제안을 거부하지 않고 사실로 받는다. 거부하면 기억이 하나도 남지 않는다."""
+    raw = _raw(kind="schedule", content="사용자는 피치회사 면접을 보게 됨", event_key="interview:피치회사", event_time="14:00")
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([raw], PRESENTED, adjusted)
+    assert rejected == []
+    assert (accepted[0].action, accepted[0].kind, accepted[0].event_date, accepted[0].event_time) == ("create", "fact", None, None)
+    assert accepted[0].content == "사용자는 피치회사 면접을 보게 됨"
+    assert adjusted == ["날짜 없는 일정 후보를 사실(fact)로 바꿔 받았습니다."]
+
+
+@pytest.mark.parametrize("proposed_kind", ["schedule", "fact"])
+def test_validate_date_added_to_non_schedule_becomes_new_schedule(proposed_kind: str) -> None:
+    """ "면접 날짜는 19일이야"(대상이 날짜 없는 사실): 종류를 바꾸는 정정이라 거부되던 것을 새 일정으로 받는다."""
+    raw = _raw(action="correct", kind=proposed_kind, content="사용자는 10월 19일에 피치회사 면접이 있음", event_key="interview:피치회사",
+               target_event_id=503, changed_fields=["event_date"], event_date="2026-10-19")
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([raw], [*PRESENTED, PLAN_503], adjusted)
+    assert rejected == []
+    candidate = accepted[0]
+    assert (candidate.action, candidate.kind, candidate.target_event_id, candidate.changed_fields) == ("create", "schedule", None, [])
+    assert (candidate.event_date, candidate.event_time, candidate.needs_review) == (date(2026, 10, 19), None, False)
+    assert adjusted == ["사건 503(fact)에 날짜를 넣는 정정을 새 일정 만들기로 바꿔 받았습니다."]
+
+
+def test_validate_kind_change_without_date_is_still_rejected() -> None:
+    """날짜가 없는 종류 바꾸기는 받아 줄 근거가 없으므로 전처럼 거부한다."""
+    raw = _raw(action="correct", kind="schedule", content="사용자는 피치회사 면접이 있음", event_key="interview:피치회사", target_event_id=503)
+    accepted, rejected = validate_candidates([raw], [*PRESENTED, PLAN_503], [])
+    assert accepted == [] and "종류" in rejected[0].reason
+
+
+def test_validate_shape_fix_leaves_normal_candidates_alone() -> None:
+    """날짜 있는 일정 만들기와 일정의 정정은 손대지 않는다. adjusted를 안 줘도 동작한다."""
+    create = _raw(kind="schedule", content="사용자는 10월 25일에 부산 여행을 감", event_key="trip:부산", event_date="2026-10-25")
+    correct = _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음", event_key="interview:피치회사",
+                   target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21")
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([create, correct], PRESENTED, adjusted)
+    assert rejected == [] and adjusted == []
+    assert [(c.action, c.kind, c.target_event_id) for c in accepted] == [("create", "schedule", None), ("correct", "schedule", 501)]
+    assert len(validate_candidates([create], PRESENTED)[0]) == 1
+
+
+def test_extract_reports_adjusted_candidates(db_session: Session) -> None:
+    """전체 흐름: 날짜 없는 사실이 저장된 사용자가 날짜를 말하면 새 일정 후보가 나오고 보고에 조정 내용이 남는다."""
+    event_id = _create(db_session, "사용자는 피치회사 면접을 볼 예정임", "fact", "interview:피치회사", message_id=90)
+    raw = _raw(action="correct", kind="schedule", content="사용자는 10월 19일에 피치회사 면접이 있음", event_key="interview:피치회사",
+               target_event_id=event_id, changed_fields=["event_date"], event_date="2026-10-19")
+    report = asyncio.run(extract(db_session, _input("면접 날짜는 10월 19일이야.", 126), FakeLlm("예"), FakeLlm(_llm_json([raw])), FakeEmbedder()))
+    assert report.rejected == [] and len(report.adjusted) == 1
+    candidate = report.result.candidates[0]
+    assert (candidate.action, candidate.kind, candidate.event_date) == ("create", "schedule", date(2026, 10, 19))
