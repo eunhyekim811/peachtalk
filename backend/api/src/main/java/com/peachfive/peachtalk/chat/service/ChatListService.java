@@ -5,13 +5,16 @@ import com.peachfive.peachtalk.character.repository.CharacterRepository;
 import com.peachfive.peachtalk.chat.dto.ChatMessageResponse;
 import com.peachfive.peachtalk.chat.dto.ChatSessionResponse;
 import com.peachfive.peachtalk.chat.entity.Conversation;
+import com.peachfive.peachtalk.chat.entity.Message;
 import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.ConversationRepository;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
@@ -28,22 +31,24 @@ public class ChatListService {
     private final MessageRepository messageRepository;
     private final ConversationService conversationService;
     private final ChatReadService chatReadService;
+    private final ChatMessageAssembler chatMessageAssembler;
 
     public ChatListService(CharacterRepository characterRepository,
                            ConversationRepository conversationRepository,
                            MessageRepository messageRepository,
                            ConversationService conversationService,
-                           ChatReadService chatReadService) {
+                           ChatReadService chatReadService,
+                           ChatMessageAssembler chatMessageAssembler) {
         this.characterRepository = characterRepository;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.conversationService = conversationService;
         this.chatReadService = chatReadService;
+        this.chatMessageAssembler = chatMessageAssembler;
     }
 
     public List<ChatSessionResponse> getChats(Long memberId) {
-        return conversationRepository.findByMemberId(memberId).stream()
-                .map(this::toSession)
+        return toSessions(conversationRepository.findByMemberId(memberId)).stream()
                 .sorted(Comparator.comparing(ChatSessionResponse::updatedAt).reversed())   // 최근 대화가 위로
                 .toList();
     }
@@ -52,17 +57,29 @@ public class ChatListService {
     public ChatSessionResponse open(Long memberId, Long characterId) {
         Character character = characterRepository.findById(characterId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        return toSession(conversationService.open(memberId, character));
+        return toSessions(List.of(conversationService.open(memberId, character))).getFirst();
     }
 
-    private ChatSessionResponse toSession(Conversation conversation) {
-        ChatMessageResponse lastMessage = messageRepository
-                .findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
-                        conversation.getId(), MessageStatus.NORMAL, Long.MAX_VALUE, Limit.of(1))
-                .stream()
-                .findFirst()
-                .map(message -> ChatMessageResponse.from(message, conversation.getCharacterId()))
-                .orElse(null);
+    // 대화방마다 마지막 메시지를 찾은 뒤, 그 메시지들의 음성 상태는 한 번에 읽는다
+    private List<ChatSessionResponse> toSessions(List<Conversation> conversations) {
+        Map<Long, Message> lastMessages = new HashMap<>();   // 대화방 ID → 마지막 메시지 (없으면 빠짐)
+        for (Conversation conversation : conversations) {
+            messageRepository.findByConversationIdAndStatusAndIdLessThanOrderByIdDesc(
+                            conversation.getId(), MessageStatus.NORMAL, Long.MAX_VALUE, Limit.of(1))
+                    .stream()
+                    .findFirst()
+                    .ifPresent(message -> lastMessages.put(conversation.getId(), message));
+        }
+        Map<Long, String> voiceStates = chatMessageAssembler.voiceStatesOf(lastMessages.values());
+        return conversations.stream()
+                .map(conversation -> toSession(conversation, lastMessages.get(conversation.getId()), voiceStates))
+                .toList();
+    }
+
+    private ChatSessionResponse toSession(Conversation conversation, Message last, Map<Long, String> voiceStates) {
+        ChatMessageResponse lastMessage = last == null
+                ? null
+                : chatMessageAssembler.toResponse(last, conversation.getCharacterId(), voiceStates);
         return new ChatSessionResponse(
                 String.valueOf(conversation.getCharacterId()),
                 lastMessage,

@@ -1,19 +1,27 @@
-import type { ChatMessage, ChatSession, MessageContext, MessagePage, SendMessagePayload, SendMessageResult } from '../types/chat';
-import { ApiError, apiRequest } from './apiClient';
+import type {
+  ChatMessage, ChatSession, MessageContext, MessagePage, SendMessagePayload, SendMessageResult, VoiceAudioSource, VoiceAudioState,
+} from '../types/chat';
+import { ApiError, apiRequest, requestUrl } from './apiClient';
+import { getAccessToken } from './apiConfig';
 import { cursor, id, invalidResponse, record, string } from './apiValidation';
 import { assistantText } from '../utils/assistantText';
 
 const roomPath = (characterId: string) => `/chats/${id(characterId)}`;
 
+// 답변 음성 상태 (S15P31C109-328). 서버 VOICE-2와 같은 네 값이다. 사용자 메시지는 항상 none
+const VOICE_STATES: readonly VoiceAudioState[] = ['none', 'generating', 'ready', 'failed'];
+
 export function parseMessage(value: unknown): ChatMessage {
   const data = record(value);
-  if (!['user', 'ai'].includes(string(data.sender)) || data.status !== 'sent' || data.voiceState !== 'none') return invalidResponse();
+  if (!['user', 'ai'].includes(string(data.sender)) || data.status !== 'sent') return invalidResponse();
+  const voiceState = data.voiceState as VoiceAudioState;
+  if (!VOICE_STATES.includes(voiceState) || (data.sender === 'user' && voiceState !== 'none')) return invalidResponse();
   const emotion = data.emotion;
   const display = data.sender === 'ai' ? assistantText(string(data.text)) : { text: string(data.text) };
   if (emotion != null && !['neutral', 'happy', 'shy', 'worried', 'surprised'].includes(string(emotion))) return invalidResponse();
   return {
     id: id(data.id), characterId: id(data.characterId), sender: data.sender as ChatMessage['sender'],
-    text: display.text, createdAt: string(data.createdAt), status: 'sent', voiceState: 'none',
+    text: display.text, createdAt: string(data.createdAt), status: 'sent', voiceState,
     emotion: emotion as ChatMessage['emotion'],
   };
 }
@@ -31,6 +39,20 @@ function parseSession(value: unknown): ChatSession {
   if (typeof data.unreadCount !== 'number' || !Number.isSafeInteger(data.unreadCount) || data.unreadCount < 0) return invalidResponse();
   return { characterId: id(data.characterId), lastMessage: data.lastMessage == null ? undefined : parseMessage(data.lastMessage),
     unreadCount: data.unreadCount, updatedAt: string(data.updatedAt) };
+}
+
+// 답변 음성 상태 응답 (VOICE-1·2, S15P31C109-315·328). retryAfterMs는 generating일 때만 온다
+export interface VoiceStatus { state: VoiceAudioState; retryAfterMs: number | null }
+
+const voicePath = (characterId: string, messageId: string) => roomPath(characterId) + `/messages/${id(messageId)}/voice`;
+
+function parseVoice(value: unknown, messageId: string): VoiceStatus {
+  const data = record(value);
+  const state = data.voiceState as VoiceAudioState;
+  if (id(data.messageId) !== messageId || !VOICE_STATES.includes(state)) return invalidResponse();
+  const retry = data.retryAfterMs;
+  if (state === 'generating' && !(typeof retry === 'number' && Number.isSafeInteger(retry) && retry > 0)) return invalidResponse();
+  return { state, retryAfterMs: state === 'generating' ? retry as number : null };
 }
 
 export interface HistoryQuery { cursor?: string; after?: string; limit?: number; signal?: AbortSignal }
@@ -90,5 +112,22 @@ export const chatApi = {
     if (result.clientMessageId !== payload.clientMessageId || result.userMessage.sender !== 'user' || result.aiMessage.sender !== 'ai'
       || result.userMessage.characterId !== payload.characterId || result.aiMessage.characterId !== payload.characterId) return invalidResponse();
     return result;
+  },
+  // VOICE-1 음성 요청. 이미 만든 음성이면 ready(200), 합성을 시작했거나 합성 중이면 generating(202)
+  // 처음 요청할 때만 오늘 음성 한도를 1회 쓴다. 오류: 400 VOICE_NOT_SUPPORTED, 403 VOICE_PLAN_REQUIRED,
+  // 404 NOT_FOUND, 429 USAGE_LIMIT_EXCEEDED, 503 SERVICE_UNAVAILABLE (ApiError.code로 그대로 전달)
+  async requestVoice(characterId: string, messageId: string, signal?: AbortSignal): Promise<VoiceStatus> {
+    return parseVoice(await apiRequest(voicePath(characterId, messageId), { method: 'POST', signal }), messageId);
+  },
+  // VOICE-2 음성 상태만 조회 (합성을 시작하지 않는다. 반복 확인용)
+  async getVoice(characterId: string, messageId: string, signal?: AbortSignal): Promise<VoiceStatus> {
+    return parseVoice(await apiRequest(voicePath(characterId, messageId), { signal }), messageId);
+  },
+  // VOICE-3 음성 파일(audio/wav) 재생 소스. 재생기(expo-audio)가 직접 받으므로 지금 Access Token을 헤더로 붙인다
+  // 토큰은 30분이면 만료되므로 재생 직전에 만든다 (ready를 받은 직후. 그 요청이 토큰을 확인·재발급한다)
+  voiceAudioSource(characterId: string, messageId: string): VoiceAudioSource {
+    const uri = requestUrl(voicePath(characterId, messageId) + '/audio');
+    const token = getAccessToken();
+    return token ? { uri, headers: { Authorization: `Bearer ${token}` } } : { uri };
   },
 };
