@@ -73,7 +73,15 @@ public enum ErrorCode {
 
     // 하루 사용량 한도 (S15P31C109-222)
     // 오늘(KST) 플랜 한도를 모두 씀. 한도 행이 없는 플랜(기능 미제공)도 같은 응답. 다음 날 0시에 다시 쓸 수 있다
-    USAGE_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 이용 횟수를 모두 사용했어요. 내일 다시 이용해 주세요.");
+    USAGE_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 이용 횟수를 모두 사용했어요. 내일 다시 이용해 주세요."),
+
+    // AI 답변 음성 (S15P31C109-315, Notion VOICE-1~3)
+    // 캐릭터에 음성 ID가 없거나, 답변이 음성 합성 길이(1000자)를 넘음
+    VOICE_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "이 답변은 아직 음성으로 들을 수 없어요."),
+    // 지금 플랜에 음성 한도(TTS_DAILY) 행이 없음 (FREE)
+    VOICE_PLAN_REQUIRED(HttpStatus.FORBIDDEN, "음성 듣기는 Pro·Max 플랜에서 이용할 수 있어요."),
+    // 음성 파일을 달라고 했는데 아직 ready가 아님 (요청 전·합성 중·실패)
+    VOICE_NOT_READY(HttpStatus.CONFLICT, "음성을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String message;
