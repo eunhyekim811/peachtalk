@@ -45,7 +45,7 @@ backend/
 | 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). 일정 기반(321): `schedule-morning-time`(09:00)·`schedule-evening-time`(20:00)·`schedule-plan-ahead`(2h, 보낼 시각이 이 안에 들어온 일정만 계획)·`schedule-recent-days`(30, 최근 대화한 방만 조회)·`fake-schedule-days-ahead`(fake 일정: 비우면 없음, 0 오늘, 1 내일), 일정 조회 클라이언트 `peachtalk.ai.schedule-client`(`.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름)·`schedules-path`. FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
 | 푸시 설정 | `peachtalk.push.client`(`.env`의 `PUSH_CLIENT`): `fake`(기본. 보내지 않고 로그만) / `fcm`(Firebase Admin SDK로 실제 발송). `fcm`이면 `FCM_SERVICE_ACCOUNT_FILE`에 Firebase 서비스 계정 키(JSON) 절대 경로가 필요하고, 비어 있으면 서버가 뜨지 않는다. 키 파일은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다. 기기 토큰은 `public.push_tokens`(V16, 메인 API가 등록·삭제), "새 메시지 수신 알림"은 `members.push_enabled`(V16). 설계는 [docs/proactive-message.md](docs/proactive-message.md) 10절 |
 | Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다. Redis가 없으면 그 계획은 실패한다 |
-| Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다 |
+| Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다. 서버 실행에 필요한 설정·권한·주의사항은 [docs/batch-server-handoff.md](docs/batch-server-handoff.md) (인프라 인수 자료, S15P31C109-152·330) |
 
 로컬 기동 (DB는 메인 API를 먼저 한 번 띄워 `public` 테이블이 있어야 한다. 배치는 엔티티와 테이블이 맞는지 검사만 한다):
 
