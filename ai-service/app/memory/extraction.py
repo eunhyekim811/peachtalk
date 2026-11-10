@@ -26,6 +26,7 @@ import logging
 
 from pydantic import ValidationError
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.memory import service
 from app.memory.embedding import Embedder, EmbeddingError
@@ -40,6 +41,7 @@ from app.memory.schemas import (
     MemoryCandidate,
     MemoryFact,
     RejectedCandidate,
+    SourceMessage,
 )
 
 log = logging.getLogger(__name__)
@@ -207,11 +209,13 @@ def parse_extraction_output(text: str) -> list[dict]:
 
 
 def validate_candidates(
-    items: list[dict], presented: list[MemoryFact], adjusted: list[str] | None = None
+    items: list[dict], presented: list[MemoryFact], adjusted: list[str] | None = None, source: SourceMessage | None = None
 ) -> tuple[list[MemoryCandidate], list[RejectedCandidate]]:
     """모델이 낸 후보를 하나씩 MemoryCandidate로 바꾸며 거부·보류를 정한다. 거부는 이유와 원문을 남긴다.
 
     거부하기 전에 "일정 모양"을 맞춰 준다(_fit_schedule_shape, -332). adjusted 목록을 주면 무엇을 바꿨는지 한 줄씩 적어 준다.
+    확인이 필요한 새 일정은 추정한 날짜를 저장하지 않고 사용자의 말 그대로 사실로 바꾼다(_keep_uncertain_schedule_as_said, -333).
+    source는 현재 사용자 메시지다. 주면 "언제 한 말인지"를 문장에 넣는다.
 
     거부(저장 안 함): 형식 오류, 보여 준 목록 밖의 target_event_id(설계 위반 로그), 대상 사건과 종류 불일치,
       캐릭터 발화만을 근거로 한 새 사건, 같은 사건을 두 후보가 바꾸려 함.
@@ -247,6 +251,7 @@ def validate_candidates(
         hold = _hold_reason(candidate, by_id)
         if hold is not None and not candidate.needs_review:
             candidate = candidate.model_copy(update={"needs_review": True, "review_reason": hold})
+        candidate = _keep_uncertain_schedule_as_said(candidate, source, adjusted)
         if candidate.target_event_id is not None:
             touched.add(candidate.target_event_id)
         accepted.append(candidate)
@@ -273,6 +278,44 @@ def _fit_schedule_shape(raw: dict, by_id: dict[int, MemoryFact], adjusted: list[
             _note(adjusted, f"사건 {target.event_id}({target.kind})에 날짜를 넣는 정정을 새 일정 만들기로 바꿔 받았습니다.")
             return {**raw, "action": "create", "kind": "schedule", "target_event_id": None, "changed_fields": []}
     return raw
+
+
+# 사용자의 말을 문장에 옮길 때의 길이 상한. content는 500자까지라 앞뒤 문구를 빼고 여유를 둔다.
+_SAID_QUOTE_LIMIT = 300
+
+
+def _keep_uncertain_schedule_as_said(
+    candidate: MemoryCandidate, source: SourceMessage | None, adjusted: list[str] | None
+) -> MemoryCandidate:
+    """확인이 필요한 새 일정은 날짜를 확정하지 않고, 사용자가 한 말을 그대로 담은 사실로 바꾼다 (-333).
+
+    2026-11-10 실제 호출에서 "다음 주에 면접이 있어"는 추정한 날짜로, "5일에 면접이 잡혔어"(오늘 10일)는 이미 지난 날짜로
+    저장됐다. 모델은 둘 다 needs_review로 표시했지만 새로 만드는 기억에는 보류할 대상 사건이 없어 그대로 저장되고 있었다.
+    그러면 캐릭터가 틀린 날짜를 사실처럼 말한다. 모른다고 하는 것보다 나쁘다.
+    - 바꾼 뒤: kind fact, 날짜·시각 없음, content는 `사용자는 2026년 11월 10일에 "다음 주에 면접이 있어"라고 말함`.
+      말한 날짜를 넣는 이유는 "다음 주"·"5일" 같은 표현을 나중에 읽을 때 기준이 필요해서다. 지어낸 내용이 없다.
+    - 사용자가 뒤에 날짜를 말하면 _fit_schedule_shape가 새 일정으로 받아 준다.
+    - 대안이던 "추정 날짜로 저장하고 pending_review 표시"는 택하지 않았다. 확인 중인 기억이 있으면 그 사용자의 선제발화가
+      멈추고(proactive.has_pending_review), 확인 중이 언제 풀리는지가 정해져 있지 않다(전략 §12).
+    서버가 건 보류(문장의 날짜와 계산한 날짜가 다름, 확신도 낮음)도 같은 길로 간다. 일정이 아닌 새 기억과 기존 사건의
+    정정·취소·삭제는 건드리지 않는다.
+    """
+    if not (candidate.action == "create" and candidate.kind == "schedule" and candidate.needs_review):
+        return candidate
+    quotes = [item.quote for item in candidate.evidence if item.role == "user"]
+    said = " ".join(quotes) or (source.text if source is not None else "")
+    if not said:
+        return candidate  # 옮길 말이 없으면 바꾸지 않는다(근거 없는 문장을 만들지 않는다)
+    said = said[:_SAID_QUOTE_LIMIT]
+    when = ""
+    if source is not None:
+        local = source.at.astimezone(get_settings().tz)
+        when = f"{local.year}년 {local.month}월 {local.day}일에 "
+    _note(adjusted, f"확인이 필요한 새 일정을 날짜 없이 사용자의 말 그대로 사실(fact)로 바꿔 받았습니다: {candidate.review_reason}"[:300])
+    return MemoryCandidate.model_validate({
+        **candidate.model_dump(), "kind": "fact", "content": f'사용자는 {when}"{said}"라고 말함',
+        "event_date": None, "event_time": None, "needs_review": False, "review_reason": None,
+    })
 
 
 def _note(adjusted: list[str] | None, text: str) -> None:
@@ -384,7 +427,7 @@ async def extract(
     except ValueError as exc:
         raise ExtractionError(str(exc), usage) from None
     adjusted: list[str] = []
-    accepted, rejected = validate_candidates(items, presented, adjusted)
+    accepted, rejected = validate_candidates(items, presented, adjusted, given.message)
 
     return ExtractionReport(
         result=result.model_copy(update={"candidates": accepted}),
