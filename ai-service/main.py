@@ -12,6 +12,7 @@ from app.guardrail.model_client import close_model_client
 from app.memory.router import router as memory_router
 from app.persona.router import router as persona_router
 from app.persona.chat_router import router as chat_router
+from app.persona.proactive_router import router as proactive_router
 from app.tts.router import router as tts_router
 
 settings = get_settings()
@@ -45,6 +46,7 @@ app.include_router(memory_router, prefix="/memory", tags=["memory"])
 app.include_router(persona_router, prefix="/persona", tags=["persona"])
 app.include_router(guardrail_router, prefix="/guardrail", tags=["guardrail"])
 app.include_router(chat_router, tags=["chat"])
+app.include_router(proactive_router, tags=["chat"])
 app.include_router(tts_router, tags=["tts"])
 
 
