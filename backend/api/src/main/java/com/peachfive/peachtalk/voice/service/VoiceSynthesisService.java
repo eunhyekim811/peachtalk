@@ -15,6 +15,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 백그라운드 음성 합성 (S15P31C109-315).
@@ -38,16 +40,19 @@ public class VoiceSynthesisService {
     private final AiTtsClient aiTtsClient;
     private final MessageVoiceRepository messageVoiceRepository;
     private final UsageService usageService;
+    private final TransactionTemplate transaction;   // 실패 처리(FAILED + 환불)를 한 번에 커밋한다
     private final ThreadPoolTaskExecutor executor;
 
     public VoiceSynthesisService(AiTtsClient aiTtsClient,
                                  MessageVoiceRepository messageVoiceRepository,
                                  UsageService usageService,
+                                 PlatformTransactionManager transactionManager,
                                  @Value("${peachtalk.voice.synthesis.pool-size}") int poolSize,
                                  @Value("${peachtalk.voice.synthesis.queue-capacity}") int queueCapacity) {
         this.aiTtsClient = aiTtsClient;
         this.messageVoiceRepository = messageVoiceRepository;
         this.usageService = usageService;
+        this.transaction = new TransactionTemplate(transactionManager);
         this.executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(poolSize);
         executor.setMaxPoolSize(poolSize);
@@ -94,16 +99,24 @@ public class VoiceSynthesisService {
         }
     }
 
-    // 이 합성의 GENERATING을 FAILED로 바꾼 경우에만 환불한다 (이미 다른 요청이 이어받았으면 그 요청의 차감이다)
-    private void fail(SynthesisJob job) {
+    /**
+     * 이 합성의 GENERATING을 FAILED로 바꾼 경우에만 환불한다 (이미 다른 요청이 이어받았으면 그 요청의 차감이다).
+     * FAILED와 환불을 한 트랜잭션으로 커밋한다 (S15P31C109-334). 따로 커밋하면 앱이 failed를 받고 바로 다시 요청할 때
+     * 환불 전이라 한도 초과(429)가 날 수 있다. 둘 다 @Transactional(REQUIRED)이라 이 트랜잭션에 같이 들어간다.
+     * 환불이 실패하면 FAILED도 되돌아가 GENERATING으로 남는다 → 기준 시간(3분) 뒤 failed로 보이고,
+     * 그때 다시 요청하면 남아 있는 차감을 이어받아 재합성한다 (차감 키가 같아 두 번 세지 않는다)
+     */
+    void fail(SynthesisJob job) {
         Long messageId = job.request().messageId();
         try {
-            if (messageVoiceRepository.markFailed(messageId, job.requestedAt()) == 1) {
-                usageService.refund(job.memberId(), UsageType.TTS, usageKey(messageId));
-            }
+            transaction.executeWithoutResult(status -> {
+                if (messageVoiceRepository.markFailed(messageId, job.requestedAt()) == 1) {
+                    usageService.refund(job.memberId(), UsageType.TTS, usageKey(messageId));
+                }
+            });
         } catch (RuntimeException e) {
-            // DB 오류로 FAILED를 못 남기면 GENERATING이 기준 시간 뒤 failed로 보인다. 환불은 되지 않으므로 로그로 남긴다
-            log.error("음성 합성 실패 처리 중 오류(환불 안 됐을 수 있음): messageId={}, memberId={}",
+            // FAILED·환불 모두 반영되지 않았다. GENERATING이 기준 시간 뒤 failed로 보이고 다시 요청하면 이어받는다
+            log.error("음성 합성 실패 처리 중 오류(FAILED·환불 모두 반영 안 됨): messageId={}, memberId={}",
                     messageId, job.memberId(), e);
         }
     }
