@@ -1,4 +1,4 @@
-# 피치톡 시스템 아키텍처 (현재 기준: v8, 2026-11-10)
+# 피치톡 시스템 아키텍처 (현재 기준: v9, 2026-11-10)
 
 다이어그램:
 - `architecture_latest.png` — 시스템 전체 구성 (**v3 그림 그대로, 2026-10-21**). v4~v8에서 바뀐 Redis 컨테이너·토스페이먼츠·메인 API→S3·기억 워커 컨테이너·배치 서버의 실제 연결(Redis 잠금, FastAPI `/proactive`·`/memory/schedules`, `batch` 스키마, FCM 푸시)·비공개 S3를 메인 API가 중계하는 이미지·음성 조회·TTS 경로(메인 API → FastAPI `/tts` → S3 WAV)는 아직 그림에 없다 (아래 "그림에 없거나 미확정인 것" 참고)
@@ -37,7 +37,7 @@ Jenkins ──테스트·이미지 빌드──▶ EC2 (배포 단계는 구성 
 | nginx | nginx | 리버스 프록시. `/api`는 메인 API, `/admin`은 관리자 웹 정적 파일. **서버용 Compose(`infra/deploy/`)에는 아직 없다** |
 | 메인 API 서버 | Spring Boot | 회원·인증(RS256 JWT), 채팅(메시지 길이 검증 → 메시지 저장 → 페르소나·최근 대화 이력을 담아 FastAPI에 대화 요청 → 답변 저장 또는 차단 결과로 메시지 상태 변경), 플랜·구독·결제(토스페이먼츠 빌링키), 회원 이미지 S3 업로드와 비공개 이미지 조회 API(`GET /api/images/{키}`, 권한 확인 후 S3에서 읽어 전달, 207), 음성 요청·조회 API(Pro·Max 권한·한도 확인 → FastAPI `/tts` → WAV 스트리밍, 314·315 예정), 푸시용 기기 토큰 등록·삭제와 알림 설정 API(`/api/members/me/push-tokens`·`/api/members/me/notification-settings`, 280), 관리자 API(예정). `public` 스키마 저장·조회 |
 | 배치 서버 | Spring Boot + Spring Batch 6 (`backend/batch`) | 선제발화(캐릭터가 먼저 말 걸기). 스캔 잡(매시간, 스텝 2개): ① 일정 스텝(321): 최근 대화한 대화방마다 FastAPI `GET /memory/schedules`로 예정 일정을 읽어 일정 당일 아침(이른 일정은 전날 저녁)에 보낼 계획 저장 ② IDLE 스텝: 마지막 대화·마지막 선제발화 뒤 캐릭터별 N~M시간이 지난 대화방을 SQL로 골라 보낼 시각을 계산해 계획 저장. 계획은 `public.proactive_plans`. 발송 잡(매분 폴링, 시각 된 계획이 있을 때만): 대화방 잠금(Redis `chat:lock`) → 페르소나·최근 이력을 담아 FastAPI `POST /proactive` → 답을 ASSISTANT 메시지로 `public.messages`에 저장(SENT)하고 커밋 뒤 FCM 푸시(280) / 할 말 없음·차단이면 SKIPPED / 사용자 대화 중·FastAPI 실패면 CANCELED. 잡 실행 기록은 `batch` 스키마. HTTP 요청은 받지 않는다. Dockerfile·서버 compose는 예정. 설계 `backend/docs/proactive-message.md` |
-| AI 서비스 | FastAPI (Python) | 요청으로 받은 페르소나·대화 이력으로 답변 생성(SSAFY GMS 경유 LLM 호출)과 감정 메타데이터 분리, AI 입력·출력 안전성 검사와 차단 여부 판단, 장기기억 검색과 기억 추출 작업 등록(`ai` 스키마, pgvector. 추출·저장은 아래 기억 워커가 처리), 음성 합성(`POST /tts`: 메인 API가 준 본문·`voiceId`로 TTS 호출 → WAV를 비공개 S3 `chat-audio/{characterId}/{messageId}.wav`에 저장 → 키 반환, 예정), 선제발화용 예정 일정 조회(`GET /memory/schedules`)와 발화 직전 확인(81. 선제발화 생성 `POST /proactive`는 305 예정). `public` 스키마는 읽지 않는다 |
+| AI 서비스 | FastAPI (Python) | 요청으로 받은 페르소나·대화 이력으로 답변 생성(SSAFY GMS 경유 LLM 호출)과 감정 메타데이터 분리, AI 입력·출력 안전성 검사와 차단 여부 판단, 장기기억 검색과 기억 추출 작업 등록(`ai` 스키마, pgvector. 추출·저장은 아래 기억 워커가 처리), 음성 합성(`POST /tts`: 메인 API가 준 본문·`voiceId`로 TTS 호출 → WAV를 비공개 S3 `chat-audio/{characterId}/{messageId}.wav`에 저장 → 키 반환, 예정), 선제발화용 예정 일정 조회(`GET /memory/schedules`)와 발화 직전 확인(81), 선제발화 메시지 생성(`POST /proactive`, 305: 발화 직전 확인 뒤 생성·출력 안전성 검사). `public` 스키마는 읽지 않는다 |
 | 기억 워커 | FastAPI와 같은 이미지, `python -m app.memory.jobs` (Compose 서비스 `ai-worker`) | `ai.memory_jobs` 큐에서 작업을 집어 기억 추출(게이트·추출 LLM, SSAFY GMS 경유)·임베딩·저장을 응답 뒤 비동기로 처리. 같은 `ai.env`를 읽고 `ai` 스키마만 쓴다. 외부 포트 없음. 별도 컨테이너로 두는 이유: 같은 프로세스에서 돌리면 기억 저장 1건마다 동기 임베딩·DB 쓰기가 요청 처리를 2.5~4.4초 막는다(236 실측). 워커가 멈춰도 채팅은 되고 작업은 쌓였다가 다시 처리된다 |
 | DB | PostgreSQL + pgvector | `public` 스키마(회원·약관·캐릭터·그룹·대화·메시지·메시지 음성·플랜·구독·결제·빌링키·선제발화 계획·푸시 기기 토큰, 메인 API 소유. Flyway)와 `ai` 스키마(장기기억·임베딩·기억 작업 큐, FastAPI 소유. Alembic), `batch` 스키마(Spring Batch 실행 기록 메타 테이블, 배치 서버 소유. 배치가 뜰 때 자동 생성)를 한 DB에서 관리 |
 | Redis | Redis 7 | 메인 API의 Refresh Token 저장(키 `refresh:{memberId}:{tokenId}`, TTL 14일)과 대화방 잠금 `chat:lock:{conversationId}`(답변 생성 중 중복 요청 차단, 215. TTL 60초). 배치 발송 잡도 같은 키를 값 `proactive:{planId}`로 잡아 선제발화 생성 중 사용자 메시지와 섞이지 않게 한다(279). Redis가 없으면 가입·로그인·재발급·로그아웃·채팅이 503, 배치 발송은 그 계획이 실패 |
@@ -48,7 +48,7 @@ Jenkins ──테스트·이미지 빌드──▶ EC2 (배포 단계는 구성 
 
 | 서비스 | 호출 주체 | 용도 |
 | --- | --- | --- |
-| SSAFY GMS (LLM 중계) | FastAPI, 기억 워커 | 캐릭터 답변 생성(`/chat`)·선제발화 생성(`/proactive`, FastAPI 구현은 305 예정)은 OpenAI Responses(`gpt-6.1-sol`, 기본) 또는 Anthropic Messages(`claude-sonnet-4-6`)를 설정으로 선택. 입력·출력 안전성 검사는 별도 모델(`gpt-5.6-luna`, Chat Completions)의 LLM 판정. 기억 임베딩은 `text-embedding-3-small` |
+| SSAFY GMS (LLM 중계) | FastAPI, 기억 워커 | 캐릭터 답변 생성(`/chat`)·선제발화 생성(`/proactive`, 305)은 OpenAI Responses(`gpt-6.1-sol`, 기본) 또는 Anthropic Messages(`claude-sonnet-4-6`)를 설정으로 선택. 입력·출력 안전성 검사는 별도 모델(`gpt-5.6-luna`, Chat Completions)의 LLM 판정. 기억 임베딩은 `text-embedding-3-small` |
 | TTS API | FastAPI | 캐릭터별 음성 합성. 캐릭터 목소리는 `characters.voice_id`(메인 API가 요청에 담아 전달)로 고른다 (예정) |
 | S3 (비공개 버킷) | 메인 API (회원 이미지 `members/` 업로드·조회·삭제, 음성 `chat-audio/` 조회·삭제), FastAPI (음성 WAV `chat-audio/` 저장, 예정) | 이미지·음성 파일 저장. DB에는 키만 저장. 앱은 S3에 직접 접근하지 않고 메인 API 조회 API로 받는다(본인 것만, 207) |
 | 토스페이먼츠 | 메인 API | 카드 등록창의 `authKey`로 빌링키 발급 → 빌링키로 자동결제. 연결부(`PaymentGateway`)를 분리해 `fake`/`toss`를 설정으로 바꾸며, 인앱결제 등 다른 수단은 구현체 추가로 확장 |
@@ -85,7 +85,7 @@ POST /chat
 
 메인 API는 연결 3초·읽기 30초로 기다리며(`peachtalk.ai.*`), `AI_CLIENT=fake`면 FastAPI 없이 가짜 답변을 쓴다. 메시지·대화 ID는 안정 식별자이며 FastAPI는 이를 기억 작업 키로 쓴다. 재시도 때 같은 메시지 ID를 다시 보내야 기억 작업이 중복되지 않는다 (216).
 
-### 배치 서버 ↔ FastAPI 선제발화 계약 (S15P31C109-279·321, 배치 쪽 확정안. FastAPI 구현은 305 예정. 상세는 Notion API 명세서 `chat | AI 대화` → `/proactive`)
+### 배치 서버 ↔ FastAPI 선제발화 계약 (S15P31C109-279·321, FastAPI 구현 305. 2026-11-10 로컬에서 배치와 연동 확인. 상세는 Notion API 명세서 `chat | AI 대화` → `/proactive`)
 
 ```
 POST /proactive
@@ -142,7 +142,7 @@ GET /memory/schedules?user_id=&character_id=&from=&to=        ← from·to는 �
 
 - 전체 구성 그림(`architecture_latest.png`)은 v3 그대로다. Redis 컨테이너(메인 API·배치 공용), 기억 워커 컨테이너(ai-worker → ai 스키마·GMS), 배치 서버의 실제 연결(public·batch 스키마, Redis 잠금, FastAPI `/proactive`·`/memory/schedules`, FCM 푸시와 앱의 기기 토큰 등록), 메인 API↔비공개 S3(이미지·음성 조회 중계, 앱은 S3 직접 접근 없음), 메인 API→FastAPI `/tts`→S3 WAV, 결제 API→토스페이먼츠, Jenkins 배포 단계 미구현을 반영해 다시 그려야 한다.
 - nginx·도메인·HTTPS: 서버용 Compose(`infra/deploy/`)에 nginx 서비스와 외부 포트가 없고 인프라 스토리에도 없다. 이게 없으면 EC2에 서비스를 올려도 앱이 접속할 수 없다.
-- 선제발화 잔여: FastAPI `POST /proactive` 구현(305, 김신정. 그때까지 배치는 `AI_CLIENT=fake`라 실제 메시지 생성은 확인 전), 배치 서버 Dockerfile·서버 compose(Redis 의존·FCM 서비스 계정 키 전달 포함, 인프라와 함께), 관리자용 계획 조회·캐릭터 N~M 수정 화면, 알림 작은 아이콘(323). `/proactive` 응답에 `usage`를 넣을지는 AI 담당 결정.
+- 선제발화 잔여: 배치 ↔ FastAPI `/proactive` 연동은 로컬에서 MESSAGE·SKIP만 확인했다(BLOCKED 응답·SCHEDULE 트리거·서버 연동은 확인 전), 배치 서버 Dockerfile·서버 compose(Redis 의존·FCM 서비스 계정 키 전달 포함, 인프라와 함께. 인수 자료는 `backend/docs/batch-server-handoff.md`), 관리자용 계획 조회·캐릭터 N~M 수정 화면. `/proactive` 응답에 `usage`를 넣을지는 AI 담당 결정.
 - 장기기억 운영: 기억 작업 등록 실패 시 채팅 처리 정책(235, 지금은 채팅 전체가 502).
 - 금칙어 검사가 서비스 이용 정책(메인 API)과 AI 안전성 검사(FastAPI) 중 어느 쪽인지. 지금은 양쪽 모두 사전식 금칙어 검사가 없고 FastAPI의 LLM 판정만 있다.
 - TTS 잔여: 아야의 `voice_id` 미정(니아 `niah-b`, 코미 `komi-a`). 메인 API↔FastAPI `POST /tts` 계약은 AI 담당(김신정) 합의 대기, FastAPI 구현(AI 티켓 미생성). 그때까지 메인 API는 가짜 TTS 연결부로 개발.
@@ -162,5 +162,6 @@ GET /memory/schedules?user_id=&character_id=&from=&to=        ← from·to는 �
 | v6 | 2026-11-09 | 배치 서버 구현 반영(277~279): Spring Batch 스캔 잡(매시간, 마지막 대화 시각 기준 N~M 랜덤·야간·무응답 배수. 일정·기억은 첫 버전에서 제외) → `public.proactive_plans` → 발송 잡(매분 폴링, Redis `chat:lock` 공유, FastAPI `POST /proactive`, ASSISTANT 메시지 직접 저장). 선제발화 저장 경로 확정(배치가 DB에 직접). `batch` 스키마(Spring Batch 메타) 추가. 배치↔FastAPI `/proactive` 계약 추가(AI 합의 대기). 채팅 흐름에 한도(222)·잠금 409 두 종류(215·279)·재시도(216) 반영. 미확정 목록에서 215·216·222·85·저장 경로 제거, 선제발화 잔여 추가. 그림은 v3 그대로 |
 | v7 | 2026-11-09 | S3를 비공개 버킷으로 전환하고 앱은 메인 API 이미지 조회 API `GET /api/images/{키}`로 받음(207 구현, `ImageAccessPolicy`로 경로별 권한). TTS 흐름 확정(314·315 예정): 앱 → 메인 API(Pro·Max 권한, `TTS_DAILY` PRO 80·MAX 240, 재조회는 미차감) → FastAPI `POST /tts` → WAV를 S3 `chat-audio/`에 저장·키 반환 → 메인 API가 `audio/wav` 스트리밍. mp3 → WAV. `characters.voice_id`·`message_voices` 추가. 미확정에 TTS 잔여·S3 전환 순서 추가. 그림은 v3 그대로 |
 | v8 | 2026-11-10 | FCM 푸시 구현 반영(280): 배치 서버가 Firebase Admin SDK로 직접 발송(커밋 뒤, `PUSH_CLIENT`), `public.push_tokens`·`members.push_enabled`, 기기 토큰·알림 설정 API, 앱의 토큰 등록·알림 탭 이동. 일정 기반 선제발화 반영(321): 스캔 잡에 일정 스텝 추가(배치 → FastAPI `GET /memory/schedules`, 당일 09:00·이른 일정은 전날 20:00, 일정 우선·같은 일정·버전 1회), `/proactive` `trigger`에 SCHEDULE 추가, 일정 조회 계약 추가. 미확정에서 FCM·기기 토큰·수신 설정 화면·선제발화의 장기기억 사용 여부 제거. 그림은 v3 그대로 |
+| v9 | 2026-11-10 | FastAPI `POST /proactive` 구현 반영(305, IDLE·SCHEDULE 트리거). 배치 발송 잡을 실제 FastAPI에 붙여 로컬 연동 확인(MESSAGE → 메시지 저장·SENT, SKIP → SKIPPED. BLOCKED·SCHEDULE 트리거·서버 연동은 확인 전). 미확정에서 `/proactive` 구현·알림 작은 아이콘(323) 제거, 배치 서버 인수 자료(330) 위치 추가. 그림은 v3 그대로 |
 
 구버전은 `archive/`에 md·png 한 쌍으로 보관한다. 새 버전을 만들 때는 현재 `architecture_latest.*`를 `archive/architecture_vN.*`로 옮긴 뒤 교체한다. 채팅 흐름 그림이 바뀌면 `chat-flow_latest.png`를 `archive/chat-flow_vN.png`로 같은 방식으로 보관한다.
