@@ -102,6 +102,7 @@ com.peachfive.peachtalk
 │   ├── entity/Message.java
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
+├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
 └── admin/           관리자 API (오양호, 예정)              ...
 ```
 
@@ -126,7 +127,8 @@ S3 버킷은 비공개다. DB에는 키(예: `members/1/profile-ab12cd34.png`)�
 - 조회 API(`common/controller/ImageController`)는 키 앞부분을 보고 맞는 `ImageAccessPolicy`에 볼 권한을 묻는다. 맞는 규칙이 없거나 권한이 없으면 404다 (남의 이미지가 있는지도 알려 주지 않음).
 - 지금 규칙은 `members/`(본인 프로필·배경만, `user/service/MemberImageAccessPolicy`) 하나다. 다른 비공개 이미지를 추가할 때는 Spring에 그 경로의 S3 권한을 받고, `ImageAccessPolicy` 구현체를 하나 만들고, DB에 키를 저장하면 된다.
 - 키는 이미지를 바꿀 때마다 새로 만들어 내용이 바뀌지 않으므로 응답은 `Cache-Control: private, max-age=31536000, immutable`이다.
+- AI 답변 음성 WAV(`chat-audio/{characterId}/{messageId}.wav`)도 같은 저장소(`ImageStorage`)에 있다. FastAPI가 저장하고, Spring은 이미지 조회 API가 아니라 음성 API(`GET /api/chats/{characterId}/messages/{messageId}/voice/audio`, `voice/`)로 읽어 전달한다 (S15P31C109-315). 서버의 Spring에는 `chat-audio/*` 읽기 권한이 필요하다.
 
 ## 환경변수
 
-이름과 설명은 [api/.env.example](api/.env.example)에 있다 (`api/.env`로 복사). 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`, 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다.
+이름과 설명은 [api/.env.example](api/.env.example)에 있다 (`api/.env`로 복사). 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`(음성 합성은 `AI_TTS_CLIENT=fastapi`도), 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다.
