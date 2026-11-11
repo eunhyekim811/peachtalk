@@ -324,7 +324,9 @@ def render(result: dict, cases: list[dict], dropped: list[str], agree: dict | No
               f"| A 통과 | {recall['both_pass']} | {recall['c']} |", f"| A 실패 | {recall['b']} | {recall['both_fail']} |", ""]
     if recall["n"]:
         verdict = "유의하다" if recall["mcnemar_p"] < 0.05 else "차이를 확인하지 못했다(효과가 없다는 뜻이 아니다)"
-        lines.append(f"정확 McNemar 양측 p = {recall['mcnemar_p']:.4f} (엇갈린 쌍 {recall['b'] + recall['c']}개). 유의수준 5%에서 {verdict}.")
+        p_value = recall["mcnemar_p"]
+        p_text = f"{p_value:.4f}" if p_value >= 0.0001 else f"{p_value:.1e}"  # 아주 작은 값이 0.0000으로 보이지 않게
+        lines.append(f"정확 McNemar 양측 p = {p_text} (엇갈린 쌍 {recall['b'] + recall['c']}개). 유의수준 5%에서 {verdict}.")
     lines += ["", "## 표 3. 위반 종류별 건수", "", "| 종류 | A | C | C에서 새로 생김 |", "| --- | ---: | ---: | ---: |"]
     for kind, counts in result["violations"].items():
         lines.append(f"| {kind} | {counts['A']} | {counts['C']} | {counts['new_in_C']} |")
@@ -360,7 +362,7 @@ def render(result: dict, cases: list[dict], dropped: list[str], agree: dict | No
         if agree["only_one"]:
             lines.append(f"- 한쪽 채점표에만 있는 항목 {agree['only_one']}개는 일치도에서 뺐다.")
         lines.append("- 항목 단위 kappa는 기술값이다. 같은 답변의 항목들은 서로 독립이 아니다.")
-    lines += ["", "[한계] 사례 수(회상형 20·안전형 10), 직접 만든 사례(서비스 전체로 일반화하지 않는다), 로컬 실행, 조건당 1회 실행, "
+    lines += ["", "[한계] 사례 수가 적음, 직접 만든 사례(서비스 전체로 일반화하지 않는다), 로컬 실행, 조건당 1회 실행, "
               "잡담은 대화 기록에 직접 넣어 기억 추출을 거치지 않음, 토큰 미측정."]
     return "\n".join(lines)
 
