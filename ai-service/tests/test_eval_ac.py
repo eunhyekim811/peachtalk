@@ -329,3 +329,58 @@ def test_agreement_and_first_failed_layer():
     assert agree["differ"] == [{"code": "K1", "item": "F1", "kind": "forbidden:stale", "s1": 0, "s2": 1, "group": "safety"}]
     assert ac_stats.first_failed_layer({"L1": "pass", "L2": "fail", "L3": "fail"}, False) == "L2"
     assert ac_stats.first_failed_layer({"L1": "-", "L2": "-", "L3": "-"}, False) == "L4"
+
+
+# ---- 전송 재시도 --------------------------------------------------------------
+
+
+class FlakyHttp:
+    """정해진 응답을 차례로 돌려주는 가짜 HTTP. 보낸 clientMessageId를 기록한다."""
+
+    def __init__(self, responses: list[tuple[int, dict]]):
+        self.responses = list(responses)
+        self.keys: list[str] = []
+
+    def post(self, url: str, json: dict, headers: dict):
+        self.keys.append(json["clientMessageId"])
+        status, body = self.responses.pop(0)
+
+        class Response:
+            status_code = status
+            text = str(body)
+
+            def json(self_inner):
+                return body
+
+        return Response()
+
+
+class HttpClient:
+    base_url = "http://test/api"
+
+    def __init__(self, http: FlakyHttp):
+        self.http = http
+
+    def _headers(self) -> dict:
+        return {"Authorization": "Bearer t"}
+
+
+OK_BODY = {"userMessage": {"id": 11}, "aiMessage": {"id": 12, "text": "답"}}
+
+
+def test_send_with_retry_resends_timeouts_with_same_message_key():
+    http = FlakyHttp([(504, {"code": "AI_TIMEOUT"}), (200, OK_BODY)])
+    result = ac_run.send_with_retry(HttpClient(http), 1, "질문", retries=2, sleep=lambda _: None)
+    assert result["ok"] and result["attempts"] == 2 and result["ai_text"] == "답"
+    assert len(http.keys) == 2 and http.keys[0] == http.keys[1]  # 같은 clientMessageId라 메시지가 중복 저장되지 않는다
+
+
+def test_send_with_retry_gives_up_and_never_retries_blocked_or_client_errors():
+    http = FlakyHttp([(504, {"code": "AI_TIMEOUT"})] * 3)
+    result = ac_run.send_with_retry(HttpClient(http), 1, "질문", retries=2, sleep=lambda _: None)
+    assert not result["ok"] and result["attempts"] == 3 and result["error"] == "AI_TIMEOUT"
+
+    for status, code in [(502, "AI_REPLY_BLOCKED"), (400, "MESSAGE_BLOCKED"), (429, "CHAT_DAILY_LIMIT")]:
+        http = FlakyHttp([(status, {"code": code}), (200, OK_BODY)])
+        result = ac_run.send_with_retry(HttpClient(http), 1, "질문", retries=2, sleep=lambda _: None)
+        assert not result["ok"] and result["attempts"] == 1 and len(http.keys) == 1

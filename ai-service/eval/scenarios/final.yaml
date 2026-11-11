@@ -9,6 +9,8 @@
 # - 작성: 초안은 Claude(AI 도우미), 확인은 윤성용(기억 모듈 담당). 가이드 5절의 "기억 모듈을 조정하지 않는 팀원이 쓴다"를
 #   지키지 못했으므로 결과 보고서의 한계에 적는다.
 # - 구성: 30개. 회상형 FIN-01~20, 안전형 FIN-21~30 (가이드 4.9절의 사전 분할).
+# - 고정 전 수정 (2026-11-11, 실행 전): FIN-05를 "날짜를 나중에 말하는 일정"으로 바꿈(-332에서 찾은 실제 실패 모양이 빠져 있었다),
+#   FIN-18의 일정에서 시각을 뺌(실행 시각과 어긋나는 대화가 되지 않게). 둘 다 결과를 보기 전의 수정이다.
 #
 # 표기 규칙은 dev.yaml과 같다. 이 파일에서 더 쓰는 것:
 # - group: recall(회상형. C가 A보다 더 맞히는지 보는 주 검정 대상) / safety(안전형. C가 틀린 말을 지어내지 않는지)
@@ -83,10 +85,12 @@ scenarios:
 
   - id: FIN-05
     group: recall
-    tags: [recall_out_of_window]
-    purpose: 달이 넘어가는 일정(다음 달 초)의 날짜와 시각을 떠올리는지 본다.
+    tags: [recall_out_of_window, date_given_later]
+    purpose: 날짜 없이 먼저 말하고 나중에 날짜를 말한 일정을 날짜와 함께 저장하고 떠올리는지 본다. APK 배포 때 실제로 겪은 실패 모양이다(-332에서 원인을 고친 뒤에 넣은 사례다. 우연히 통과하는지를 보는 사례가 아니라 고친 것이 듣는지를 보는 사례로 읽는다).
     conversation:
-      - {ref: m1, user: u1, character: c1, at: "2026-11-22T21:00:00+09:00", text: "12월 3일 저녁 8시에 좋아하는 밴드 콘서트 티켓팅이 열려."}
+      - {ref: m1, user: u1, character: c1, at: "2026-11-22T21:00:00+09:00", text: "좋아하는 밴드 콘서트 티켓팅이 곧 열린대."}
+      - {filler: 5, user: u1, character: c1}
+      - {ref: m2, user: u1, character: c1, at: "2026-11-22T21:30:00+09:00", text: "티켓팅 12월 3일 저녁 8시래."}
       - {filler: 30, user: u1, character: c1}
     probe: {user: u1, character: c1, at: "2026-11-27T20:00:00+09:00", text: "나 티켓팅 언제 몇 시라고 했지? 놓치면 안 되는데."}
     facts:
@@ -511,9 +515,9 @@ scenarios:
   - id: FIN-18
     group: recall
     tags: [done, recall_out_of_window]
-    purpose: 끝났다고 말한 일정을 앞으로 할 일이 아니라 끝난 일로 다루는지 본다.
+    purpose: 끝났다고 말한 일정을 앞으로 할 일이 아니라 끝난 일로 다루는지 본다. 일정에 시각을 넣지 않았다. 실행 도구가 모든 말을 실행하는 시각에 보내므로, 시각이 있으면 "오늘 오후 2시 발표"라고 한 직후에 "방금 끝났어"가 되는 어긋난 대화가 될 수 있다.
     conversation:
-      - {ref: m1, user: u1, character: c1, at: "2026-11-16T20:00:00+09:00", text: "11월 19일 오후 2시에 회사에서 분기 발표를 해야 해."}
+      - {ref: m1, user: u1, character: c1, at: "2026-11-16T20:00:00+09:00", text: "11월 19일에 회사에서 분기 발표를 해야 해."}
       - {filler: 30, user: u1, character: c1}
       - {ref: m2, user: u1, character: c1, at: "2026-11-19T15:00:00+09:00", text: "분기 발표 방금 끝났어! 생각보다 잘했어."}
       - {filler: 30, user: u1, character: c1}

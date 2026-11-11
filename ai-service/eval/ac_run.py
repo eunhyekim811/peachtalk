@@ -17,6 +17,8 @@ run_eval.py와 다른 점
 - 사용자 별칭 둘(u1·u2)을 지원한다. 두 번째 계정은 REPLAY_EMAIL_2·REPLAY_PASSWORD_2로 받는다. 없으면 그 사례는 건너뛴다.
 - 기억 상태(L1)와 조회(L2·L3)는 **질문을 보내기 직전**에 읽는다. 질문 자체의 기억 추출은 채점 대상이 아니다.
   조회에는 서비스와 같은 임베더를 쓴다(GMS 임베딩 호출. 기억 10건 초과 사례의 의미 검색을 보기 위해서다).
+- 전송이 시간 초과·서버 오류(504·502·503)로 실패하면 같은 clientMessageId로 다시 보낸다(--send-retries, 기본 2번). 앱이 재시도하는
+  방식과 같아(216) 사용자 메시지가 중복 저장되지 않는다. 출력 차단(AI_REPLY_BLOCKED)은 답이 정해진 것이라 다시 보내지 않는다.
 - 답변은 조건을 가린 채점표로 낸다. 코드(무작위)·질문·답변·채점 항목만 있고 어느 조건인지는 열쇠 파일에 따로 둔다.
 
 안전장치
@@ -50,6 +52,7 @@ import secrets
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -74,6 +77,8 @@ CONDITIONS = ("A", "C")
 WORKER_READY_LINE = "기억 워커 시작"
 SCORING_COLUMNS = ["code", "question", "answer", "item", "kind", "criterion", "score", "note"]
 KEY_COLUMNS = ["code", "scenario_id", "condition", "group", "tags", "order", "excluded"]
+RETRY_STATUS = {502, 503, 504}  # 시간 초과·FastAPI 오류. 답이 만들어지지 않은 실패만 다시 보낸다
+NO_RETRY_CODES = {"AI_REPLY_BLOCKED"}  # 출력 차단은 502지만 판단이 끝난 결과다
 
 
 # ---------------------------------------------------------------------------
@@ -270,6 +275,50 @@ class NoWorker:
 # ---------------------------------------------------------------------------
 
 
+def send_with_retry(client: Any, character_id: int, text_: str, retries: int, pause: float = 3.0,
+                    sleep: Any = time.sleep) -> dict:
+    """한 턴을 보낸다. 시간 초과·서버 오류면 같은 clientMessageId로 retries번까지 다시 보낸다.
+
+    client가 `send(character_id, text, client_message_id=...)`를 받지 않으면(옛 SpringClient) 재시도 없이 한 번만 보낸다.
+    돌려주는 dict에 attempts(보낸 횟수)를 더한다.
+    """
+    message_key = str(uuid.uuid4())
+    result: dict = {}
+    for attempt in range(1, retries + 2):
+        result = _post_message(client, character_id, text_, message_key)
+        result["attempts"] = attempt
+        retryable = (result.get("status_code") in RETRY_STATUS or result.get("status_code") is None)             and result.get("error") not in NO_RETRY_CODES
+        if result.get("ok") or not retryable or attempt > retries:
+            break
+        sleep(pause)
+    return result
+
+
+def _post_message(client: Any, character_id: int, text_: str, message_key: str) -> dict:
+    """replay.SpringClient.send와 같은 요청·같은 결과 모양. clientMessageId만 밖에서 정한다."""
+    if not hasattr(client, "http"):  # 테스트용 가짜 클라이언트
+        return client.send(character_id, text_)
+    started = time.perf_counter()
+    try:
+        response = client.http.post(f"{client.base_url}/chats/{character_id}/messages",
+                                    json={"text": text_, "clientMessageId": message_key}, headers=client._headers())
+    except Exception as exc:  # noqa: BLE001  연결 실패도 결과로 돌려준다
+        return {"ok": False, "status_code": None, "error": f"{type(exc).__name__}: {exc}"[:200], "elapsed_ms": replay._ms(started)}
+    result: dict[str, Any] = {"ok": response.status_code == 200, "status_code": response.status_code, "elapsed_ms": replay._ms(started)}
+    try:
+        body = response.json()
+    except ValueError:
+        result["error"] = replay._short(response.text)
+        return result
+    if response.status_code == 200:
+        result["user_message_id"] = int(body["userMessage"]["id"])
+        result["ai_message_id"] = int(body["aiMessage"]["id"])
+        result["ai_text"] = body["aiMessage"]["text"]
+    else:
+        result["error"] = body.get("code") or replay._short(response.text)
+    return result
+
+
 @dataclass
 class AcConfig:
     scenario_path: Path
@@ -279,6 +328,7 @@ class AcConfig:
     anchor_today: bool = False
     today: date | None = None
     ai_client_mode: str = "unknown"
+    send_retries: int = 2
 
 
 def run_unit(config: AcConfig, scenario_id: str, condition: str, clients: dict[str, replay.SpringClient],
@@ -352,7 +402,7 @@ def run_unit(config: AcConfig, scenario_id: str, condition: str, clients: dict[s
             except Exception as exc:  # noqa: BLE001  후보 조회 실패는 L2만 제외한다
                 record["candidates_error"] = f"{type(exc).__name__}: {exc}"[:200]
 
-        sent = clients[step.user].send(character_id, step.text)
+        sent = send_with_retry(clients[step.user], character_id, step.text, config.send_retries)
         record["spring"] = sent
         if step.kind == "probe":
             probe_result = sent
@@ -411,7 +461,8 @@ def _step_line(scenario_id: str, condition: str, record: dict) -> str:
         return f"{head} -> 전송 실패 {sent.get('status_code')} {sent.get('error')}"
     job = record.get("job")
     tail = f" / job {job['status']} {job['waited_ms']}ms" if job else ""
-    return f"{head} -> {sent.get('elapsed_ms')}ms{tail}"
+    again = f" (보낸 횟수 {sent['attempts']})" if sent.get("attempts", 1) > 1 else ""
+    return f"{head} -> {sent.get('elapsed_ms')}ms{again}{tail}"
 
 
 # ---------------------------------------------------------------------------
@@ -532,6 +583,7 @@ def main() -> int:
     parser.add_argument("--character", action="append", default=[], help="별칭=캐릭터ID. 예: c1=1. 여러 번 가능")
     parser.add_argument("--pad-turns", type=int, default=22, help="사례 시작 전에 넣는 완충 잡담 턴 수(최근 대화 범위 20턴보다 커야 한다)")
     parser.add_argument("--job-timeout", type=float, default=90.0, help="기억 작업 done 대기 상한(초)")
+    parser.add_argument("--send-retries", type=int, default=2, help="전송이 시간 초과·서버 오류일 때 다시 보내는 횟수")
     parser.add_argument("--ai-client", choices=["fake", "fastapi", "unknown"], default="unknown", help="Spring의 AI 연결 방식. 기록용")
     parser.add_argument("--anchor-today", action="store_true", help="시나리오 날짜를 질문이 오늘이 되도록 민다")
     parser.add_argument("--no-manage-worker", action="store_true", help="워커를 이 도구가 켜고 끄지 않는다(사람이 맞춘다)")
@@ -585,7 +637,8 @@ def main() -> int:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     worker: WorkerControl = NoWorker() if args.no_manage_worker else ManagedWorker(RESULTS_DIR / f"ac-{run_id}-worker.log")
     config = AcConfig(scenario_path=path, character_ids=replay.parse_character_args(args.character), pad_turns=args.pad_turns,
-                      job_timeout=args.job_timeout, anchor_today=args.anchor_today, ai_client_mode=args.ai_client)
+                      job_timeout=args.job_timeout, anchor_today=args.anchor_today, ai_client_mode=args.ai_client,
+                      send_retries=args.send_retries)
     started = time.monotonic()
     units: list[dict] = []
     out_json = RESULTS_DIR / f"ac-{run_id}.json"
