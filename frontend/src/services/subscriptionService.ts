@@ -110,8 +110,8 @@ export const subscriptionService = {
         const label = key === 'chatDaily' ? '하루 채팅' : key === 'ttsDaily' ? '하루 음성' : null;
         return label ? [label + ' ' + value + '회'] : [];
       });
-      return { id: planCode(plan.planCode), name: string(plan.name), priceText: plan.monthlyPrice.toLocaleString('ko-KR') + '원 / 월',
-        policyNotice: '이용 한도는 서버의 플랜 정책에 따라 적용됩니다.', benefits };
+      return { id: planCode(plan.planCode), name: string(plan.name), priceText: plan.monthlyPrice.toLocaleString('ko-KR') + '원',
+        benefits };
     });
   },
   async getMySubscription(): Promise<MySubscription> {

@@ -81,10 +81,11 @@ export const TossBillingAuthModal: React.FC<TossBillingAuthModalProps> = ({ visi
   if (!visible || !('html' in page)) return null;
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => finish({ type: 'cancel' })}>
+    <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => finish({ type: 'cancel' })}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <AppHeader
           title="카드 등록"
+          backgroundColor={colors.white}
           subtitle={TOSS_CLIENT_KEY.startsWith('test_') ? '토스페이먼츠 테스트 모드' : '토스페이먼츠'}
           rightActions={[{ icon: 'close', onPress: () => finish({ type: 'cancel' }), accessibilityLabel: '카드 등록 닫기' }]}
         />
@@ -114,7 +115,7 @@ export const TossBillingAuthModal: React.FC<TossBillingAuthModalProps> = ({ visi
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
+  safeArea: { flex: 1, backgroundColor: colors.white },
   body: { flex: 1 },
   webView: { flex: 1, backgroundColor: '#FFFFFF' },
   loading: {

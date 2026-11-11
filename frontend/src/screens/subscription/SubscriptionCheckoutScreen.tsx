@@ -175,7 +175,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <AppHeader title="결제 수단 선택" onBack={() => navigation.goBack()} />
+      <AppHeader title="결제 수단 선택" onBack={() => navigation.goBack()} backgroundColor={colors.membershipBackground} />
 
       {isLoading ? (
         <View style={styles.center}><ActivityIndicator color={colors.peachPrimary} /></View>
@@ -188,7 +188,10 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
               <Text style={styles.summaryLabel}>선택한 멤버십</Text>
               <Text style={styles.summaryName}>{plan.name}</Text>
               <Text style={styles.summaryPrice}>{plan.priceText}</Text>
-              <Text style={styles.summaryHint}>결제일부터 한 달 단위로 자동 결제돼요. 구독 화면에서 언제든 해지할 수 있어요.</Text>
+              <Text style={styles.summaryHint}>
+                결제일부터 한 달 단위로 자동 결제돼요.
+                {'\n'}구독 화면에서 언제든 해지할 수 있어요.
+              </Text>
             </View>
           )}
 
@@ -282,10 +285,10 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.backgroundSecondary },
+  container: { flex: 1, backgroundColor: colors.membershipBackground },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scrollView: { flex: 1 },
-  scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  scrollContent: { padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
   errorText: { color: colors.textSecondary, marginBottom: spacing.md },
   summaryBox: {
     backgroundColor: '#FFFFFF',
@@ -321,9 +324,7 @@ const styles = StyleSheet.create({
   cardHint: { fontSize: fontSize.caption, color: colors.textSecondary, marginTop: 4 },
   footer: {
     padding: spacing.lg,
-    backgroundColor: colors.background,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderLight,
+    backgroundColor: colors.membershipBackground,
   },
   processingOverlay: {
     flex: 1,

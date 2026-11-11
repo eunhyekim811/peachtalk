@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   tabTextSelected: { color: colors.textPrimary, fontWeight: '700' },
   section: { paddingHorizontal: 22, paddingTop: 14, minHeight: 260 },
   sectionTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  sectionTag: { maxWidth: '100%', borderRadius: 9, borderWidth: 1, borderColor: colors.peachBorder, backgroundColor: colors.peachLight, paddingHorizontal: 12, paddingVertical: 8 },
+  sectionTag: { maxWidth: '100%', borderRadius: 9, backgroundColor: colors.peachLight, paddingHorizontal: 8, paddingVertical: 4 },
   sectionTagText: { color: colors.textPrimary, fontSize: 14, lineHeight: 21 },
   quoteBox: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.peachLight, borderRadius: 16, padding: 18, marginBottom: 12 },
   quoteMark: { width: 24, textAlign: 'center', color: colors.peachPrimary, fontSize: 34, lineHeight: 34, fontWeight: '700' },

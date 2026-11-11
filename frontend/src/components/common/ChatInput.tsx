@@ -31,6 +31,8 @@ interface ChatInputProps {
   // 입력을 잠그고 입력창 자리에 안내를 보여 준다 (예: 오늘 대화 횟수 소진, S15P31C109-292)
   // 쓰던 글은 지우지 않고 남겨 두었다가 잠금이 풀리면 다시 보여 준다
   lockedNotice?: { message: string; actionTitle?: string; onAction?: () => void };
+  enterToSend?: boolean;
+  textScale?: number;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -45,6 +47,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   placeholder,
   restoreDraft,
   lockedNotice,
+  enterToSend = false,
+  textScale = 1,
 }) => {
   const [text, setText] = useState(draftKey ? roomDrafts.get(draftKey) || '' : '');
   const updateDraft = (value: string) => {
@@ -107,7 +111,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       </Text>}
       <View style={styles.capsule}>
         <TextInput
-          style={styles.input}
+          style={[styles.input, { fontSize: styles.input.fontSize * textScale, lineHeight: styles.input.lineHeight * textScale }]}
           placeholder={dynamicPlaceholder}
           placeholderTextColor={colors.textMuted}
           value={text}
@@ -117,8 +121,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           multiline
           maxLength={500}
           editable={!disabled}
-          returnKeyType="default"
-          submitBehavior="newline"
+          returnKeyType={enterToSend ? 'send' : 'default'}
+          submitBehavior={enterToSend ? 'submit' : 'newline'}
+          onSubmitEditing={enterToSend ? handleSend : undefined}
           accessibilityLabel="메시지 입력창"
         />
 

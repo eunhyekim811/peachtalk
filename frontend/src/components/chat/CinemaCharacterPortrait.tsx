@@ -67,19 +67,18 @@ function AnimatedCinemaPortrait({ characterId, characterName, expression, presen
   const index = Number.isFinite(expression) ? Math.max(0, Math.min(4, Math.floor(expression))) : 0;
   const source = presentation.portraits[CINEMA_EXPRESSION_KEYS[index]];
   const size = Image.resolveAssetSource(source);
-  // 하단 끝은 유지하고 비율대로 확대해 얼굴을 위로 올린다.
-  const lift = 48;
+  // 머리가 들어갈 높이를 확보하고 하단을 맞춘다. 긴 화면의 남는 공간은 위쪽에 둔다.
+  const headroom = Math.min(12, frame.height * 0.02) + motion.rise;
   // const bounceHeight = 4;
-  const baseHeight = frame.width * 1.04 * size.height / size.width;
-  const height = baseHeight + lift;
+  const height = Math.max(0, Math.min(frame.width * size.height / size.width, frame.height - headroom));
   const width = height * size.width / size.height;
-  const top = Math.max(32, frame.height - baseHeight + 1) - lift;
+  const top = frame.height - height;
 
   return (
     <View style={styles.frame} pointerEvents="none"
       onLayout={({ nativeEvent }) => setFrame(nativeEvent.layout)}
       accessible accessibilityLabel={`${characterName} · ${CINEMA_EXPRESSIONS[index]} 표정`}>
-      {frame.width > 0 && <Animated.View style={{ position: 'absolute', width, height, top,
+      {width > 0 && height > 0 && <Animated.View style={{ position: 'absolute', width, height, top,
         left: (frame.width - width) / 2, transform: [
           { translateY: breath.interpolate({ inputRange: [0, 1], outputRange: [0, -motion.rise] }) },
           // { translateY: nod.interpolate({ inputRange: [0, 1], outputRange: [0, -bounceHeight] }) },

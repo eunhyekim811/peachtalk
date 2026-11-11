@@ -98,7 +98,6 @@ export const MySubscriptionCard: React.FC<Props> = ({ subscription: current, pla
 
   return (
     <View style={styles.myBox}>
-      <Text style={styles.myLabel}>내 구독</Text>
       <View style={styles.titleRow}>
         <Text style={styles.myTitle}>{title}</Text>
         {badge && <Text style={styles.badge}>{badge}</Text>}
@@ -134,18 +133,11 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: spacing.lg,
     marginBottom: spacing.lg,
-    borderWidth: 1.5,
-    borderColor: colors.borderLight,
-  },
-  myLabel: {
-    fontSize: fontSize.caption,
-    color: colors.textSecondary,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
   },
   myTitle: {
     flexShrink: 1,

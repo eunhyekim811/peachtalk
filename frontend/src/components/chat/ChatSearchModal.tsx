@@ -87,7 +87,7 @@ export const ChatSearchModal: React.FC<ChatSearchModalProps> = ({ visible, chara
   if (!visible) return null;
 
   return (
-    <Modal visible transparent={false} animationType="fade" onRequestClose={onClose} onShow={() => inputRef.current?.focus()}>
+    <Modal visible transparent={false} animationType="fade" statusBarTranslucent onRequestClose={onClose} onShow={() => inputRef.current?.focus()}>
       <SafeAreaView style={styles.safeArea}>
         <KeyboardScreen style={styles.container}>
           <AppHeader title="대화 검색" rightActions={[{ icon: 'close', onPress: onClose, accessibilityLabel: '대화 검색 닫기' }]} />
