@@ -161,6 +161,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/conversations/{id}/messages` | 대화방의 메시지. `page`(0부터, 0이 가장 최근)·`size`(1~100, 기본 50). 최신 메시지가 먼저. 응답 `{ conversation, items, page, size, totalElements }` |
 | `GET /api/admin/subscriptions` | 유료 구독 계약 목록 (342). `status`(없으면 이용 중인 계약만: `ACTIVE` + `CANCEL_SCHEDULED`. `ENDED`로 끝난 계약도 조회)·`page`·`size`(1~100, 기본 20). 최근 시작 순. 응답 `{ items, page, size, totalElements }` |
 | `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`) 포함 |
+| `GET /api/admin/dashboard` | 서비스 이용 현황 숫자 (343). 회원·구독·매출·오늘 대화·캐릭터별·선제발화·음성. 아래 규칙 |
 
 캐릭터 수정 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterApiTest`)
 
@@ -196,6 +197,24 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - **빌링키와 그 ID, PG 거래 키(`providerPaymentKey`), 카드 정보(카드사·가린 번호)는 응답에 넣지 않는다.**
 - 회원 이메일·닉네임은 그 쪽에 나온 회원을 한 번에 읽어 붙인다 (행마다 따로 읽지 않는다).
 - 구독·결제 기능의 저장소는 건드리지 않고 `admin/repository/AdminSubscriptionQueryRepository`·`AdminPaymentQueryRepository`를 따로 뒀다.
+
+대시보드 집계 규칙 (`AdminDashboardService`·`AdminDashboardQuery`, 테스트 `AdminDashboardApiTest`)
+
+- **요청이 올 때마다 DB에서 바로 센다.** 통계 테이블·집계 배치는 없다 (아키텍처 v10). 조회 8번으로 끝나고 저장하는 것은 없다.
+- "오늘"·"이번 달"·"최근 7일"은 **한국 시간** 기준이다 (`ClockConfig.KST`). 최근 7일은 오늘을 포함한 7일이다.
+
+| 묶음 | 값 | 세는 기준 |
+| --- | --- | --- |
+| `members` | `total`·`active`·`suspended`·`withdrawn`·`joinedToday` | `total`은 탈퇴를 뺀 회원. `joinedToday`는 오늘 가입한 회원(지금 상태와 상관없이) |
+| `subscriptions.plans` | 플랜별 이용 회원 수 | 유료 = 살아 있는 자동 갱신 계약 수(자동 갱신 중 + 해지 예약, 구독 목록의 "이용 중"과 같은 기준). 무료 = 탈퇴하지 않은 회원 − 유료. 플랜 목록은 `plans` 테이블에서 읽는다 |
+| `subscriptions.revenueThisMonth` | 이번 달 결제 금액 | 이번 달에 승인된(`APPROVED`) 결제의 금액 합계 |
+| `chat` | 오늘 회원 메시지·캐릭터 답변·차단된 메시지·대화한 회원 수 | 오늘 만들어진 메시지. 회원 메시지 수에는 차단된 것도 포함 |
+| `characters` | 캐릭터마다 대화방 수·최근 7일 메시지 수 | 대화가 없는 캐릭터도 0으로 나온다 |
+| `proactive` | 최근 7일 보냄·답장 받음·건너뜀·취소, `replyRate` | 보낼 차례(`send_at`)가 최근 7일인 계획. `replyRate` = 답장 받은 수 ÷ 보낸 수, 보낸 게 없으면 null |
+| `voice.ttsToday` | 오늘 음성 듣기 횟수 | `daily_usages`의 오늘 `TTS` 합계 (실패해 돌려준 횟수는 빠진 값) |
+
+- 여러 테이블을 세는 일이라 JPA 대신 SQL을 직접 쓴다 (`NamedParameterJdbcTemplate`). 한 테이블을 조건별로 셀 때는 `count(*) FILTER (WHERE ...)`로 한 번만 읽는다.
+- 한계: `messages.created_at`에 인덱스가 없어 메시지가 많아지면 "오늘 메시지"·"최근 7일 메시지" 집계가 느려진다. 그때는 인덱스를 추가하거나 배치가 날짜별로 집계해 둔 테이블로 바꾼다. 날짜별 추이·기간 선택은 없다.
 
 ## 비밀번호 재설정
 
