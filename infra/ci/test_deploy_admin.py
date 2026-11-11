@@ -129,6 +129,33 @@ class AdminDeploymentTest(unittest.TestCase):
         deploy.restore_artifact(incoming, destination, self.sha, '42')
         self.assertEqual(deploy.inventory(destination), self.manifest['files'])
 
+    def test_copy_build_directory_selects_exact_producer(self):
+        incoming, destination = self.artifact()
+        copied = self.root / 'copied'
+        (copied / '42').mkdir(parents=True)
+        incoming.rename(copied / '42/.ci-state')
+        build = deploy.source_build(copied)
+        self.assertEqual(build, '42')
+        deploy.restore_artifact(copied / build / '.ci-state', destination, self.sha, build)
+        self.assertEqual(deploy.inventory(destination), self.manifest['files'])
+
+    def test_copy_build_directory_rejects_ambiguous_or_invalid_source(self):
+        for names in [[], ['42', '43'], ['null'], ['../invalid'], ['0']]:
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder) / 'incoming'
+                root.mkdir()
+                for name in names:
+                    (root / name).mkdir()
+                with self.assertRaises(ValueError):
+                    deploy.source_build(root)
+
+    def test_copy_build_directory_rejects_link(self):
+        root = self.root / 'copied'
+        root.mkdir()
+        (root / '42').symlink_to(self.dist, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            deploy.source_build(root)
+
     def test_wrong_commit_or_build_never_restored(self):
         incoming, destination = self.artifact()
         for sha, build in [('b' * 40, '42'), (self.sha, '43'), (self.sha, '')]:

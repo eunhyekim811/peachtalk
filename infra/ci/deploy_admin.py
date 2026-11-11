@@ -150,12 +150,23 @@ def restore_artifact(incoming, destination, expected_sha, build):
     return manifest
 
 
+def source_build(incoming):
+    entries = list(incoming.iterdir())
+    if (len(entries) != 1 or entries[0].is_symlink() or not entries[0].is_dir()
+            or not re.fullmatch(r'[1-9][0-9]*', entries[0].name)):
+        raise ValueError('Expected exactly one Copy Artifact build-number directory')
+    return entries[0].name
+
+
 def restore():
     if os.environ.get('JOB_NAME') != 'peachtalk-ec2-ci':
         raise ValueError('Only ec2-ci restores deployable artifacts')
-    manifest = restore_artifact(STATE / 'incoming/.ci-state', DIST,
-                                git('rev-parse', 'HEAD'), os.environ.get('ADMIN_SOURCE_BUILD', ''))
-    shutil.copyfile(STATE / 'incoming/.ci-state/admin-dist.tar.gz', STATE / 'admin-dist.tar.gz')
+    build = source_build(STATE / 'incoming')
+    if build != os.environ.get('ADMIN_SOURCE_BUILD'):
+        raise ValueError('Copy Artifact build directory differs from selected build')
+    incoming = STATE / 'incoming' / build / '.ci-state'
+    manifest = restore_artifact(incoming, DIST, git('rev-parse', 'HEAD'), build)
+    shutil.copyfile(incoming / 'admin-dist.tar.gz', STATE / 'admin-dist.tar.gz')
     write_json(STATE / 'admin-manifest.json', manifest)
     print('Verified dev-ci #' + manifest['producer_build'] + ' artifact at ' + manifest['source_sha'])
 
@@ -298,5 +309,7 @@ if __name__ == '__main__':
         seal()
     elif sys.argv[1:] == ['restore']:
         restore()
+    elif sys.argv[1:] == ['source-build']:
+        print(source_build(STATE / 'incoming'))
     else:
-        raise SystemExit('Usage: deploy_admin.py prepare|seal|restore|deploy')
+        raise SystemExit('Usage: deploy_admin.py prepare|seal|source-build|restore|deploy')

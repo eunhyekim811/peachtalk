@@ -36,3 +36,5 @@ MR 병합 후 **새 Jenkinsfile로 dev-ci가 한 번 성공한 뒤** ec2-ci를 �
 ## 검증
 
 Linux에서 `python3.11 -m unittest discover -s infra/ci -p 'test_deploy_admin.py'` 실행. 정상 산출물 복원, 다른 커밋·빌드 거절, 압축/내부 파일 변조 거절, 경로 이탈·링크·중복 거절, 오래된 dev 차단, 배포 후 검증 실패 복구와 자산 보존을 검사한다. 운영 전환 검증은 MR 리뷰·병합 후 dev-ci 성공, 수동 ec2-ci 실행으로 한다.
+
+Copy Artifact의 결과 환경변수는 현재 Pipeline 실행에서 null이 될 수 있어 사용하지 않는다. includeBuildNumberInTargetPath로 생성된 숫자 폴더에서 원본 빌드 번호를 읽고 manifest의 producer_build와 대조한다. 폴더가 없거나 여러 개이거나 링크이면 실패한다.

@@ -83,9 +83,10 @@ pipeline {
                 copyArtifacts projectName: 'peachtalk-dev-ci', selector: lastSuccessful(stable: true),
                     filter: '.ci-state/admin-manifest.json,.ci-state/admin-dist.tar.gz',
                     target: '.ci-state/incoming', fingerprintArtifacts: true,
-                    resultVariableSuffix: 'ADMIN_SOURCE', optional: false
+                    includeBuildNumberInTargetPath: true, optional: false
                 script {
-                    env.ADMIN_SOURCE_BUILD = env.COPYARTIFACT_BUILD_NUMBER_ADMIN_SOURCE
+                    env.ADMIN_SOURCE_BUILD = sh(returnStdout: true,
+                        script: 'python3.11 infra/ci/deploy_admin.py source-build').trim()
                     currentBuild.description = "Admin artifact: dev-ci #${env.ADMIN_SOURCE_BUILD}, ${env.GITLAB_STATUS_SHA.take(12)}"
                     echo "Admin artifact source: peachtalk-dev-ci #${env.ADMIN_SOURCE_BUILD}"
                 }
