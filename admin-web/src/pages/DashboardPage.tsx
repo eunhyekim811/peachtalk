@@ -1,10 +1,11 @@
-import { Alert, Button, Card, Col, Row, Space, Spin, Statistic, Table, Typography } from 'antd'
+import { Alert, Button, Card, Col, Row, Segmented, Space, Spin, Statistic, Table, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../api/client'
 import { getDashboard } from '../api/dashboard'
 import type { Dashboard } from '../api/dashboard'
 import { formatDateTime } from '../format'
+import { HorizontalBars } from './HorizontalBars'
 
 type CharacterUsage = Dashboard['characters'][number]
 
@@ -28,6 +29,8 @@ export function DashboardPage() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // 캐릭터별 이용은 그래프가 기본이고, 같은 숫자를 표로도 볼 수 있다
+  const [characterView, setCharacterView] = useState<'그래프' | '표'>('그래프')
 
   const load = useCallback(() => {
     getDashboard()
@@ -95,8 +98,32 @@ export function DashboardPage() {
         </Row>
       </Card>
 
-      <Card title="캐릭터별 이용" style={{ marginBottom: 16 }}>
-        <Table rowKey="characterId" size="small" columns={characterColumns} dataSource={characters} pagination={false} />
+      <Card
+        title="캐릭터별 이용"
+        style={{ marginBottom: 16 }}
+        extra={<Segmented options={['그래프', '표']} value={characterView} onChange={setCharacterView} />}
+      >
+        {characterView === '표' ? (
+          <Table rowKey="characterId" size="small" columns={characterColumns} dataSource={characters} pagination={false} />
+        ) : (
+          // 대화방 수와 메시지 수는 크기가 달라 한 그래프에 겹치지 않고 둘로 나눠 그린다. 두 그래프의 캐릭터 순서는 같다
+          <Row gutter={[32, 24]}>
+            <Col xs={24} lg={12}>
+              <HorizontalBars
+                title="대화방 수"
+                unit="개"
+                rows={characters.map((c) => ({ key: c.characterId, label: c.name, value: c.conversations }))}
+              />
+            </Col>
+            <Col xs={24} lg={12}>
+              <HorizontalBars
+                title="최근 7일 메시지"
+                unit="개"
+                rows={characters.map((c) => ({ key: c.characterId, label: c.name, value: c.messagesLast7Days }))}
+              />
+            </Col>
+          </Row>
+        )}
       </Card>
 
       <Card title="선제발화 (최근 7일) · 음성">
