@@ -103,7 +103,7 @@ com.peachfive.peachtalk
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
 ├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
-└── admin/           관리자 API (오양호). 주소는 /admin/...로 시작 (아래 "관리자 API"). 엔티티·저장소는 각 기능 패키지 것을 쓰고 여기에는 controller·service·dto만 둔다
+└── admin/           관리자 API (오양호). 주소는 /admin/...로 시작 (아래 "관리자 API"). 엔티티·저장소는 각 기능 패키지 것을 쓰고 여기에는 controller·service·dto와 관리자 전용 조회 저장소(repository)만 둔다
 ```
 
 각 기능 패키지 안은 아래 다섯 하위 패키지로 나누고, 처음엔 필요한 것만 만들고 파일이 생길 때 추가한다. 기능 전용 설정·예외가 필요하면 `config`·`exception`을 더 둔다 (`subscription/` 참고).
@@ -154,6 +154,9 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/characters` | 캐릭터 목록. 긴 본문(상세 소개·페르소나)은 빼고 음성 ID·페르소나 버전·선제발화 간격을 준다 (339) |
 | `GET /api/admin/characters/{id}` | 캐릭터 상세. 앱용 조회와 달리 페르소나·음성 ID·선제발화 간격까지 준다 |
 | `PATCH /api/admin/characters/{id}` | 캐릭터 수정. 아래 규칙 |
+| `GET /api/admin/members` | 회원 목록 (340). `keyword`(이메일·닉네임에 들어 있는 글자)·`status`·`page`(0부터)·`size`(1~100, 기본 20). 최근 가입 순. 응답 `{ items, page, size, totalElements }` |
+| `GET /api/admin/members/{id}` | 회원 상세. 프로필·상태·현재 플랜·알림 설정·탈퇴 정보. 비밀번호 해시는 주지 않는다 |
+| `PATCH /api/admin/members/{id}/status` | 이용 제한·해제. `{ "status": "SUSPENDED" \| "ACTIVE" }`. 아래 규칙 |
 
 캐릭터 수정 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterApiTest`)
 
@@ -163,6 +166,15 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - 선제발화 간격은 1시간 이상, 최대 ≥ 최소. 하나만 보내도 저장된 나머지 값과 합쳐 확인한다 (어기면 400).
 - 바뀐 값은 다음 요청부터 쓰인다: 앱 조회, 대화 요청의 페르소나(요청마다 DB에서 읽음), 배치 스캔의 N~M. `initialMessage`는 새로 만들어지는 대화방부터 적용된다.
 - 두 관리자가 같은 캐릭터를 동시에 고치면 나중에 저장한 값이 남는다 (충돌 확인 없음).
+
+회원 이용 제한 규칙 (`AdminMemberService`, 테스트 `AdminMemberApiTest`)
+
+- 관리자가 고를 수 있는 상태는 `ACTIVE`(해제)·`SUSPENDED`(이용 제한)뿐이다. `WITHDRAWN`을 보내면 400 `VALIDATION_FAILED` (탈퇴는 회원 본인만 한다).
+- 탈퇴한 회원은 상태를 바꿀 수 없고, 관리자 계정(자기 자신 포함)은 이용 제한할 수 없다 → 409 `MEMBER_STATUS_NOT_CHANGEABLE` (이유는 `message`). 관리자를 제한하려면 먼저 `role`을 `MEMBER`로 되돌린다.
+- 이미 그 상태면 그대로 200이다.
+- 제한의 효과는 새로 만들지 않고 기존 장치가 맡는다: 로그인 차단(`AuthService`), 받아 둔 Access Token은 기능마다 403 `MEMBER_SUSPENDED`(`MemberAccessChecker`), 재발급 때 Refresh Token 삭제, 선제발화 스캔·자동 결제 대상 제외. 그래서 제한하면 다음 요청부터 바로 막힌다.
+- 제한 사유·제한한 관리자·시각은 저장하지 않는다 (`members`에 그런 컬럼이 없다). 제한 전에 이미 잡혀 있던 선제발화 계획(PLANNED)은 취소하지 않아 한 번은 나갈 수 있다.
+- 목록 검색은 `admin/repository/AdminMemberSearchRepository`(조건을 코드로 조립하는 Specification). 검색어의 `%`·`_`는 글자 그대로 찾는다. 회원 기능의 `MemberRepository`는 건드리지 않았다.
 
 ## 비밀번호 재설정
 

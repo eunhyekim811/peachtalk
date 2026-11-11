@@ -21,6 +21,8 @@ public enum ErrorCode {
     MEMBER_SUSPENDED(HttpStatus.FORBIDDEN, "이용 제한된 계정입니다."),
     // 로그인했지만 관리자(role = ADMIN)가 아닌 회원이 관리자 API(/api/admin/**)를 부름 (S15P31C109-329)
     ADMIN_REQUIRED(HttpStatus.FORBIDDEN, "관리자만 이용할 수 있습니다."),
+    // 관리자가 상태를 바꿀 수 없는 회원: 탈퇴한 회원, 관리자 계정의 이용 제한 (S15P31C109-340). 이유는 message로 구분
+    MEMBER_STATUS_NOT_CHANGEABLE(HttpStatus.CONFLICT, "이 회원의 상태는 바꿀 수 없습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     NICKNAME_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
