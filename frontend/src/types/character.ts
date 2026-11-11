@@ -3,7 +3,6 @@ export type CharacterId = string;
 export interface CharacterGalleryImage {
   id: string;
   imageUrl: string;
-  label: string;
   sortOrder: number;
   width?: number;
   height?: number;

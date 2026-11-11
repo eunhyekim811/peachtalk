@@ -123,7 +123,8 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                     return False
             gms_ms = output_check_ms = 0.0
             prompt_tokens = completion_tokens = 0
-            for regenerations in range(2):
+            regenerations = 0
+            while True:
                 stage = "gms"
                 generation_started = perf_counter()
                 def display(delta):
@@ -156,8 +157,7 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                 output_check_ms += (perf_counter() - check_started) * 1000
                 if not inspection.blocked:
                     break
-                if regenerations == 1:
-                    return False
+                regenerations += 1
                 # Start immediately with only the character profile and a fresh topic rule.
                 # Do not send the failed input, answer, reason, or earlier conversation.
                 event = "fallback"

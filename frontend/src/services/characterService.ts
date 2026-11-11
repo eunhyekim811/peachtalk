@@ -15,13 +15,12 @@ const parseGalleryImages = (value: unknown): CharacterGalleryImage[] => {
     const data = item as Record<string, unknown>;
     if (typeof data.id !== 'string' || !data.id.trim() || ids.has(data.id)
       || typeof data.imageUrl !== 'string' || !/^https?:\/\//i.test(data.imageUrl)
-      || typeof data.label !== 'string' || !data.label.trim()
       || typeof data.sortOrder !== 'number' || !Number.isSafeInteger(data.sortOrder) || data.sortOrder < 0) return [];
     ids.add(data.id);
     const hasSize = typeof data.width === 'number' && Number.isSafeInteger(data.width) && data.width > 0
       && typeof data.height === 'number' && Number.isSafeInteger(data.height) && data.height > 0;
     return [{
-      id: data.id, imageUrl: data.imageUrl, label: data.label, sortOrder: data.sortOrder,
+      id: data.id, imageUrl: data.imageUrl, sortOrder: data.sortOrder,
       ...(hasSize ? { width: data.width as number, height: data.height as number } : {}),
     }];
   }).sort((first, second) => first.sortOrder - second.sortOrder);

@@ -43,7 +43,6 @@ apiConfig.ts는 주소·인증 헤더·메모리 세션을 관리한다. apiClie
 | paymentPending.ts | 결과를 모르는 결제가 있었는지 앱 실행 중에 기억 (구독·결제 수단 선택 화면 공용) |
 | TossBillingAuthModal.tsx | WebView 카드 등록창. 성공·실패 주소는 열지 않고 가로채서 결과로 넘김 |
 | SubscriptionCheckoutScreen.tsx | 결제 수단 선택: 저장 카드 또는 새 카드로 결제, 처리 중 뒤로가기 차단 |
-| reportService.ts | 실제 신고 API가 없어 기존 모의 접수 유지·API 연결 필수 주석 |
 | healthService.ts | 공개 헬스 체크 |
 | AppContext.tsx | 실제 로그인 결과 반영, 세션 종료 시 사용자별 화면 상태 제거. 로그인 뒤 푸시 토큰 등록, 로그아웃 직전 삭제 |
 | pushService.ts | FCM 기기 토큰 등록·갱신·삭제, 알림 탭 → 열 채팅방 기억(이동은 AppNavigator), 앱 사용 중 알림 배너. expo-notifications는 개발용 빌드에서만 불러온다 |
