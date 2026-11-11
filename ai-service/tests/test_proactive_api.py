@@ -62,25 +62,29 @@ def test_idle_message_checks_only_output(setup_proactive):
     assert guardrail.check_output.call_args.args[0].text == "면접 준비는 좀 어때?"
 
 
-def test_schedule_passes_version_and_skips_stale_plan(setup_proactive):
+def test_schedule_passes_version_and_uses_daily_topic_for_stale_plan(setup_proactive):
     body, generator, guardrail, memory = setup_proactive
     body["trigger"] = {"type": "SCHEDULE", "eventId": 8, "versionId": 9}
     memory.return_value = memory.return_value.model_copy(update={"status": "stale", "reason": "일정 취소"})
 
     response = TestClient(app).post("/proactive", json=body)
 
-    assert response.json() == {"result": "SKIP", "reason": "일정 취소"}
+    assert response.json()["result"] == "MESSAGE"
     assert memory.call_args.kwargs["version_id"] == 9
-    generator.generate_result.assert_not_awaited()
-    guardrail.check_output.assert_not_called()
+    generator.generate_result.assert_awaited_once()
+    guardrail.check_output.assert_called_once()
 
 
-def test_pending_memory_skips_generation(setup_proactive):
+@pytest.mark.parametrize("status", ["hold", "unavailable", "stale"])
+def test_unusable_memory_generates_without_memory_or_history(setup_proactive, status):
     body, generator, _, memory = setup_proactive
-    memory.return_value = memory.return_value.model_copy(update={"status": "hold", "unfinished_jobs": True})
+    memory.return_value = memory.return_value.model_copy(update={"status": status, "unfinished_jobs": True})
 
-    assert TestClient(app).post("/proactive", json=body).json() == {"result": "SKIP", "reason": "기억 처리 중"}
-    generator.generate_result.assert_not_awaited()
+    assert TestClient(app).post("/proactive", json=body).json()["result"] == "MESSAGE"
+    prompt = generator.generate_result.await_args.args[0][-1]["content"]
+    data = json.loads(prompt.split("\n", 1)[1])
+    assert data["scheduled_events"] == []
+    assert data["history"] == []
 
 
 def test_schedule_prompt_uses_only_requested_event_version(setup_proactive):
@@ -99,16 +103,38 @@ def test_schedule_prompt_uses_only_requested_event_version(setup_proactive):
     assert [fact["content"] for fact in facts] == ["면접"]
 
     memory.return_value = memory.return_value.model_copy(update={"facts": [other]})
-    assert TestClient(app).post("/proactive", json=body).json()["result"] == "SKIP"
-    assert generator.generate_result.await_count == 1
+    assert TestClient(app).post("/proactive", json=body).json()["result"] == "MESSAGE"
+    assert generator.generate_result.await_count == 2
 
 
-def test_model_can_skip_without_output_inspection(setup_proactive):
+def test_model_skip_is_retried_as_daily_message(setup_proactive):
+    body, generator, guardrail, _ = setup_proactive
+    generator.generate_result.side_effect = [
+        SimpleNamespace(text='{"result":"SKIP","reason":"이어갈 화제 없음"}'),
+        SimpleNamespace(text='{"result":"MESSAGE","message":{"text":"밥 먹었어?","emotion":"neutral"}}'),
+    ]
+    response = TestClient(app).post("/proactive", json=body)
+    assert response.json()["message"]["text"] == "밥 먹었어?"
+    assert generator.generate_result.await_count == 2
+    guardrail.check_output.assert_called_once()
+
+
+def test_repeated_model_skip_returns_upstream_error(setup_proactive):
     body, generator, guardrail, _ = setup_proactive
     generator.generate_result.return_value.text = '{"result":"SKIP","reason":"이어갈 화제 없음"}'
-
-    assert TestClient(app).post("/proactive", json=body).json() == {"result": "SKIP", "reason": "이어갈 화제 없음"}
+    response = TestClient(app).post("/proactive", json=body)
+    assert response.status_code == 502
+    assert response.json()["code"] == "PERSONA_UPSTREAM_ERROR"
     guardrail.check_output.assert_not_called()
+
+
+def test_empty_memory_and_history_require_daily_message(setup_proactive):
+    body, generator, _, _ = setup_proactive
+    body["history"] = []
+    response = TestClient(app).post("/proactive", json=body)
+    assert response.json()["result"] == "MESSAGE"
+    system = generator.generate_result.await_args.args[0][0]["content"]
+    assert "일상 대화를 반드시 만든다" in system
 
 
 def test_output_guardrail_returns_blocked(setup_proactive):
@@ -129,3 +155,15 @@ def test_invalid_history_uses_shared_422_contract(setup_proactive):
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"
     memory.assert_not_called()
+
+def test_missing_memory_database_still_generates_daily_message(setup_proactive, monkeypatch):
+    from app.core.errors import AppError
+
+    body, generator, _, _ = setup_proactive
+    monkeypatch.setattr(proactive_router, "_check_memory",
+        Mock(side_effect=AppError("DB_NOT_CONFIGURED", "DB 설정 없음", 503)))
+    response = TestClient(app).post("/proactive", json=body)
+    assert response.json()["result"] == "MESSAGE"
+    data = json.loads(generator.generate_result.await_args.args[0][-1]["content"].split("\n", 1)[1])
+    assert data["scheduled_events"] == []
+    assert data["history"] == []
