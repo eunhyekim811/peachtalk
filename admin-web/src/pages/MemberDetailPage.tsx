@@ -1,4 +1,4 @@
-import { Alert, App, Button, Card, Descriptions, Popconfirm, Space, Spin, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Col, Descriptions, Popconfirm, Row, Space, Spin, Tag, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
@@ -46,19 +46,20 @@ export function MemberDetailPage() {
 
   return (
     <>
-      <Space align="baseline" style={{ marginBottom: 16 }}>
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          {member.nickname}
-        </Typography.Title>
+      <div className="page-head">
+        <Typography.Title level={4}>{member.nickname}</Typography.Title>
         <MemberStatusTag status={member.status} />
         {isAdmin && <Tag color="blue">관리자</Tag>}
         <Link to="/members">목록으로</Link>
-      </Space>
+      </div>
 
-      {actionError && <Alert type="error" showIcon title={actionError} style={{ marginBottom: 16 }} />}
+      {actionError && <Alert type="error" showIcon title={actionError} />}
 
-      <Card title="회원 정보" style={{ marginBottom: 16 }}>
-        <Descriptions column={{ xs: 1, md: 2 }} size="small">
+      {/* 위: 회원 정보와 이용 제한을 나란히 (높이 고정). 아래: 대화방 목록이 남는 높이를 채운다 (363) */}
+      <Row gutter={[10, 10]} style={{ flex: 'none' }}>
+        <Col xs={24} lg={16}>
+      <Card title="회원 정보" size="small" style={{ height: '100%' }}>
+        <Descriptions column={{ xs: 1, md: 2, xl: 3 }} size="small">
           <Descriptions.Item label="ID">{member.id}</Descriptions.Item>
           <Descriptions.Item label="이메일">{member.email}</Descriptions.Item>
           <Descriptions.Item label="닉네임">{member.nickname}</Descriptions.Item>
@@ -77,10 +78,9 @@ export function MemberDetailPage() {
           )}
         </Descriptions>
       </Card>
-
-      <MemberConversations memberId={member.id} />
-
-      <Card title="이용 제한">
+        </Col>
+        <Col xs={24} lg={8}>
+      <Card title="이용 제한" size="small" style={{ height: '100%' }}>
         {member.status === 'WITHDRAWN' ? (
           <Typography.Text type="secondary">탈퇴한 회원은 상태를 바꿀 수 없습니다.</Typography.Text>
         ) : isAdmin ? (
@@ -120,6 +120,10 @@ export function MemberDetailPage() {
           </Space>
         )}
       </Card>
+        </Col>
+      </Row>
+
+      <MemberConversations memberId={member.id} />
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { App as AntdApp, ConfigProvider } from 'antd'
+import { App as AntdApp, ConfigProvider, theme } from 'antd'
 import koKR from 'antd/locale/ko_KR'
 import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
@@ -57,10 +57,11 @@ const router = createBrowserRouter(
   { basename: import.meta.env.BASE_URL.replace(/\/$/, '') },
 )
 
+// compactAlgorithm: Ant Design 부품의 크기·여백을 한 단계 줄이는 테마. 한 화면에 더 많이 보이게 한다 (S15P31C109-363)
 // AntdApp: 화면 위에 잠깐 뜨는 알림(message)을 쓰기 위한 Ant Design의 감싸는 부품
 export default function App() {
   return (
-    <ConfigProvider locale={koKR}>
+    <ConfigProvider locale={koKR} theme={{ algorithm: theme.compactAlgorithm }}>
       <AntdApp>
         <AuthProvider>
           <RouterProvider router={router} />

@@ -1,12 +1,13 @@
-import { Alert, Select, Space, Table, Tabs, Tag, Typography } from 'antd'
+import { Alert, Segmented, Select, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
+import type { ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { listPayments, listSubscriptions } from '../api/subscriptions'
 import type { PaymentRecord, PaymentStatus, SubscriptionContract, SubscriptionStatus } from '../api/subscriptions'
 import { formatDateTime } from '../format'
+import { useFitPageSize } from './useFitPageSize'
 import { usePagedList } from './usePagedList'
-
-const PAGE_SIZE = 20
 
 const SUBSCRIPTION_STATUS: Record<SubscriptionStatus, { label: string; color: string }> = {
   ACTIVE: { label: '자동 갱신 중', color: 'green' },
@@ -84,43 +85,52 @@ const paymentColumns: TableColumnsType<PaymentRecord> = [
   { title: '승인', dataIndex: 'approvedAt', width: 170, render: formatDateTime },
 ]
 
-function SubscriptionTable() {
-  const list = usePagedList(listSubscriptions, PAGE_SIZE, '구독 목록을 불러오지 못했습니다.')
+// 제목 줄(제목 · 구독/결제 전환 · 상태 필터 · 건수)과 창 높이에 맞는 표. switcher는 구독/결제 전환 버튼
+function SubscriptionTable({ switcher }: { switcher: ReactNode }) {
+  const [boxRef, pageSize] = useFitPageSize()
+  const list = usePagedList(listSubscriptions, pageSize, '구독 목록을 불러오지 못했습니다.')
   return (
     <>
-      <Space style={{ marginBottom: 16 }} wrap>
+      <div className="page-head">
+        {switcher}
         <Select
           placeholder="이용 중 (자동 갱신 중 + 해지 예약)"
           allowClear
-          style={{ width: 280 }}
+          style={{ width: 260 }}
           options={toOptions(SUBSCRIPTION_STATUS)}
           onChange={list.changeStatus}
         />
         <Typography.Text type="secondary">{list.total.toLocaleString()}건</Typography.Text>
-      </Space>
-      {list.error && <Alert type="error" showIcon title={list.error} style={{ marginBottom: 16 }} />}
-      <Table
-        rowKey="id"
-        columns={subscriptionColumns}
-        dataSource={list.items}
-        loading={list.loading}
-        pagination={{
-          current: list.page + 1, // 화면은 1쪽부터, 서버는 0부터
-          pageSize: PAGE_SIZE,
-          total: list.total,
-          showSizeChanger: false,
-          onChange: (page) => list.changePage(page - 1),
-        }}
-      />
+      </div>
+      {list.error && <Alert type="error" showIcon title={list.error} />}
+      <div ref={boxRef} className="fill fit-table">
+        <Table
+          rowKey="id"
+          size="small"
+          tableLayout="fixed"
+          columns={subscriptionColumns}
+          dataSource={list.items}
+          loading={list.loading}
+          pagination={{
+            current: list.page + 1, // 화면은 1쪽부터, 서버는 0부터
+            pageSize: pageSize ?? 1,
+            total: list.total,
+            showSizeChanger: false,
+            onChange: (page) => list.changePage(page - 1),
+          }}
+        />
+      </div>
     </>
   )
 }
 
-function PaymentTable() {
-  const list = usePagedList(listPayments, PAGE_SIZE, '결제 목록을 불러오지 못했습니다.')
+function PaymentTable({ switcher }: { switcher: ReactNode }) {
+  const [boxRef, pageSize] = useFitPageSize()
+  const list = usePagedList(listPayments, pageSize, '결제 목록을 불러오지 못했습니다.')
   return (
     <>
-      <Space style={{ marginBottom: 16 }} wrap>
+      <div className="page-head">
+        {switcher}
         <Select
           placeholder="상태 전체"
           allowClear
@@ -129,38 +139,38 @@ function PaymentTable() {
           onChange={list.changeStatus}
         />
         <Typography.Text type="secondary">{list.total.toLocaleString()}건</Typography.Text>
-      </Space>
-      {list.error && <Alert type="error" showIcon title={list.error} style={{ marginBottom: 16 }} />}
-      <Table
-        rowKey="id"
-        columns={paymentColumns}
-        dataSource={list.items}
-        loading={list.loading}
-        pagination={{
-          current: list.page + 1,
-          pageSize: PAGE_SIZE,
-          total: list.total,
-          showSizeChanger: false,
-          onChange: (page) => list.changePage(page - 1),
-        }}
-      />
+      </div>
+      {list.error && <Alert type="error" showIcon title={list.error} />}
+      <div ref={boxRef} className="fill fit-table">
+        <Table
+          rowKey="id"
+          size="small"
+          tableLayout="fixed"
+          columns={paymentColumns}
+          dataSource={list.items}
+          loading={list.loading}
+          pagination={{
+            current: list.page + 1,
+            pageSize: pageSize ?? 1,
+            total: list.total,
+            showSizeChanger: false,
+            onChange: (page) => list.changePage(page - 1),
+          }}
+        />
+      </div>
     </>
   )
 }
 
 // 구독·결제 현황 (S15P31C109-342). 보기만 한다. 환불·해지·플랜 변경은 없다
+// 구독과 결제를 한 줄의 전환 버튼으로 바꿔 본다 (탭보다 높이를 덜 쓴다, 363)
 export function SubscriptionsPage() {
-  return (
+  const [view, setView] = useState<'구독' | '결제'>('구독')
+  const switcher = (
     <>
-      <Typography.Title level={3} style={{ marginTop: 0 }}>
-        구독·결제
-      </Typography.Title>
-      <Tabs
-        items={[
-          { key: 'subscriptions', label: '구독', children: <SubscriptionTable /> },
-          { key: 'payments', label: '결제', children: <PaymentTable /> },
-        ]}
-      />
+      <Typography.Title level={4}>구독·결제</Typography.Title>
+      <Segmented options={['구독', '결제']} value={view} onChange={setView} />
     </>
   )
+  return view === '구독' ? <SubscriptionTable switcher={switcher} /> : <PaymentTable switcher={switcher} />
 }

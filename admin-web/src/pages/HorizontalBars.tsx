@@ -18,7 +18,7 @@ export function HorizontalBars({ title, unit, rows }: { title: string; unit: str
   return (
     <div>
       <Typography.Text strong>{title}</Typography.Text>
-      <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+      <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
         {rows.map((row) => {
           // 값이 모두 0이면 막대를 그리지 않는다 (0으로 나누지 않게)
           const ratio = max === 0 ? 0 : row.value / max
@@ -36,7 +36,7 @@ export function HorizontalBars({ title, unit, rows }: { title: string; unit: str
                     className="hbar-bar"
                     style={{
                       width: `calc((100% - ${VALUE_SPACE}px) * ${ratio})`,
-                      height: 20,
+                      height: 16,
                       background: BAR_COLOR,
                       borderRadius: '0 4px 4px 0', // 기준선 쪽은 각지게, 값 쪽 끝만 둥글게
                     }}
