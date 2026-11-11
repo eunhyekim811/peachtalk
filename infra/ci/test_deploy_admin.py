@@ -1,4 +1,6 @@
 import json
+import io
+import tarfile
 from pathlib import Path
 import tempfile
 import unittest
@@ -91,19 +93,84 @@ class AdminDeploymentTest(unittest.TestCase):
             self.publish()
         self.assertEqual((self.web / 'admin').resolve(), self.old)
 
-    def test_deploy_without_manual_authorization_never_reads_manifest(self):
+    def test_deploy_without_ec2_authorization_never_reads_manifest(self):
         with patch.dict('os.environ', {}, clear=True), patch.object(deploy, 'git') as git:
-            with self.assertRaisesRegex(ValueError, 'Manual deployment'):
+            with self.assertRaisesRegex(ValueError, 'Successful EC2 CI'):
                 deploy.deploy()
             git.assert_not_called()
         self.assertEqual((self.web / 'admin').resolve(), self.old)
 
+    def test_deploy_from_dev_ci_rejected(self):
+        with patch.dict('os.environ', {'ADMIN_DEPLOY_AUTHORIZATION': 'ec2-ci-success',
+                                       'JOB_NAME': 'peachtalk-dev-ci'}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'Job is not allowed'):
+                deploy.deploy()
+        self.assertEqual((self.web / 'admin').resolve(), self.old)
+
     def test_deploy_from_other_job_rejected(self):
-        with patch.dict('os.environ', {'ADMIN_DEPLOY_AUTHORIZATION': 'manual-api-verified',
+        with patch.dict('os.environ', {'ADMIN_DEPLOY_AUTHORIZATION': 'ec2-ci-success',
                                        'JOB_NAME': 'other-ci'}, clear=True):
             with self.assertRaisesRegex(ValueError, 'Job is not allowed'):
                 deploy.deploy()
         self.assertEqual((self.web / 'admin').resolve(), self.old)
+
+    def artifact(self):
+        incoming = self.root / 'incoming'
+        incoming.mkdir()
+        with tarfile.open(incoming / 'admin-dist.tar.gz', 'w:gz') as tar:
+            tar.add(self.dist, arcname='.')
+        manifest = dict(self.manifest, producer_job='peachtalk-dev-ci', producer_build='42',
+                        archive_sha256=deploy.sha256(incoming / 'admin-dist.tar.gz'))
+        deploy.write_json(incoming / 'admin-manifest.json', manifest)
+        return incoming, self.root / 'restored'
+
+    def test_restores_exact_built_bytes(self):
+        incoming, destination = self.artifact()
+        deploy.restore_artifact(incoming, destination, self.sha, '42')
+        self.assertEqual(deploy.inventory(destination), self.manifest['files'])
+
+    def test_wrong_commit_or_build_never_restored(self):
+        incoming, destination = self.artifact()
+        for sha, build in [('b' * 40, '42'), (self.sha, '43'), (self.sha, '')]:
+            with self.subTest(sha=sha, build=build), self.assertRaises(ValueError):
+                deploy.restore_artifact(incoming, destination, sha, build)
+            self.assertFalse(destination.exists())
+
+    def test_corrupt_archive_never_restored(self):
+        incoming, destination = self.artifact()
+        (incoming / 'admin-dist.tar.gz').write_bytes(b'corrupt')
+        with self.assertRaisesRegex(ValueError, 'archive hash'):
+            deploy.restore_artifact(incoming, destination, self.sha, '42')
+        self.assertFalse(destination.exists())
+
+    def test_unsafe_archive_members_never_restored(self):
+        incoming, destination = self.artifact()
+        for name, kind in [('../escape', tarfile.REGTYPE), ('/escape', tarfile.REGTYPE),
+                           ('assets/link', tarfile.SYMTYPE), ('assets/hard', tarfile.LNKTYPE),
+                           ('assets/device', tarfile.CHRTYPE), ('index.html', tarfile.REGTYPE)]:
+            with self.subTest(name=name):
+                with tarfile.open(incoming / 'admin-dist.tar.gz', 'w:gz') as tar:
+                    tar.add(self.dist, arcname='.')
+                    member = tarfile.TarInfo(name)
+                    member.type = kind
+                    member.linkname = '../escape' if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE) else ''
+                    tar.addfile(member, io.BytesIO())
+                manifest = json.loads((incoming / 'admin-manifest.json').read_text())
+                manifest['archive_sha256'] = deploy.sha256(incoming / 'admin-dist.tar.gz')
+                deploy.write_json(incoming / 'admin-manifest.json', manifest)
+                with self.assertRaises(ValueError):
+                    deploy.restore_artifact(incoming, destination, self.sha, '42')
+                self.assertFalse(destination.exists())
+        self.assertFalse((self.root / 'escape').exists())
+
+    def test_extracted_hash_mismatch_never_restored(self):
+        incoming, destination = self.artifact()
+        manifest = json.loads((incoming / 'admin-manifest.json').read_text())
+        manifest['files']['index.html'] = '0' * 64
+        deploy.write_json(incoming / 'admin-manifest.json', manifest)
+        with self.assertRaisesRegex(ValueError, 'Extracted artifact hash'):
+            deploy.restore_artifact(incoming, destination, self.sha, '42')
+        self.assertFalse(destination.exists())
 
 
 if __name__ == '__main__':

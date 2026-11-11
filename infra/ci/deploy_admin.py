@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.error
 import urllib.request
@@ -90,6 +91,73 @@ def latest_sha():
     if len(output) != 2 or not re.fullmatch('[0-9a-f]{40}', output[0]):
         raise ValueError('Cannot identify remote dev')
     return output[0]
+
+
+def seal():
+    manifest = json.loads((STATE / 'admin-manifest.json').read_text())
+    build = os.environ.get('BUILD_NUMBER', '')
+    if not build.isdigit() or os.environ.get('JOB_NAME') != 'peachtalk-dev-ci':
+        raise ValueError('Only dev-ci can seal deployable artifacts')
+    manifest.update(producer_job='peachtalk-dev-ci', producer_build=build,
+                    archive_sha256=sha256(STATE / 'admin-dist.tar.gz'))
+    write_json(STATE / 'admin-manifest.json', manifest)
+
+
+def restore_artifact(incoming, destination, expected_sha, build):
+    manifest = json.loads((incoming / 'admin-manifest.json').read_text())
+    if (manifest.get('producer_job') != 'peachtalk-dev-ci'
+            or not build or not build.isdigit()
+            or manifest.get('producer_build') != build):
+        raise ValueError('Artifact producer mismatch; run the updated dev-ci first')
+    if manifest.get('source_sha') != expected_sha:
+        raise ValueError('Artifact SHA differs from checkout; wait for successful dev-ci on latest dev')
+    archive = incoming / 'admin-dist.tar.gz'
+    if sha256(archive) != manifest.get('archive_sha256'):
+        raise ValueError('Artifact archive hash mismatch')
+    if destination.exists():
+        raise ValueError('Artifact destination must not exist')
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+        temporary = Path(directory) / 'dist'
+        temporary.mkdir()
+        seen = set()
+        total = 0
+        with tarfile.open(archive, 'r:gz') as tar:
+            for member in tar:
+                name = member.name.removeprefix('./')
+                parts = name.split('/')
+                if member.isdir() and (name in ('', '.', 'assets') or
+                        (re.fullmatch(r'assets/[A-Za-z0-9_./-]+', name)
+                         and not any(part in ('', '.', '..') for part in parts))):
+                    continue
+                if (not member.isfile() or name.startswith('/')
+                        or any(part in ('', '.', '..') for part in parts)
+                        or name in seen
+                        or (name != 'index.html' and not re.fullmatch(r'assets/[A-Za-z0-9_./-]+', name))):
+                    raise ValueError('Unsafe or duplicate archive member')
+                total += member.size
+                if total > 100 * 1024 * 1024 or len(seen) >= 10000:
+                    raise ValueError('Artifact exceeds extraction limits')
+                seen.add(name)
+                target = temporary / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with tar.extractfile(member) as source, target.open('wb') as output:
+                    shutil.copyfileobj(source, output)
+        if inventory(temporary) != manifest['files']:
+            raise ValueError('Extracted artifact hash mismatch')
+        referenced_assets(temporary, manifest['files'])
+        os.replace(temporary, destination)
+    return manifest
+
+
+def restore():
+    if os.environ.get('JOB_NAME') != 'peachtalk-ec2-ci':
+        raise ValueError('Only ec2-ci restores deployable artifacts')
+    manifest = restore_artifact(STATE / 'incoming/.ci-state', DIST,
+                                git('rev-parse', 'HEAD'), os.environ.get('ADMIN_SOURCE_BUILD', ''))
+    shutil.copyfile(STATE / 'incoming/.ci-state/admin-dist.tar.gz', STATE / 'admin-dist.tar.gz')
+    write_json(STATE / 'admin-manifest.json', manifest)
+    print('Verified dev-ci #' + manifest['producer_build'] + ' artifact at ' + manifest['source_sha'])
 
 
 def replace_link(link, target):
@@ -196,9 +264,9 @@ def publish(manifest, root, current_head, check):
 
 def deploy():
     import fcntl
-    if os.environ.get('ADMIN_DEPLOY_AUTHORIZATION') != 'manual-api-verified':
-        raise ValueError('Manual deployment and API verification are required')
-    if os.environ.get('JOB_NAME') not in ('peachtalk-dev-ci', 'peachtalk-ec2-ci'):
+    if os.environ.get('ADMIN_DEPLOY_AUTHORIZATION') != 'ec2-ci-success':
+        raise ValueError('Successful EC2 CI authorization is required')
+    if os.environ.get('JOB_NAME') != 'peachtalk-ec2-ci':
         raise ValueError('Job is not allowed to publish')
     manifest = json.loads((STATE / 'admin-manifest.json').read_text())
     if manifest['source_sha'] != git('rev-parse', 'HEAD'):
@@ -217,6 +285,8 @@ def deploy():
             raise
         write_json(STATE / 'admin-result.json', result)
         print(json.dumps(result))
+        if result['result'] != 'DEPLOY_PASSED':
+            raise RuntimeError('Deployment skipped: dev advanced; rerun after dev-ci succeeds')
 
 
 if __name__ == '__main__':
@@ -224,5 +294,9 @@ if __name__ == '__main__':
         prepare()
     elif sys.argv[1:] == ['deploy']:
         deploy()
+    elif sys.argv[1:] == ['seal']:
+        seal()
+    elif sys.argv[1:] == ['restore']:
+        restore()
     else:
-        raise SystemExit('Usage: deploy_admin.py prepare|deploy')
+        raise SystemExit('Usage: deploy_admin.py prepare|seal|restore|deploy')

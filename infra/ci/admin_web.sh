@@ -11,6 +11,9 @@ case "${1:-}" in
             sh -ec 'npm ci && npm run test && npm run lint && npm run build'
         python3.11 infra/ci/deploy_admin.py prepare
         tar -czf .ci-state/admin-dist.tar.gz -C admin-web/dist .
+        if [[ "${JOB_NAME:-}" == peachtalk-dev-ci ]]; then
+            python3.11 infra/ci/deploy_admin.py seal
+        fi
         ;;
     deploy)
         set +x
