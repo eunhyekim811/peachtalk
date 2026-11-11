@@ -60,7 +60,7 @@ src/
 │   └── menu.tsx          # 메뉴 목록
 ├── format.ts             # 화면 표시용 변환 (시각을 한국 시간으로)
 ├── index.css             # 공통 스타일 (여백, 막대 그래프의 마우스·키보드 반응)
-└── pages/                # 화면. 캐릭터 목록·등록·수정(Characters*, CharacterCreate*, CharacterEdit*. 등록·수정이 같이 쓰는 입력칸은 CharacterFields, 입력 규칙은 characterForm), 회원 목록·상세(Members*, MemberDetail*), 대화 보기(ConversationPage), 구독·결제(SubscriptionsPage), 선제발화 계획·발송 내역(ProactivePlansPage), 대시보드(DashboardPage). HorizontalBars는 가로 막대 그래프(라이브러리 없이 CSS로 그림), usePagedList는 한 쪽씩 받아 오는 목록의 공통 처리
+└── pages/                # 화면. 캐릭터 목록·등록·수정(Characters*, CharacterCreate*, CharacterEdit*. 등록·수정이 같이 쓰는 입력칸은 CharacterFields, 입력 규칙은 characterForm), 회원 목록·상세(Members*, MemberDetail*), 대화 보기(ConversationPage), 구독·결제(SubscriptionsPage), 선제발화 계획·발송 내역(ProactivePlansPage), 대시보드(DashboardPage). HorizontalBars는 가로 막대 그래프(라이브러리 없이 CSS로 그림), usePagedList는 한 쪽씩 받아 오는 목록의 공통 처리, useFitPageSize는 창 높이에 맞는 한 쪽 줄 수 계산
 ```
 
 기능별 API 호출은 `api/` 아래에 파일을 하나씩 둔다 (예: `api/characters.ts`).
@@ -69,6 +69,7 @@ src/
 
 ## 동작 규칙
 
+- 화면 배치(S15P31C109-363): 화면 전체가 브라우저 창 높이에 맞고 **페이지 스크롤이 없다.** 왼쪽 메뉴 맨 아래에 관리자 이름·로그아웃이 있고 위쪽 바는 없다. 각 화면은 가운데 영역(`admin-content`, 세로 flex) 안에 제목 줄(`page-head`)과 남는 높이를 채우는 영역(`fill`)을 둔다. 목록은 `useFitPageSize`로 창 높이에 맞는 줄 수만 한 쪽에 보여 주고(표는 `size="small"`, 칸 안 줄바꿈 없음), 스크롤이 있는 곳은 대화 보기의 대화 상자 안쪽뿐이다(긴 글 입력칸은 입력칸 안에서 내려 본다). 창이 아주 작을 때(높이 560px 이하 또는 너비 900px 이하)만 안전장치로 가운데 영역이 스크롤된다. 새 화면도 이 구조를 따른다.
 - 로그인: 앱과 같은 `POST /api/auth/login`을 쓴다. 응답의 역할이 `ADMIN`이 아니면 바로 로그아웃시키고 들어가지 못하게 한다. 화면에서 막는 것은 편의이고, 실제 차단은 메인 API가 `/api/admin/**`에서 한다 (S15P31C109-329).
 - 로그인 정보는 `sessionStorage`에 둔다. 새로고침은 유지되고 탭을 닫으면 로그아웃된다.
 - Access Token(30분)이 만료돼 401 `ACCESS_TOKEN_EXPIRED`를 받으면 `POST /api/auth/reissue`로 재발급하고 원래 요청을 한 번 다시 보낸다. 서버가 Refresh Token도 새로 주므로(회전) 재발급은 동시에 한 번만 돈다. 재발급에 실패하면 로그인 화면으로 돌아간다.

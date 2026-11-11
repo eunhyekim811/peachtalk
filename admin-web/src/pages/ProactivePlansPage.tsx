@@ -1,13 +1,12 @@
-import { Alert, Button, Segmented, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Segmented, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { listProactivePlans } from '../api/proactivePlans'
 import type { ProactivePlan, ProactivePlanStatus, ProactiveTriggerType } from '../api/proactivePlans'
 import { formatDateTime } from '../format'
+import { useFitPageSize } from './useFitPageSize'
 import { usePagedList } from './usePagedList'
-
-const PAGE_SIZE = 20
 
 const STATUS_OPTIONS: { value: ProactivePlanStatus; label: string }[] = [
   { value: 'PLANNED', label: '예정' },
@@ -103,7 +102,8 @@ const COLUMNS: Record<ProactivePlanStatus, TableColumnsType<ProactivePlan>> = {
 // 선제발화 계획·발송 내역 (S15P31C109-362). 보기만 한다. 계획 취소·즉시 발송은 없다
 export function ProactivePlansPage() {
   const [status, setStatus] = useState<ProactivePlanStatus>('PLANNED')
-  const list = usePagedList(listProactivePlans, PAGE_SIZE, '선제발화 목록을 불러오지 못했습니다.')
+  const [boxRef, pageSize] = useFitPageSize()
+  const list = usePagedList(listProactivePlans, pageSize, '선제발화 목록을 불러오지 못했습니다.')
 
   const changeStatus = (next: ProactivePlanStatus) => {
     setStatus(next)
@@ -112,29 +112,32 @@ export function ProactivePlansPage() {
 
   return (
     <>
-      <Typography.Title level={3} style={{ marginTop: 0 }}>
-        선제발화
-      </Typography.Title>
-      <Space style={{ marginBottom: 8 }} wrap>
+      <div className="page-head">
+        <Typography.Title level={4}>선제발화</Typography.Title>
         <Segmented options={STATUS_OPTIONS} value={status} onChange={changeStatus} />
-        <Typography.Text type="secondary">{list.total.toLocaleString()}건</Typography.Text>
-      </Space>
-      <Typography.Paragraph type="secondary">{STATUS_HELP[status]}</Typography.Paragraph>
-      {list.error && <Alert type="error" showIcon title={list.error} style={{ marginBottom: 16 }} />}
+        <Typography.Text type="secondary">
+          {list.total.toLocaleString()}건 · {STATUS_HELP[status]}
+        </Typography.Text>
+      </div>
+      {list.error && <Alert type="error" showIcon title={list.error} />}
+      <div ref={boxRef} className="fill fit-table">
       <Table
         rowKey="id"
+        size="small"
+        tableLayout="fixed"
         columns={COLUMNS[status]}
         // 상태를 바꾼 직후에는 이전 상태의 줄이 남아 있으므로, 받아 오는 동안은 비워 둔다
         dataSource={list.loading ? [] : list.items}
         loading={list.loading}
         pagination={{
           current: list.page + 1, // 화면은 1쪽부터, 서버는 0부터
-          pageSize: PAGE_SIZE,
+          pageSize: pageSize ?? 1,
           total: list.total,
           showSizeChanger: false,
           onChange: (page) => list.changePage(page - 1),
         }}
       />
+      </div>
     </>
   )
 }

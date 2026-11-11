@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { listMemberConversations } from '../api/conversations'
 import type { ConversationSummary } from '../api/conversations'
 import { formatDateTime } from '../format'
+import { useFitPageSize } from './useFitPageSize'
 
 const columns: TableColumnsType<ConversationSummary> = [
   { title: '캐릭터', dataIndex: 'characterName' },
@@ -28,6 +29,8 @@ export function MemberConversations({ memberId }: { memberId: number }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // 카드가 남는 높이를 채우고, 그 높이에 맞는 줄 수로 쪽을 나눈다 (363)
+  const [boxRef, pageSize] = useFitPageSize()
 
   useEffect(() => {
     listMemberConversations(memberId)
@@ -37,17 +40,20 @@ export function MemberConversations({ memberId }: { memberId: number }) {
   }, [memberId])
 
   return (
-    <Card title="대화방" style={{ marginBottom: 16 }}>
-      {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
-      <Table
-        rowKey="id"
-        size="small"
-        columns={columns}
-        dataSource={conversations}
-        loading={loading}
-        pagination={false}
-        locale={{ emptyText: '아직 대화가 없습니다.' }}
-      />
+    <Card title="대화방" size="small" className="fill fill-card">
+      {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 8 }} />}
+      <div ref={boxRef} className="fill fit-table">
+        <Table
+          rowKey="id"
+          size="small"
+          tableLayout="fixed"
+          columns={columns}
+          dataSource={conversations}
+          loading={loading}
+          pagination={{ pageSize: pageSize ?? 1, showSizeChanger: false, hideOnSinglePage: true }}
+          locale={{ emptyText: '아직 대화가 없습니다.' }}
+        />
+      </div>
     </Card>
   )
 }

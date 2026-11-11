@@ -1,4 +1,5 @@
-import { App as AntdApp, ConfigProvider } from 'antd'
+import { App as AntdApp, ConfigProvider, theme } from 'antd'
+import type { MappingAlgorithm } from 'antd'
 import koKR from 'antd/locale/ko_KR'
 import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
@@ -57,10 +58,32 @@ const router = createBrowserRouter(
   { basename: import.meta.env.BASE_URL.replace(/\/$/, '') },
 )
 
+// 촘촘한 테마(compactAlgorithm)의 여백은 그대로 쓰고, 글자·부품 높이만 그 값보다 25% 키운다 (S15P31C109-363)
+// 글자 12 → 15, 부품 높이 28 → 35. 줄 높이는 Ant Design 규칙(글자 크기 + 8)을 따른다
+// 테마 설정의 token으로는 15가 안 나온다(계산식이 짝수로 맞춘다). 그래서 계산이 끝난 값을 여기서 덮어쓴다
+const enlarge: MappingAlgorithm = (_seed, map) => ({
+  ...map!,
+  fontSize: 15,
+  fontSizeSM: 13,
+  fontSizeLG: 17,
+  fontSizeXL: 20,
+  fontSizeHeading4: 20,
+  fontSizeHeading5: 17,
+  lineHeight: 23 / 15,
+  lineHeightSM: 21 / 13,
+  lineHeightLG: 25 / 17,
+  lineHeightHeading4: 28 / 20,
+  lineHeightHeading5: 25 / 17,
+  controlHeight: 35,
+  controlHeightSM: 28,
+  controlHeightLG: 42,
+})
+
+// compactAlgorithm: Ant Design 부품의 크기·여백을 한 단계 줄이는 테마. 한 화면에 더 많이 보이게 한다 (S15P31C109-363)
 // AntdApp: 화면 위에 잠깐 뜨는 알림(message)을 쓰기 위한 Ant Design의 감싸는 부품
 export default function App() {
   return (
-    <ConfigProvider locale={koKR}>
+    <ConfigProvider locale={koKR} theme={{ algorithm: [theme.compactAlgorithm, enlarge] }}>
       <AntdApp>
         <AuthProvider>
           <RouterProvider router={router} />

@@ -1,4 +1,4 @@
-import { Alert, App, Button, Card, Col, Form, Input, Modal, Row, Select, Space, Typography } from 'antd'
+import { Alert, App, Button, Col, Form, Input, Modal, Row, Select, Space, Tooltip, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createCharacter, createCharacterGroup, listCharacterGroups } from '../api/characters'
@@ -58,22 +58,20 @@ export function CharacterCreatePage() {
 
   return (
     <>
-      <Space align="baseline" style={{ marginBottom: 16 }}>
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          캐릭터 등록
-        </Typography.Title>
+      <div className="page-head">
+        <Typography.Title level={4}>캐릭터 등록</Typography.Title>
         <Link to="/characters">목록으로</Link>
-      </Space>
+        <Tooltip title="숨김·삭제 기능은 없습니다. 내용은 등록한 뒤에도 고칠 수 있지만 소속 그룹과 코드는 바꿀 수 없습니다. 프로필 이미지는 이 화면에서 올릴 수 없습니다.">
+          <Typography.Text type="secondary">등록하면 바로 앱 캐릭터 목록에 나오고 회원이 대화를 시작할 수 있습니다.</Typography.Text>
+        </Tooltip>
+        {/* 저장 버튼을 제목 줄에 둬서 높이를 줄였다. 폼 밖에 있으므로 form.submit()으로 보낸다 (363) */}
+        <Button type="primary" loading={saving} onClick={() => form.submit()} style={{ marginLeft: 'auto' }}>
+          등록
+        </Button>
+      </div>
 
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        title="등록하면 바로 앱 캐릭터 목록에 나오고 회원이 대화를 시작할 수 있습니다."
-        description="숨김·삭제 기능은 없습니다. 내용은 등록한 뒤에도 고칠 수 있지만 소속 그룹과 코드는 바꿀 수 없습니다. 프로필 이미지는 이 화면에서 올릴 수 없습니다."
-      />
-
-      {groupsError && <Alert type="error" showIcon title={groupsError} style={{ marginBottom: 16 }} />}
+      {groupsError && <Alert type="error" showIcon title={groupsError} />}
+      {saveError && <Alert type="error" showIcon title={saveError} />}
 
       <Form<CharacterCreate>
         form={form}
@@ -82,47 +80,44 @@ export function CharacterCreatePage() {
         onFinish={save}
         requiredMark={false}
         scrollToFirstError
+        className="fill"
       >
-        <Card title="기본 정보 (등록 뒤에는 바꿀 수 없음)" style={{ marginBottom: 16 }}>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item
-                label="소속 그룹"
-                required
-                extra="그룹의 배경 설정이 AI 대화 때 이 캐릭터의 페르소나 앞에 붙습니다. 다른 IP의 캐릭터는 그 IP의 그룹을 새로 만들어 넣어 주세요."
-              >
-                <Space.Compact style={{ width: '100%' }}>
-                  <Form.Item name="groupId" noStyle rules={[{ required: true, message: '소속 그룹을 골라 주세요.' }]}>
-                    <Select
-                      placeholder="그룹 선택"
-                      loading={groupsLoading}
-                      options={groups.map((group) => ({ value: group.id, label: `${group.name} (${group.code})` }))}
-                    />
-                  </Form.Item>
-                  <Button onClick={() => setGroupModalOpen(true)}>새 그룹</Button>
-                </Space.Compact>
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                label="코드"
-                name="code"
-                rules={[required('코드'), { max: 50 }, CODE_RULE]}
-                extra="캐릭터를 구분하는 영문 이름입니다. 다른 캐릭터와 겹칠 수 없습니다."
-              >
-                <Input placeholder="lumi" />
-              </Form.Item>
-            </Col>
-          </Row>
-        </Card>
-
-        <CharacterFields mode="create" />
-
-        {saveError && <Alert type="error" showIcon title={saveError} style={{ marginBottom: 16 }} />}
-
-        <Button type="primary" htmlType="submit" loading={saving}>
-          등록
-        </Button>
+        <CharacterFields
+          mode="create"
+          firstRow={
+            // 등록 뒤에는 바꿀 수 없는 값
+            <Row gutter={12}>
+              <Col span={12}>
+                <Form.Item
+                  label="소속 그룹 (등록 뒤 변경 불가)"
+                  required
+                  tooltip="그룹의 배경 설정이 AI 대화 때 이 캐릭터의 페르소나 앞에 붙습니다. 다른 IP의 캐릭터는 그 IP의 그룹을 새로 만들어 넣어 주세요."
+                >
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Form.Item name="groupId" noStyle rules={[{ required: true, message: '소속 그룹을 골라 주세요.' }]}>
+                      <Select
+                        placeholder="그룹 선택"
+                        loading={groupsLoading}
+                        options={groups.map((group) => ({ value: group.id, label: `${group.name} (${group.code})` }))}
+                      />
+                    </Form.Item>
+                    <Button onClick={() => setGroupModalOpen(true)}>새 그룹</Button>
+                  </Space.Compact>
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item
+                  label="코드 (등록 뒤 변경 불가)"
+                  name="code"
+                  rules={[required('코드'), { max: 50 }, CODE_RULE]}
+                  tooltip="캐릭터를 구분하는 영문 이름입니다. 다른 캐릭터와 겹칠 수 없습니다."
+                >
+                  <Input placeholder="lumi" />
+                </Form.Item>
+              </Col>
+            </Row>
+          }
+        />
       </Form>
 
       {/* 열 때마다 새로 그려 입력칸이 비어 있게 한다 */}
@@ -130,6 +125,7 @@ export function CharacterCreatePage() {
     </>
   )
 }
+
 
 // 새 그룹 만들기. 그룹만 먼저 만들어지고, 캐릭터 등록 화면으로 돌아와 이어서 입력한다
 function CharacterGroupModal({
@@ -188,7 +184,7 @@ function CharacterGroupModal({
           rules={[required('그룹 배경 설정')]}
           extra="그룹의 세계관·멤버 관계처럼 소속 캐릭터가 함께 쓰는 설정입니다. AI 대화 때 캐릭터 페르소나 앞에 붙습니다."
         >
-          <Input.TextArea autoSize={{ minRows: 6, maxRows: 16 }} />
+          <Input.TextArea rows={8} />
         </Form.Item>
       </Form>
     </Modal>

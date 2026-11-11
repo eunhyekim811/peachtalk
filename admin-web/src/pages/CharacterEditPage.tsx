@@ -1,4 +1,4 @@
-import { Alert, App, Button, Descriptions, Form, Space, Spin, Typography } from 'antd'
+import { Alert, App, Button, Form, Spin, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getCharacter, updateCharacter } from '../api/characters'
@@ -73,22 +73,20 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
 
   return (
     <>
-      <Space align="baseline" style={{ marginBottom: 16 }}>
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          {character.name} 수정
-        </Typography.Title>
+      <div className="page-head">
+        <Typography.Title level={4}>{character.name} 수정</Typography.Title>
         <Link to="/characters">목록으로</Link>
-      </Space>
+        <Typography.Text type="secondary">
+          ID {character.id} · 코드 {character.code} · 그룹 {character.groupName} · 페르소나 버전 {character.personaVersion} ·
+          마지막 수정 {formatDateTime(character.updatedAt)}
+        </Typography.Text>
+        {/* 저장 버튼을 제목 줄에 둬서 높이를 줄였다. 폼 밖에 있으므로 form.submit()으로 보낸다 (363) */}
+        <Button type="primary" loading={saving} onClick={() => form.submit()} style={{ marginLeft: 'auto' }}>
+          저장
+        </Button>
+      </div>
 
-      <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 5 }} style={{ marginBottom: 16 }}>
-        <Descriptions.Item label="ID">{character.id}</Descriptions.Item>
-        <Descriptions.Item label="코드">{character.code}</Descriptions.Item>
-        <Descriptions.Item label="그룹">{character.groupName}</Descriptions.Item>
-        <Descriptions.Item label="페르소나 버전">{character.personaVersion}</Descriptions.Item>
-        <Descriptions.Item label="마지막 수정">{formatDateTime(character.updatedAt)}</Descriptions.Item>
-      </Descriptions>
-
-      {saveError && <Alert type="error" showIcon title={saveError} style={{ marginBottom: 16 }} />}
+      {saveError && <Alert type="error" showIcon title={saveError} />}
 
       {/* 처음 값은 initialValues로 넣고, 저장 뒤에는 save()가 서버가 돌려준 값으로 다시 채운다 */}
       <Form<CharacterForm>
@@ -97,12 +95,9 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
         initialValues={toForm(loaded)}
         onFinish={save}
         requiredMark={false}
+        className="fill"
       >
         <CharacterFields mode="edit" />
-
-        <Button type="primary" htmlType="submit" loading={saving}>
-          저장
-        </Button>
       </Form>
     </>
   )
