@@ -196,6 +196,8 @@ def publish(manifest, root, current_head, check):
 
 def deploy():
     import fcntl
+    if os.environ.get('ADMIN_DEPLOY_AUTHORIZATION') != 'manual-api-verified':
+        raise ValueError('Manual deployment and API verification are required')
     if os.environ.get('JOB_NAME') not in ('peachtalk-dev-ci', 'peachtalk-ec2-ci'):
         raise ValueError('Job is not allowed to publish')
     manifest = json.loads((STATE / 'admin-manifest.json').read_text())

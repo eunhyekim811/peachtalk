@@ -91,6 +91,20 @@ class AdminDeploymentTest(unittest.TestCase):
             self.publish()
         self.assertEqual((self.web / 'admin').resolve(), self.old)
 
+    def test_deploy_without_manual_authorization_never_reads_manifest(self):
+        with patch.dict('os.environ', {}, clear=True), patch.object(deploy, 'git') as git:
+            with self.assertRaisesRegex(ValueError, 'Manual deployment'):
+                deploy.deploy()
+            git.assert_not_called()
+        self.assertEqual((self.web / 'admin').resolve(), self.old)
+
+    def test_deploy_from_other_job_rejected(self):
+        with patch.dict('os.environ', {'ADMIN_DEPLOY_AUTHORIZATION': 'manual-api-verified',
+                                       'JOB_NAME': 'other-ci'}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'Job is not allowed'):
+                deploy.deploy()
+        self.assertEqual((self.web / 'admin').resolve(), self.old)
+
 
 if __name__ == '__main__':
     unittest.main()
