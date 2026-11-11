@@ -464,3 +464,65 @@ test('unimplemented pages keep mock data without calling a fabricated endpoint',
   await assert.rejects(chat.requestAudioUrl('42', '100'));
   assert.throws(() => chat.resetChat('42'));
 });
+
+// ===== 비밀번호 재설정 (S15P31C109-344, 서버 AUTH-8·AUTH-9) =====
+
+test('password reset request sends trimmed email without token and handles 204', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    return response(null, 204);
+  });
+  const auth = h.load('src/services/authService.ts').authService;
+
+  await auth.requestPasswordReset('  fan@example.test ');
+
+  assert.ok(calls[0].url.endsWith('/auth/password-reset/request'));
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(calls[0].options.headers.Authorization, undefined);
+  assert.deepEqual(JSON.parse(calls[0].options.body), { email: 'fan@example.test' });
+});
+
+test('password reset request passes 429 code and message through', async () => {
+  const h = createServices(async () => response(
+    { code: 'PASSWORD_RESET_TOO_MANY_REQUESTS', message: '잠시 후 다시 요청해 주세요.' }, 429));
+  const auth = h.load('src/services/authService.ts').authService;
+
+  await assert.rejects(auth.requestPasswordReset('fan@example.test'), (error) =>
+    error.code === 'PASSWORD_RESET_TOO_MANY_REQUESTS' && error.status === 429
+    && error.message === '잠시 후 다시 요청해 주세요.');
+});
+
+test('password reset confirm sends email, code and new password without token and keeps session', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    return response(null, 204);
+  });
+  const auth = h.load('src/services/authService.ts').authService;
+
+  await auth.resetPassword({ email: ' fan@example.test ', code: ' 012345 ', newPassword: 'test-only1' });
+
+  assert.ok(calls[0].url.endsWith('/auth/password-reset/confirm'));
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(calls[0].options.headers.Authorization, undefined);
+  // 코드는 0으로 시작해도 그대로 문자열로 보낸다
+  assert.deepEqual(JSON.parse(calls[0].options.body),
+    { email: 'fan@example.test', code: '012345', newPassword: 'test-only1' });
+  // 토큰을 주지 않는 API라 앱의 세션 값은 바꾸지 않는다
+  assert.equal(h.config.API_CONFIG.authToken, 'test-access');
+});
+
+test('password reset confirm passes invalid code and validation errors through', async () => {
+  let reply = response({ code: 'INVALID_RESET_CODE', message: '인증 코드가 올바르지 않거나 만료되었어요. 코드를 다시 요청해 주세요.' }, 400);
+  const h = createServices(async () => reply);
+  const auth = h.load('src/services/authService.ts').authService;
+  const params = { email: 'fan@example.test', code: '123456', newPassword: 'test-only1' };
+
+  await assert.rejects(auth.resetPassword(params), (error) =>
+    error.code === 'INVALID_RESET_CODE' && error.status === 400);
+
+  reply = response({ code: 'VALIDATION_FAILED', message: '비밀번호는 영문과 숫자를 포함해 8자 이상으로 입력해 주세요.' }, 400);
+  await assert.rejects(auth.resetPassword(params), (error) =>
+    error.code === 'VALIDATION_FAILED' && error.message.startsWith('비밀번호는'));
+});

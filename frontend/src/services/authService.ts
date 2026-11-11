@@ -15,6 +15,7 @@ const RESTORE_TIMEOUT_MS = 8000;
 export interface LoginParams { email: string; password: string }
 export interface RegisterParams extends LoginParams, RegistrationDetails { name: string }
 export interface WithdrawParams { password: string; confirmActiveSubscription?: boolean; reason?: string }
+export interface ResetPasswordParams { email: string; code: string; newPassword: string }
 
 export const authService = {
   async login(params: LoginParams): Promise<AuthSession> {
@@ -103,5 +104,24 @@ export const authService = {
   async withdraw(params: WithdrawParams): Promise<void> {
     await apiRequest('/members/me/withdrawal', { method: 'POST', json: params });
     setSessionTokens(null);
+  },
+  /**
+   * AUTH-8 비밀번호 재설정 코드 요청 (S15P31C109-344). 로그인 없이 부른다.
+   * 가입 여부와 상관없이 성공(204)이면 그대로 끝난다. 메일은 서버가 응답 뒤 보낸다.
+   * 같은 이메일로 60초 안에 다시 요청하거나 하루 5번을 넘으면 ApiError(PASSWORD_RESET_TOO_MANY_REQUESTS, 429)
+   */
+  async requestPasswordReset(email: string): Promise<void> {
+    await apiRequest('/auth/password-reset/request', { method: 'POST', auth: false, json: { email: email.trim() } });
+  },
+  /**
+   * AUTH-9 비밀번호 재설정 (S15P31C109-344). 로그인 없이 부른다. 성공(204)해도 토큰은 오지 않는다 → 로그인 화면으로
+   * 코드가 틀림·만료·이미 씀·5번 틀림이면 ApiError(INVALID_RESET_CODE, 400)
+   * 형식 오류는 ApiError(VALIDATION_FAILED, 400). 이때는 코드가 소모되지 않아 고쳐서 다시 보내면 된다
+   */
+  async resetPassword(params: ResetPasswordParams): Promise<void> {
+    await apiRequest('/auth/password-reset/confirm', {
+      method: 'POST', auth: false,
+      json: { email: params.email.trim(), code: params.code.trim(), newPassword: params.newPassword },
+    });
   },
 };

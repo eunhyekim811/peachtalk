@@ -14,8 +14,13 @@ export type MainTabParamList = {
 };
 
 export type RootStackParamList = {
-  Login: undefined;
+  // email: 비밀번호 재설정을 마치고 돌아올 때 이메일 칸을 채운다 (S15P31C109-344)
+  Login: { email?: string } | undefined;
   Register: undefined;
+  // 비밀번호 재설정 1단계(이메일 입력). email: 로그인 화면에 입력해 둔 이메일
+  PasswordResetRequest: { email?: string } | undefined;
+  // 비밀번호 재설정 2단계(코드·새 비밀번호 입력). email: 코드를 요청한 이메일
+  PasswordResetConfirm: { email: string };
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   Subscription: undefined;
   // 결제 수단 선택. 유료 플랜(PRO·MAX)만 넘긴다
