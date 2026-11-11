@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from 'react'
 // 창 크기를 바꾸면 줄 수도 다시 계산된다. 상자 높이를 재기 전에는 null이다 (그동안은 목록을 받아 오지 않는다)
 //
 // 아래 높이는 Ant Design 작은 표(size="small", 촘촘한 테마)를 실제 화면에서 잰 값이다. 표 모양을 바꾸면 다시 재야 한다
-const HEAD_HEIGHT = 30 // 머리글 줄
-const ROW_HEIGHT = 30 // 내용 한 줄 (칸 안의 작은 버튼 포함)
-const PAGINATION_HEIGHT = 40 // 쪽 번호 줄 (위아래 여백 포함)
+const HEAD_HEIGHT = 33 // 머리글 줄
+const ROW_HEIGHT = 37 // 내용 한 줄. 작은 버튼이 있는 줄 높이이고, 버튼 없는 줄도 index.css에서 같은 높이로 맞춘다
+const PAGINATION_HEIGHT = 46 // 쪽 번호 줄 (위아래 여백 포함)
 const MIN_ROWS = 3
 
 export function useFitPageSize() {

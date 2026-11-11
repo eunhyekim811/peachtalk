@@ -10,7 +10,7 @@ export type BarRow = {
 }
 
 const BAR_COLOR = '#2a78d6' // 흰 배경에서 대비 3:1 이상 (dataviz 검사 통과)
-const VALUE_SPACE = 72 // 막대 끝에 값을 적을 자리 (가장 긴 막대도 값이 잘리지 않게 비워 둔다)
+const VALUE_SPACE = 90 // 막대 끝에 값을 적을 자리 (가장 긴 막대도 값이 잘리지 않게 비워 둔다)
 
 export function HorizontalBars({ title, unit, rows }: { title: string; unit: string; rows: BarRow[] }) {
   const max = Math.max(...rows.map((row) => row.value), 0)
@@ -18,7 +18,7 @@ export function HorizontalBars({ title, unit, rows }: { title: string; unit: str
   return (
     <div>
       <Typography.Text strong>{title}</Typography.Text>
-      <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
+      <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
         {rows.map((row) => {
           // 값이 모두 0이면 막대를 그리지 않는다 (0으로 나누지 않게)
           const ratio = max === 0 ? 0 : row.value / max
@@ -27,7 +27,7 @@ export function HorizontalBars({ title, unit, rows }: { title: string; unit: str
             // 줄 전체가 마우스·키보드 초점 대상이다 (막대가 짧거나 0이어도 값을 확인할 수 있게)
             <Tooltip key={row.key} title={`${row.label} · ${title} ${text}`} trigger={['hover', 'focus']}>
               <div className="hbar-row" tabIndex={0} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <Typography.Text ellipsis style={{ width: 88, flex: 'none' }}>
+                <Typography.Text ellipsis style={{ width: 110, flex: 'none' }}>
                   {row.label}
                 </Typography.Text>
                 {/* 왼쪽 세로선이 기준선(0)이다 */}
@@ -36,7 +36,7 @@ export function HorizontalBars({ title, unit, rows }: { title: string; unit: str
                     className="hbar-bar"
                     style={{
                       width: `calc((100% - ${VALUE_SPACE}px) * ${ratio})`,
-                      height: 16,
+                      height: 20,
                       background: BAR_COLOR,
                       borderRadius: '0 4px 4px 0', // 기준선 쪽은 각지게, 값 쪽 끝만 둥글게
                     }}

@@ -16,11 +16,11 @@ const characterColumns: TableColumnsType<CharacterUsage> = [
   { title: '최근 7일 메시지', dataIndex: 'messagesLast7Days', width: 180, render: (n: number) => n.toLocaleString() },
 ]
 
-// 숫자 한 칸. 카드 하나에 네 칸이 한 줄로 들어간다. 한 화면에 다 보이도록 숫자 크기를 기본(24)보다 줄였다 (363)
+// 숫자 한 칸. 카드 하나에 네 칸이 한 줄로 들어간다. 한 화면에 다 보이도록 숫자 크기를 카드 높이에 맞춰 정했다 (363)
 function Stat({ title, value, suffix }: { title: string; value: number | string; suffix?: string }) {
   return (
     <Col span={6}>
-      <Statistic title={title} value={value} suffix={suffix} styles={{ content: { fontSize: 20 } }} />
+      <Statistic title={title} value={value} suffix={suffix} styles={{ content: { fontSize: 25 } }} />
     </Col>
   )
 }

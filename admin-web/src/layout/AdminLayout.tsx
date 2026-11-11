@@ -19,11 +19,11 @@ export function AdminLayout() {
 
   return (
     <Layout style={{ height: '100vh', overflow: 'hidden' }}>
-      <Sider breakpoint="lg" collapsedWidth={0} width={176}>
+      <Sider breakpoint="lg" collapsedWidth={0} width={220}>
         {/* Sider 안쪽을 세로로 쌓아 메뉴가 남는 높이를 차지하고, 계정 영역이 맨 아래에 붙게 한다 */}
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ padding: '14px 20px' }}>
-            <Typography.Text strong style={{ color: '#fff', fontSize: 15 }}>
+          <div style={{ padding: '18px 24px' }}>
+            <Typography.Text strong style={{ color: '#fff', fontSize: 19 }}>
               피치톡 관리자
             </Typography.Text>
           </div>
