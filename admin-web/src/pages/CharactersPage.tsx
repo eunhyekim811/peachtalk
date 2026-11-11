@@ -1,4 +1,4 @@
-import { Alert, Button, Table, Typography } from 'antd'
+import { Alert, Button, Space, Table, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -17,6 +17,7 @@ const columns: TableColumnsType<CharacterSummary> = [
       </>
     ),
   },
+  { title: '그룹', dataIndex: 'groupName', width: 140, render: (groupName: string | null) => groupName ?? '-' },
   { title: '한 줄 소개', dataIndex: 'shortBio', ellipsis: true },
   { title: '음성 ID', dataIndex: 'voiceId', render: (voiceId: string | null) => voiceId ?? '없음' },
   { title: '페르소나 버전', dataIndex: 'personaVersion', width: 120 },
@@ -51,9 +52,14 @@ export function CharactersPage() {
 
   return (
     <>
-      <Typography.Title level={3} style={{ marginTop: 0 }}>
-        캐릭터
-      </Typography.Title>
+      <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          캐릭터
+        </Typography.Title>
+        <Link to="/characters/new">
+          <Button type="primary">캐릭터 등록</Button>
+        </Link>
+      </Space>
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
       <Table rowKey="id" columns={columns} dataSource={characters} loading={loading} pagination={false} />
     </>

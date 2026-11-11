@@ -23,6 +23,8 @@ public enum ErrorCode {
     ADMIN_REQUIRED(HttpStatus.FORBIDDEN, "관리자만 이용할 수 있습니다."),
     // 관리자가 상태를 바꿀 수 없는 회원: 탈퇴한 회원, 관리자 계정의 이용 제한 (S15P31C109-340). 이유는 message로 구분
     MEMBER_STATUS_NOT_CHANGEABLE(HttpStatus.CONFLICT, "이 회원의 상태는 바꿀 수 없습니다."),
+    // 관리자가 등록하려는 캐릭터·그룹의 코드가 이미 쓰이고 있음 (S15P31C109-357). 무엇의 코드인지는 message로 구분
+    CODE_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 코드입니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     NICKNAME_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),

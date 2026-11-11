@@ -1,14 +1,18 @@
 package com.peachfive.peachtalk.admin.controller;
 
+import com.peachfive.peachtalk.admin.dto.AdminCharacterCreateRequest;
 import com.peachfive.peachtalk.admin.dto.AdminCharacterDetailResponse;
 import com.peachfive.peachtalk.admin.dto.AdminCharacterSummaryResponse;
 import com.peachfive.peachtalk.admin.dto.AdminCharacterUpdateRequest;
 import com.peachfive.peachtalk.admin.service.AdminCharacterService;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -17,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 관리자 캐릭터 관리 (S15P31C109-339). /api/admin/characters (context-path /api)
  * /admin/ 으로 시작하는 경로라 자동으로 관리자 전용이다 (SecurityConfig.ADMIN_PATH_PATTERN, 329).
  * 앱이 쓰는 공개 조회는 CharacterController(/api/characters)에 그대로 있다.
- * 신규 등록·삭제·이미지 업로드는 아직 없다.
+ * 신규 등록은 POST /api/admin/characters (357). 삭제·이미지 업로드는 없다.
  */
 @RestController
 @RequestMapping("/admin/characters")
@@ -37,6 +41,13 @@ public class AdminCharacterController {
     @GetMapping("/{characterId}")
     public AdminCharacterDetailResponse getCharacter(@PathVariable Long characterId) {
         return adminCharacterService.getCharacter(characterId);
+    }
+
+    // 신규 등록 (357). 등록하면 바로 앱에 노출된다
+    @PostMapping
+    public ResponseEntity<AdminCharacterDetailResponse> createCharacter(
+            @Valid @RequestBody AdminCharacterCreateRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminCharacterService.create(request));
     }
 
     @PatchMapping("/{characterId}")

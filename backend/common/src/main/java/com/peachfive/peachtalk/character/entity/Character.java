@@ -84,6 +84,33 @@ public class Character {
         // JPA가 사용하는 기본 생성자
     }
 
+    // 관리자 신규 등록 (S15P31C109-357). 형식·중복·그룹 존재 검사는 호출하는 쪽(AdminCharacterService)이 먼저 한다
+    // code·groupId는 등록 뒤 바꾸지 않는다. 페르소나 버전은 1에서 시작하고, 프로필 이미지는 없는 상태로 만든다
+    public static Character create(Long groupId, String code, String name, String nameEn, String shortBio, String bio,
+                                   String initialMessage, String channelPreviewText, String themeColor,
+                                   String avatarBgColor, String personaProfile, String voiceId,
+                                   int proactiveMinHours, int proactiveMaxHours) {
+        Character character = new Character();
+        character.groupId = groupId;
+        character.code = code;
+        character.name = name;
+        character.nameEn = nameEn;
+        character.shortBio = shortBio;
+        character.bio = bio;
+        character.initialMessage = initialMessage;
+        character.channelPreviewText = blankToNull(channelPreviewText);
+        character.themeColor = themeColor;
+        character.avatarBgColor = avatarBgColor;
+        character.personaProfile = personaProfile;
+        character.personaVersion = 1;
+        character.voiceId = blankToNull(voiceId);
+        character.proactiveMinHours = proactiveMinHours;
+        character.proactiveMaxHours = proactiveMaxHours;
+        character.createdAt = OffsetDateTime.now();
+        character.updatedAt = character.createdAt;
+        return character;
+    }
+
     // DB에 updated_at 자동 갱신 장치가 없어서 수정될 때마다 직접 바꾼다 (Member와 같은 방식)
     @PreUpdate
     void touchUpdatedAt() {

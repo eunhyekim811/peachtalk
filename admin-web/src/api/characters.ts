@@ -1,11 +1,12 @@
 import { api } from './client'
 
-// 관리자 캐릭터 API (S15P31C109-339). 메인 API의 /api/admin/characters
+// 관리자 캐릭터 API (S15P31C109-339, 신규 등록·그룹 357). 메인 API의 /api/admin/characters, /api/admin/character-groups
 
 // 목록용. 긴 페르소나 본문은 들어 있지 않다
 export type CharacterSummary = {
   id: number
   code: string
+  groupName: string | null
   name: string
   nameEn: string
   shortBio: string
@@ -17,6 +18,7 @@ export type CharacterSummary = {
 }
 
 export type CharacterDetail = CharacterSummary & {
+  groupId: number
   bio: string
   initialMessage: string
   channelPreviewText: string | null
@@ -43,6 +45,22 @@ export type CharacterUpdate = {
   proactiveMaxHours?: number
 }
 
+// 신규 등록 요청. 수정과 달리 소속 그룹과 코드를 함께 보낸다 (둘 다 등록 뒤에는 바꿀 수 없다)
+export type CharacterCreate = Required<CharacterUpdate> & {
+  groupId: number
+  code: string
+}
+
+// 캐릭터 그룹. context(그룹 배경)는 AI 대화 때 그 그룹 캐릭터의 페르소나 앞에 붙는다
+export type CharacterGroup = {
+  id: number
+  code: string
+  name: string
+  context: string
+}
+
+export type CharacterGroupCreate = Omit<CharacterGroup, 'id'>
+
 export function listCharacters(): Promise<CharacterSummary[]> {
   return api<CharacterSummary[]>('/admin/characters')
 }
@@ -54,6 +72,24 @@ export function getCharacter(id: number): Promise<CharacterDetail> {
 export function updateCharacter(id: number, body: CharacterUpdate): Promise<CharacterDetail> {
   return api<CharacterDetail>(`/admin/characters/${id}`, {
     method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
+export function createCharacter(body: CharacterCreate): Promise<CharacterDetail> {
+  return api<CharacterDetail>('/admin/characters', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function listCharacterGroups(): Promise<CharacterGroup[]> {
+  return api<CharacterGroup[]>('/admin/character-groups')
+}
+
+export function createCharacterGroup(body: CharacterGroupCreate): Promise<CharacterGroup> {
+  return api<CharacterGroup>('/admin/character-groups', {
+    method: 'POST',
     body: JSON.stringify(body),
   })
 }
