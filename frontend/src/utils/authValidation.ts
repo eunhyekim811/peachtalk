@@ -84,6 +84,19 @@ export function validatePasswordConfirm(password: string, confirm: string): stri
   return password === confirm ? '' : '비밀번호가 일치하지 않습니다.';
 }
 
+// ===== 비밀번호 재설정 인증 코드 (S15P31C109-344) =====
+// 서버 PasswordResetConfirmRequest: @NotBlank + ^\d{6}$ (Java \d는 0~9만. 전각 숫자 등은 통과하지 않는다)
+// 앱은 앞뒤 공백을 지운 코드를 보낸다. 같은 값으로 검사한다
+export const RESET_CODE_LENGTH = 6;
+const RESET_CODE = /^[0-9]{6}$/;
+
+export function validateResetCode(value: string): string {
+  const code = value.trim();
+  if (!code) return '인증 코드를 입력해 주세요.';
+  if (!RESET_CODE.test(code)) return '인증 코드는 숫자 6자리로 입력해 주세요.';
+  return '';
+}
+
 // ===== 닉네임·상태 메시지 =====
 // 앱은 앞뒤 공백을 지운 닉네임을 보낸다. 같은 값으로 2~12자를 센다 (서버와 같은 UTF-16 길이)
 export function validateNickname(value: string): string {
