@@ -49,20 +49,7 @@ function AnimatedCinemaPortrait({ characterId, characterName, expression, presen
     return () => { idle.stop(); breath.setValue(0); };
   }, [active, focused, reduceMotion, breath, motion]);
 
-  /* 바운스 효과 보류
-  useEffect(() => {
-    const changed = reactionKey !== lastReaction.current;
-    lastReaction.current = reactionKey;
-    nod.setValue(0);
-    if (!changed || !reactionKey || reduceMotion || !active || !focused) return;
-    const reaction = Animated.sequence([
-      Animated.timing(nod, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true, isInteraction: false }),
-      Animated.timing(nod, { toValue: 0, duration: 380, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }),
-    ]);
-    reaction.start();
-    return () => { reaction.stop(); nod.setValue(0); };
-  }, [reactionKey, active, focused, reduceMotion, nod]);
-  */
+
 
   const index = Number.isFinite(expression) ? Math.max(0, Math.min(4, Math.floor(expression))) : 0;
   const source = presentation.portraits[CINEMA_EXPRESSION_KEYS[index]];

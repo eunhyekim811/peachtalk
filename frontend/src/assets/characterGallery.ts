@@ -3,7 +3,6 @@ import type { CharacterId } from '../types/character';
 
 export interface CharacterGalleryPhoto {
   id: string;
-  label: string;
   source: ImageSourcePropType;
 }
 
@@ -11,19 +10,19 @@ export interface CharacterGalleryPhoto {
 // 캐릭터 API의 code로 선택하며, 서버 galleryImages가 있으면 화면에서 서버 사진을 우선한다.
 const mockCharacterGalleries: Partial<Record<CharacterId, CharacterGalleryPhoto[]>> = {
   ayaa: [
-    { id: 'profile', label: '대표', source: require('../../assets/characters/gallery/ayaa/profile.png') },
-    { id: 'stage', label: '무대', source: require('../../assets/characters/gallery/ayaa/stage.png') },
-    { id: 'cafe', label: '카페', source: require('../../assets/characters/gallery/ayaa/cafe.png') },
+    { id: 'profile', source: require('../../assets/characters/gallery/ayaa/profile.png') },
+    { id: 'stage', source: require('../../assets/characters/gallery/ayaa/stage.png') },
+    { id: 'cafe', source: require('../../assets/characters/gallery/ayaa/cafe.png') },
   ],
   komi: [
-    { id: 'profile', label: '대표', source: require('../../assets/characters/gallery/komi/profile.png') },
-    { id: 'stage', label: '무대', source: require('../../assets/characters/gallery/komi/stage.png') },
-    { id: 'cafe', label: '카페', source: require('../../assets/characters/gallery/komi/cafe.png') },
+    { id: 'profile', source: require('../../assets/characters/gallery/komi/profile.png') },
+    { id: 'stage', source: require('../../assets/characters/gallery/komi/stage.png') },
+    { id: 'cafe', source: require('../../assets/characters/gallery/komi/cafe.png') },
   ],
   niah: [
-    { id: 'profile', label: '대표', source: require('../../assets/characters/gallery/niah/profile.png') },
-    { id: 'stage', label: '무대', source: require('../../assets/characters/gallery/niah/stage.png') },
-    { id: 'cafe', label: '카페', source: require('../../assets/characters/gallery/niah/cafe.png') },
+    { id: 'profile', source: require('../../assets/characters/gallery/niah/profile.png') },
+    { id: 'stage', source: require('../../assets/characters/gallery/niah/stage.png') },
+    { id: 'cafe', source: require('../../assets/characters/gallery/niah/cafe.png') },
   ],
 };
 

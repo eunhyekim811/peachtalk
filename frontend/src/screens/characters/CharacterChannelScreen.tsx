@@ -71,10 +71,10 @@ const GalleryViewer: React.FC<{
             const index = Math.max(0, Math.min(photos.length - 1, Math.round(nativeEvent.contentOffset.x / width)));
             onSelect(photos[index].id);
           }}
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
             <View style={[styles.viewerPage, { width }]}>
               <GalleryPhotoImage photo={item} style={styles.viewerPhoto} contentFit="contain"
-                accessibilityLabel={`${characterName} ${item.label} 전체 사진`} />
+                accessibilityLabel={`${characterName} ${index + 1}번 전체 사진`} />
             </View>
           )}
         />
@@ -82,7 +82,7 @@ const GalleryViewer: React.FC<{
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.viewerThumbnails} accessibilityLabel="전체화면 사진 선택">
             {photos.map((item, index) => (
               <TouchableOpacity key={item.id} style={[styles.viewerThumbnail, item.id === selectedPhotoId && styles.viewerThumbnailSelected]}
-                accessibilityRole="button" accessibilityLabel={`${characterName} ${item.label} 전체 사진 보기`}
+                accessibilityRole="button" accessibilityLabel={`${characterName} ${index + 1}번 전체 사진 보기`}
                 accessibilityState={{ selected: item.id === selectedPhotoId }}
                 onPress={() => {
                   pages.current?.scrollToOffset({ offset: index * width, animated: true });
@@ -148,9 +148,9 @@ export const CharacterChannelScreen: React.FC = () => {
   const introduction = character.introduction || localIntroduction;
   const localPhotos = getCharacterGallery(contentCode);
   const photos: CharacterGalleryPhoto[] = character.galleryImages?.length ? character.galleryImages.map((image) => ({
-    id: image.id, label: image.label, source: { uri: image.imageUrl, width: image.width, height: image.height },
+    id: image.id, source: { uri: image.imageUrl, width: image.width, height: image.height },
   })) : localPhotos.length ? localPhotos
-    : character.profileImageUrl ? [{ id: 'profile', label: '대표', source: { uri: character.profileImageUrl } }] : [];
+    : character.profileImageUrl ? [{ id: 'profile', source: { uri: character.profileImageUrl } }] : [];
   const photo = photos.find((item) => photoChoice.characterId === character.id && item.id === photoChoice.id) || photos[0];
   const photoKey = photo ? `${character.id}:${photo.id}` : '';
   const sections: CharacterIntroductionSection[] = introduction?.sections?.length ? introduction.sections : [
@@ -186,7 +186,7 @@ export const CharacterChannelScreen: React.FC = () => {
         <View style={[styles.gallery, { aspectRatio: 3 / 4 }]}>
           {photo ? (
             <TouchableOpacity style={styles.mainPhoto} activeOpacity={0.95} onPress={() => setViewerCharacterId(character.id)}
-              accessibilityRole="button" accessibilityLabel={`${character.name} ${photo.label} 사진 전체화면 보기`}>
+              accessibilityRole="button" accessibilityLabel={`${character.name} ${photos.indexOf(photo) + 1}번 사진 전체화면 보기`}>
               <GalleryPhotoImage
                 key={photoKey}
                 photo={photo}
@@ -223,7 +223,7 @@ export const CharacterChannelScreen: React.FC = () => {
           <View style={styles.thumbnailStrip}>
             {photos.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbnailTrack} accessibilityLabel="캐릭터 사진 선택">
-                {photos.map((item) => {
+                {photos.map((item, index) => {
                   const selected = item.id === photo?.id;
                   return (
                     <TouchableOpacity
@@ -232,7 +232,7 @@ export const CharacterChannelScreen: React.FC = () => {
                       onPress={() => setPhotoChoice({ characterId: character.id, id: item.id })}
                       activeOpacity={0.8}
                       accessibilityRole="button"
-                      accessibilityLabel={`${character.name} ${item.label} 사진 보기`}
+                      accessibilityLabel={`${character.name} ${index + 1}번 사진 보기`}
                       accessibilityState={{ selected }}
                     >
                       <View style={[styles.thumbnailFrame, selected && styles.thumbnailSelected]}>

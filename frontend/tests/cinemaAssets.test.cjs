@@ -62,7 +62,6 @@ test('profile gallery exposes representative, stage and cafe PNGs for each chara
   for (const id of ['ayaa', 'komi', 'niah']) {
     const photos = gallery(id);
     assert.deepEqual(photos.map(photo => photo.id), ['profile', 'stage', 'cafe']);
-    assert.deepEqual(photos.map(photo => photo.label), ['대표', '무대', '카페']);
     assert.equal(new Set(photos.map(photo => photo.id)).size, photos.length);
     for (const photo of photos) {
       const png = fs.readFileSync(photo.source);

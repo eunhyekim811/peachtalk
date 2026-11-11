@@ -113,9 +113,9 @@ test('character detail uses its own endpoint', async () => {
   assert.deepEqual(urls, ['https://api.example.test/api/characters/' + character.id]);
 });
 
-test('gallery images preserve the proposed fields and sort without changing the response', async () => {
-  const first = { id: '101', imageUrl: 'https://api.example.test/api/images/characters/42/a.webp', label: 'First', sortOrder: 0, width: 600, height: 800 };
-  const second = { id: '102', imageUrl: 'https://images.example.test/b.webp', label: 'Second', sortOrder: 1 };
+test('gallery images work without labels and sort without changing the response', async () => {
+  const first = { id: '101', imageUrl: 'https://api.example.test/api/images/characters/42/a.webp', sortOrder: 0, width: 600, height: 800 };
+  const second = { id: '102', imageUrl: 'https://images.example.test/b.webp', sortOrder: 1 };
   const galleryImages = [second, first];
   const { api } = service(async () => response({ ...character, galleryImages }));
   assert.deepEqual((await api.getCharacterById(character.id)).galleryImages, [first, second]);
@@ -123,11 +123,11 @@ test('gallery images preserve the proposed fields and sort without changing the 
 });
 
 test('old responses and malformed gallery entries keep the character usable', async () => {
-  const valid = { id: '101', imageUrl: 'https://images.example.test/a.webp', label: 'Photo', sortOrder: 0 };
+  const valid = { id: '101', imageUrl: 'https://images.example.test/a.webp', sortOrder: 0 };
   const { api } = service(async () => response([{ ...character, galleryImages: [
     null, {}, { ...valid, imageUrl: 'file:///private.png' }, { ...valid, id: 101 },
-    { ...valid, label: ' ' }, { ...valid, sortOrder: -1 }, { ...valid, sortOrder: 0.5 },
-    { ...valid, width: 0, height: 800 }, { ...valid, label: 'Duplicate' },
+    { ...valid, id: ' ' }, { ...valid, sortOrder: -1 }, { ...valid, sortOrder: 0.5 },
+    { ...valid, width: 0, height: 800 }, { ...valid },
   ] }]));
   assert.deepEqual((await api.getCharacters())[0].galleryImages, [valid]);
   for (const galleryImages of [undefined, null, [], 'invalid']) {
@@ -515,15 +515,15 @@ function channelHarness(getCharacterById) {
 }
 
 const galleryImages = [
-  { id: '101', imageUrl: 'https://api.example.test/api/images/characters/42/a.webp', label: 'First', sortOrder: 0, width: 600, height: 800 },
-  { id: '102', imageUrl: 'https://api.example.test/api/images/characters/42/b.webp', label: 'Second', sortOrder: 1, width: 800, height: 600 },
+  { id: '101', imageUrl: 'https://api.example.test/api/images/characters/42/a.webp', sortOrder: 0, width: 600, height: 800 },
+  { id: '102', imageUrl: 'https://api.example.test/api/images/characters/42/b.webp', sortOrder: 1, width: 800, height: 600 },
 ];
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('channel fetches its detail, prioritizes server photos and switches the main photo from a thumbnail', async () => {
   const calls = [];
   const h = channelHarness(async id => { calls.push(id); return { ...character, id, galleryImages }; });
-  h.state.localPhotos = [{ id: 'local', label: 'Local', source: 101 }];
+  h.state.localPhotos = [{ id: 'local', source: 101 }];
   h.render();
   h.flushEffects();
   await settle();
@@ -533,6 +533,7 @@ test('channel fetches its detail, prioritizes server photos and switches the mai
   assert.equal(h.gallery(tree).props.style[1].aspectRatio, 3 / 4);
   const thumbnails = findAll(tree, 'Button').filter(node => node.props.accessibilityLabel?.endsWith('사진 보기'));
   assert.equal(thumbnails.length, 2);
+  assert.deepEqual(thumbnails.map(node => node.props.accessibilityLabel), ['New character 1번 사진 보기', 'New character 2번 사진 보기']);
   thumbnails[1].props.onPress();
   tree = h.render();
   assert.equal(h.main(tree).props.photo.source.uri, galleryImages[1].imageUrl);
@@ -550,11 +551,11 @@ test('detail responses for an older character and an unmounted screen cannot rep
   h.state.characterId = '43';
   h.render();
   h.flushEffects();
-  pending[1].resolve({ ...character, id: '43', galleryImages: [{ ...galleryImages[1], label: 'Latest' }] });
+  pending[1].resolve({ ...character, id: '43', galleryImages: [{ ...galleryImages[1], id: 'latest-photo' }] });
   await settle();
   pending[0].resolve({ ...character, id: '42', galleryImages: [galleryImages[0]] });
   await settle();
-  assert.equal(h.main(h.render()).props.photo.label, 'Latest');
+  assert.equal(h.main(h.render()).props.photo.id, 'latest-photo');
   h.state.characterId = '42';
   h.render();
   h.flushEffects();
@@ -567,7 +568,7 @@ test('detail responses for an older character and an unmounted screen cannot rep
 test('missing server gallery keeps mock photos, falls back to a profile and reports detail failures', async () => {
   const h = channelHarness(async id => ({ ...character, id, profileImageUrl: null, galleryImages: [] }));
   assert.equal(h.main(h.render()).props.photo.source.uri, character.profileImageUrl);
-  h.state.localPhotos = [{ id: 'local', label: 'Local', source: 101 }];
+  h.state.localPhotos = [{ id: 'local', source: 101 }];
   assert.equal(h.main(h.render()).props.photo.source, 101);
   h.flushEffects();
   await settle();
@@ -603,7 +604,7 @@ test('gallery photos use expo-image with authentication and retry after token or
 
 test('all preview photos keep the same height and opening, selecting and closing the viewer stays in sync', () => {
   const h = channelHarness(async () => null);
-  const third = { ...galleryImages[0], id: '103', label: 'Third', width: 1000, height: 1000 };
+  const third = { ...galleryImages[0], id: '103', width: 1000, height: 1000 };
   h.state.characters[0].galleryImages = [...galleryImages, third];
   const viewer = tree => tree.children.find(node => node?.type?.name === 'GalleryViewer');
   assert.equal(viewer(h.render()), undefined);
@@ -648,8 +649,9 @@ test('fullscreen viewer uses the page background, fits entire images, swipes and
   assert.equal(pages.props.pagingEnabled, true);
   assert.equal(pages.props.initialScrollIndex, 1);
   assert.deepEqual(pages.props.getItemLayout(null, 1), { length: 400, offset: 400, index: 1 });
-  const page = pages.props.renderItem({ item: pages.props.data[0] });
+  const page = pages.props.renderItem({ item: pages.props.data[0], index: 0 });
   assert.equal(page.children[0].props.contentFit, 'contain');
+  assert.equal(page.children[0].props.accessibilityLabel, 'New character 1번 전체 사진');
   pages.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 0 } } });
   pages.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 400 } } });
   assert.deepEqual(selections, galleryImages.map(photo => photo.id));

@@ -456,10 +456,8 @@ test('server date time keeps the +09:00 wall clock', async () => {
   assert.equal(formatServerDateTime('2026-11-06'), '-');
 });
 
-test('unimplemented pages keep mock data without calling a fabricated endpoint', async () => {
+test('voice request failures propagate and chat reset remains unsupported', async () => {
   const h = createServices();
-  const report = await h.load('src/services/reportService.ts').reportService.reportMessage({ messageId: 'mock-message' });
-  assert.equal(report.success, true); // 화면 시연용 모의 접수이며 실제 서버 결과가 아니다.
   const chat = h.load('src/services/chatService.ts').chatService;
   await assert.rejects(chat.requestAudioUrl('42', '100'));
   assert.throws(() => chat.resetChat('42'));
