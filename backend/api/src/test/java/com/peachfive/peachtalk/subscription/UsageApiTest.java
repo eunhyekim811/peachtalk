@@ -87,7 +87,7 @@ class UsageApiTest {
                 .andExpect(jsonPath("$.usages[0].remaining").value(20));
     }
 
-    // 한도가 없는 종류(TTS·선제발화, 아직 plan_limits에 행 없음)는 목록에 나오지 않는다
+    // 한도가 없는 종류(FREE의 TTS·선제발화, plan_limits에 행 없음)는 목록에 나오지 않는다
     @Test
     void typesWithoutLimitRow_areNotListed() throws Exception {
         getUsage()

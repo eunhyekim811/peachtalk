@@ -15,12 +15,13 @@ interface PopupMenuOption {
 
 interface PopupMenuProps {
   visible: boolean;
+  children?: React.ReactNode;
   top: number;
   options: PopupMenuOption[];
   onClose: () => void;
 }
 
-export const PopupMenu: React.FC<PopupMenuProps> = ({ visible, top, options, onClose }) => {
+export const PopupMenu: React.FC<PopupMenuProps> = ({ visible, top, options, onClose, children }) => {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   if (!visible) return null;
@@ -38,6 +39,7 @@ export const PopupMenu: React.FC<PopupMenuProps> = ({ visible, top, options, onC
           onAccessibilityEscape={onClose}
         >
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
+            {children}
             {options.map((option, index) => (
               <TouchableOpacity
                 key={option.key}

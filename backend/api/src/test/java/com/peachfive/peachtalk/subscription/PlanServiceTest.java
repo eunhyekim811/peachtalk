@@ -80,12 +80,24 @@ class PlanServiceTest {
         assertThat(plan(response, "TEST_LITE").limits()).isEmpty();
     }
 
+    // 음성 한도 (V17, S15P31C109-314). FREE는 행이 없어 음성 미제공
+    @Test
+    void ttsDaily_onlyForProAndMax() {
+        PlanListResponse response = planService.getPlans();
+
+        assertThat(plan(response, "FREE").limits()).doesNotContainKey("ttsDaily");
+        assertThat(plan(response, "PRO").limits()).containsEntry("ttsDaily", 80);
+        assertThat(plan(response, "MAX").limits()).containsEntry("ttsDaily", 240);
+    }
+
+    // 아직 시드에 없는 한도 종류(선제발화)를 넣으면 코드 변경 없이 camelCase 키로 나온다. 순서는 LimitType 선언 순
     @Test
     void newLimitType_appearsAsCamelCaseKey_withoutCodeChange() {
-        sql("INSERT INTO plan_limits (plan_code, limit_type, limit_value) VALUES ('PRO', 'TTS_DAILY', 30)");
+        sql("INSERT INTO plan_limits (plan_code, limit_type, limit_value) VALUES ('PRO', 'PROACTIVE_DAILY', 30)");
 
         PlanResponse pro = plan(planService.getPlans(), "PRO");
 
-        assertThat(pro.limits()).containsExactly(entry("chatDaily", 100), entry("ttsDaily", 30));
+        assertThat(pro.limits()).containsExactly(
+                entry("chatDaily", 100), entry("ttsDaily", 80), entry("proactiveDaily", 30));
     }
 }

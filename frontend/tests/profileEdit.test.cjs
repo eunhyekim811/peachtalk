@@ -43,6 +43,8 @@ function profileEditor() {
   };
   const imports = {
     react: React,
+    'expo-image': { Image: 'Image' },
+    '../../state/useAuthImageSource': { useAuthImageSource: uri => uri ? { uri } : undefined },
     '@react-navigation/native': {
       useNavigation: () => navigation,
       usePreventRemove: (enabled, callback) => { guard = { enabled, callback }; },

@@ -100,6 +100,15 @@ public class UsageService {
                 .ifPresent(charge -> dailyUsageRepository.decrease(memberId, charge.getUsageDate(), usageType.name()));
     }
 
+    /**
+     * 지금 플랜에서 이 기능을 쓸 수 있는지 (한도 행이 있고 0보다 큼).
+     * 플랜 이름(PRO·MAX)을 코드에 두지 않고 plan_limits로 판단한다. 음성 듣기 권한 확인에 쓴다 (S15P31C109-315)
+     */
+    @Transactional(readOnly = true)
+    public boolean isAvailable(Long memberId, UsageType usageType) {
+        return limitOf(memberId, usageType) > 0;
+    }
+
     /** 오늘 남은 횟수 (차감 없이 조회). 이미 답변이 끝난 재시도 응답 등에 쓴다 */
     @Transactional(readOnly = true)
     public int getRemaining(Long memberId, UsageType usageType) {

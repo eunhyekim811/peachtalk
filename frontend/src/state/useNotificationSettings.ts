@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { notificationService, type NotificationSettings } from '../services/notificationService';
+import { notificationSettingsService, type NotificationSettings } from '../services/notificationSettingsService';
 import { showNotice } from './noticeStore';
 
 export function useNotificationSettings() {
@@ -18,7 +18,7 @@ export function useNotificationSettings() {
     setLoading(true);
     setSaving(saveInProgress.current);
     setError(null);
-    notificationService.getSettings()
+    notificationSettingsService.getSettings()
       .then(value => { if (current) setSettings(value); })
       .catch(failure => { if (current) setError(failure instanceof Error ? failure.message : '알림 설정을 불러오지 못했습니다.'); })
       .finally(() => { if (current) setLoading(false); });
@@ -30,7 +30,7 @@ export function useNotificationSettings() {
     saveInProgress.current = true;
     setSaving(true);
     try {
-      const updated = await notificationService.updateSettings(patch);
+      const updated = await notificationSettingsService.updateSettings(patch);
       if (active.current) setSettings(updated);
     } catch (failure) {
       if (active.current) showNotice(failure instanceof Error ? failure.message : '알림 설정을 저장하지 못했습니다.', { kind: 'error' });

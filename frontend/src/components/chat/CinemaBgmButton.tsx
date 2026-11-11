@@ -1,0 +1,188 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useIsFocused } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { type GestureResponderEvent, StyleSheet, Switch, View } from 'react-native';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { colors } from '../../theme/colors';
+import type { CharacterId } from '../../types/character';
+import { Text } from '../common/AppText';
+import { PopupMenu } from '../common/PopupMenu';
+
+const cinemaBgm: Partial<Record<CharacterId, number>> = {
+  ayaa: require('../../../assets/cinema/bgm/ayaa.wav'),
+  komi: require('../../../assets/cinema/bgm/komi.wav'),
+  niah: require('../../../assets/cinema/bgm/niah.wav'),
+};
+function useSavedVolume(key: string, defaultVolume: number) {
+  const [volume, setVolume] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(key).then((saved) => {
+      if (!active) return;
+      const value = saved === null ? defaultVolume : Number(saved);
+      setVolume(Number.isInteger(value) && value >= 0 && value <= 100 ? value : defaultVolume);
+    }).catch(() => {
+      if (active) setVolume(defaultVolume);
+    });
+    return () => { active = false; };
+  }, [key, defaultVolume]);
+
+  function saveVolume(next: number) {
+    setVolume(next);
+    void AsyncStorage.setItem(key, String(next)).catch(() => {});
+  }
+
+  return { volume, saveVolume };
+}
+
+interface MenuProps {
+  menuVisible: boolean;
+  menuTop: number;
+  onCloseMenu: () => void;
+  onOpenRoomSettings: () => void;
+}
+
+export function CinemaBgmButton({ characterId, ...menu }: MenuProps & { characterId: CharacterId }) {
+  const isFocused = useIsFocused();
+  const source = Object.prototype.hasOwnProperty.call(cinemaBgm, characterId)
+    ? cinemaBgm[characterId]
+    : undefined;
+  if (!isFocused) return null;
+  if (source === undefined) {
+    return <PopupMenu visible={menu.menuVisible} top={menu.menuTop} onClose={menu.onCloseMenu}
+      options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: menu.onOpenRoomSettings }]} />;
+  }
+  return <BgmToggle key={source} source={source} {...menu} />;
+}
+
+function BgmToggle({ source, menuVisible, menuTop, onCloseMenu, onOpenRoomSettings }: MenuProps & { source: number }) {
+  const player = useAudioPlayer(source);
+  const { playing, isLoaded } = useAudioPlayerStatus(player);
+  const bgm = useSavedVolume('cinema-bgm-volume', 60);
+
+  function setPlaying(enabled: boolean) {
+    if (enabled && bgm.volume !== null) {
+      player.volume = bgm.volume / 100;
+      player.loop = true;
+      player.play();
+    } else {
+      player.pause();
+    }
+  }
+
+  const ready = isLoaded && bgm.volume !== null;
+  return (
+    <PopupMenu visible={menuVisible} top={menuTop} onClose={onCloseMenu}
+      options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: onOpenRoomSettings }]}>
+      <View style={styles.settings}>
+        <View style={styles.row}>
+          <Text style={styles.label}>배경음악</Text>
+          <Switch value={playing} disabled={!ready} onValueChange={setPlaying} accessibilityLabel="배경음악 켜기 또는 끄기" />
+        </View>
+        <VolumeSlider volume={bgm.volume} onChange={(next) => {
+          player.volume = next / 100;
+        }} onCommit={bgm.saveVolume} />
+      </View>
+    </PopupMenu>
+  );
+}
+
+const THUMB_SIZE = 20;
+
+function VolumeSlider({ volume, onChange, onCommit }: {
+  volume: number | null;
+  onChange: (value: number) => void;
+  onCommit: (value: number) => void;
+}) {
+  const [width, setWidth] = useState(0);
+  const [previewVolume, setPreviewVolume] = useState<number | null>(null);
+  const pendingVolume = useRef<number | null>(null);
+  const dragOrigin = useRef<{ pageX: number; offset: number } | null>(null);
+  const trackWidth = Math.max(0, width - THUMB_SIZE);
+  const thumbOffset = trackWidth * (previewVolume ?? volume ?? 0) / 100;
+  const disabled = volume === null || trackWidth === 0;
+
+  function previewOffset(offset: number) {
+    const next = Math.min(1, Math.max(0, offset / trackWidth)) * 100;
+    if (next === pendingVolume.current) return;
+    pendingVolume.current = next;
+    setPreviewVolume(next);
+    onChange(next);
+  }
+
+  function startDrag({ nativeEvent: { locationX, pageX } }: GestureResponderEvent) {
+    if (disabled) return;
+    const touchOffset = locationX - THUMB_SIZE / 2;
+    const onThumb = Math.abs(touchOffset - thumbOffset) <= THUMB_SIZE / 2;
+    const offset = onThumb ? thumbOffset : touchOffset;
+    // Use one screen-coordinate origin even when the finger moves over the thumb or track.
+    dragOrigin.current = { pageX, offset };
+    if (!onThumb) previewOffset(offset);
+  }
+
+  function moveDrag({ nativeEvent: { pageX } }: GestureResponderEvent) {
+    const origin = dragOrigin.current;
+    if (origin && !disabled) previewOffset(origin.offset + pageX - origin.pageX);
+  }
+
+  function commitVolume() {
+    if (pendingVolume.current !== null) {
+      const next = Math.round(pendingVolume.current);
+      onChange(next);
+      onCommit(next);
+    }
+    pendingVolume.current = null;
+    dragOrigin.current = null;
+    setPreviewVolume(null);
+  }
+
+  return (
+    <View style={styles.volume}>
+      <Text style={styles.volumeLabel}>배경음악 음량</Text>
+      <View
+        style={[styles.slider, disabled && styles.sliderDisabled]}
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+        onStartShouldSetResponder={() => !disabled}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={startDrag}
+        onResponderMove={moveDrag}
+        onResponderRelease={commitVolume}
+        onResponderTerminate={commitVolume}
+        accessible accessibilityRole="adjustable" accessibilityLabel="배경음악 음량"
+        accessibilityState={{ disabled }}
+        accessibilityValue={volume === null ? undefined : { min: 0, max: 100, now: volume }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (volume === null || disabled) return;
+          const next = nativeEvent.actionName === 'increment' ? Math.min(100, volume + 10) : Math.max(0, volume - 10);
+          onChange(next);
+          onCommit(next);
+        }}
+      >
+        <View pointerEvents="none" style={styles.track}>
+          <View style={[styles.fill, { width: thumbOffset }]} />
+        </View>
+        <View pointerEvents="none" style={[styles.thumb, { left: thumbOffset }]} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  settings: { paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
+  label: { flex: 1, color: colors.textPrimary, fontSize: 14 },
+  volume: { paddingTop: 4, paddingBottom: 2 },
+  volumeLabel: { color: colors.textPrimary, fontSize: 14 },
+  slider: { height: 44, justifyContent: 'center' },
+  sliderDisabled: { opacity: 0.45 },
+  track: { height: 5, marginHorizontal: THUMB_SIZE / 2, borderRadius: 3, backgroundColor: colors.peachBorder },
+  fill: { height: '100%', borderRadius: 3, backgroundColor: colors.peachPrimary },
+  thumb: {
+    position: 'absolute', top: (44 - THUMB_SIZE) / 2, width: THUMB_SIZE, height: THUMB_SIZE, borderRadius: THUMB_SIZE / 2,
+    backgroundColor: colors.peachHover, borderWidth: 2, borderColor: colors.white,
+    shadowColor: colors.peachHover, shadowOpacity: 0.24, shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 }, elevation: 2,
+  },
+});

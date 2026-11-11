@@ -113,28 +113,34 @@ async function main() {
   let waitForRefresh = false, resolveRefresh;
   let sendFailure = null;
   const refreshPending = new Promise(resolve => { resolveRefresh = resolve; });
-  const reply = { id: 'ai-1', characterId: 'komi', sender: 'ai', text: '안녕!', status: 'sent' };
-  const confirmedUser = { id: '100', characterId: 'komi', sender: 'user', text: '첫 메시지', status: 'sent' };
+  const reply = { id: 'ai-1', characterId: '12', sender: 'ai', text: '안녕!', status: 'sent' };
+  const confirmedUser = { id: '100', characterId: '12', sender: 'user', text: '첫 메시지', status: 'sent' };
   let refreshed = [reply];
   const pageQueries = [], contextQueries = [];
   const navigationCalls = [];
+  const savedModes = new Map();
   const historical = id => ({ ...reply, id, text: '이전 대화 ' + id });
   const sending = new Promise(resolve => { resolveSend = resolve; });
   const preferences = { textSize: '보통', enterToSend: false };
   const screen = load('src/screens/chat/ChatRoomScreen.tsx', {
     '../../types/chatPreferences': createServices().load('src/types/chatPreferences.ts'),
+    'expo-audio': {
+      useAudioPlayer: () => ({ replace() {}, play() {}, pause() {} }),
+      useAudioPlayerStatus: () => ({ didJustFinish: false }),
+    },
     'react-native': native,
     '@react-navigation/native': { useFocusEffect: () => {} },
+    '@react-native-async-storage/async-storage': { setItem: async (key, value) => { savedModes.set(key, value); } },
     '../../services/subscriptionService': { subscriptionService: { getTodayUsage: async () => { throw new Error('usage unavailable'); } } },
     '../../assets/cinemaCharacters': { getCinemaPresentation: () => undefined },
     'expo-clipboard': { setStringAsync: async text => { copied = text; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
-    '../../state/AppContext': { useApp: () => ({ characters: [{ id: 'komi', name: '코미' }],
-      user: { name: '신' }, chatPreferences: preferences,
-      chatRoomSettings: { komi: { roomName: '코미' } }, reopenChatRoom() {} }) },
-    '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: 'komi' } }),
+    '../../state/AppContext': { useApp: () => ({ characters: [{ id: '12', code: 'komi', name: '코미' }],
+      user: { id: '7', name: '신' }, chatPreferences: preferences, chatRoomSettings: { '12': { roomName: '코미' } }, reopenChatRoom() {} }) },
+    '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: '12' } }),
       useNavigation: () => ({ navigate: (...args) => navigationCalls.push(args) }) },
     '../../services/apiClient': { ApiError },
+    '../../utils/proactiveRetry': createServices().load('src/utils/proactiveRetry.ts'),
     '../../services/chatService': { chatService: {
       sendMessage: (payload) => {
         calls++;
@@ -293,10 +299,10 @@ async function main() {
   assert.equal(calls, callsBeforeLimit + 1);
   sendFailure = null;
   const bubble =load('src/components/common/MessageBubble.tsx', { 'react-native': native }).MessageBubble;
-  const pendingBubble = bubble({ message: waitingMessage, character: { id: 'komi', name: '코미' }, isPending: true });
+  const pendingBubble = bubble({ message: waitingMessage, character: { id: '12', code: 'komi', name: '코미' }, isPending: true });
   assert.ok(find(pendingBubble, 'Avatar'));
   assert.ok(find(pendingBubble, 'ReplyPendingIndicator'));
-  const completedBubble = bubble({ message: reply, character: { id: 'komi', name: '코미' } });
+  const completedBubble = bubble({ message: reply, character: { id: '12', code: 'komi', name: '코미' } });
   assert.ok(find(completedBubble, 'Avatar'));
   assert.equal(find(completedBubble, 'ReplyPendingIndicator'), undefined);
   const beforeSwitch = find(renderScreen(), 'FlatList').props.data.map(message => message.id);
@@ -306,15 +312,23 @@ async function main() {
   preferences.textSize = '작게';
   assert.equal(find(renderScreen(), 'CinemaChatView').props.textScale, 0.9);
   preferences.textSize = '보통';
+  assert.ok(find(renderScreen(), 'CinemaChatView'));
+  assert.equal(savedModes.get('chat-view-mode:7:12'), 'cinema');
   actions = find(renderScreen(), 'AppHeader').props.rightActions;
-  assert.deepEqual(actions.map(action => action.icon), ['chat', 'search', 'settings']);
+  assert.deepEqual(actions.map(action => action.icon), ['chat', 'search', 'more-vertical']);
   assert.equal(actions[0].accessibilityLabel, '채팅 버전으로 전환');
   actions[1].onPress();
   assert.equal(find(renderScreen(), 'ChatSearchModal').props.visible, true);
   find(renderScreen(), 'ChatSearchModal').props.onClose();
   actions[2].onPress();
-  assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: 'komi' }]]);
+  const cinemaBgm = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(cinemaBgm.props.characterId, 'komi');
+  assert.equal(cinemaBgm.props.menuVisible, true);
+  cinemaBgm.props.onCloseMenu();
+  cinemaBgm.props.onOpenRoomSettings();
+  assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: '12' }]]);
   actions[0].onPress();
+  assert.equal(savedModes.get('chat-view-mode:7:12'), 'chat');
   assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(message => message.id), beforeSwitch);
   console.log('Send UI checks passed: first-only concurrency, rejection draft, busy notice, unlock. Hook harness; no device rendering.');
 }

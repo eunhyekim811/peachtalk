@@ -174,6 +174,7 @@ public class ChatService {
 
     private static SendMessageResponse toResponse(String clientMessageId, Long characterId,
                                                   Message userMessage, Message aiMessage, int remainingQuota) {
+        // 음성 상태는 none: 방금 만든 답변이라 아직 음성을 요청할 수 없다 (재시도 응답의 답변도 앱이 ID를 처음 받는 시점이다)
         return new SendMessageResponse(
                 clientMessageId,
                 ChatMessageResponse.from(userMessage, characterId),

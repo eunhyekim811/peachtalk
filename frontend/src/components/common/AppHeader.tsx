@@ -18,6 +18,7 @@ interface HeaderAction {
 
 interface AppHeaderProps {
   title?: string;
+  titleAccessory?: React.ReactNode;
   subtitle?: string;
   subtitleColor?: string;
   leading?: React.ReactNode;
@@ -33,6 +34,7 @@ interface AppHeaderProps {
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
   title,
+  titleAccessory,
   subtitle,
   subtitleColor = colors.textSecondary,
   leading,
@@ -73,12 +75,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {leading && <View style={styles.leading}>{leading}</View>}
         {title && (
           <View style={styles.titleContainer}>
-            <Text
-              style={[styles.title, { color: textColor }]}
-              numberOfLines={1}
-            >
-              {title}
-            </Text>
+            <View style={styles.titleRow}>
+              <Text
+                style={[styles.title, { color: textColor }]}
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+              {titleAccessory}
+            </View>
             {subtitle && (
               <Text style={[styles.subtitle, { color: subtitleColor }]} numberOfLines={1}>
                 {subtitle}
@@ -155,8 +160,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   leading: { marginRight: spacing.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center' },
   title: {
     textAlign: 'left',
+    flexShrink: 1,
     fontSize: fontSize.title,
     fontWeight: fontWeight.bold,
     letterSpacing: -0.3,

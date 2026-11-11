@@ -6,6 +6,13 @@ export type MessageDeliveryStatus = 'sending' | 'sent' | 'failed';
 
 export type VoiceAudioState = 'none' | 'generating' | 'ready' | 'failed';
 
+// 음성 재생 소스 (S15P31C109-328). expo-audio의 AudioSource 객체 형태 그대로 넘긴다
+// 서버 음성 파일 API(VOICE-3)는 로그인이 필요해서 Authorization 헤더를 함께 보낸다
+export interface VoiceAudioSource {
+  uri: string;
+  headers?: Record<string, string>;
+}
+
 export interface ChatMessage {
   id: string;                         // 고유 messageId (검색 및 이동 기준)
   characterId: CharacterId;           // 캐릭터 식별자 (ayaa | komi | niah)

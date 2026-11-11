@@ -27,6 +27,30 @@ class FakeImageStorageTest {
     }
 
     @Test
+    void read_returnsUploadedContentAndType() throws Exception {
+        FakeImageStorage storage = new FakeImageStorage("https://cdn.example.com");
+        storage.upload(KEY, png);
+
+        StoredImage image = storage.read(KEY).orElseThrow();
+
+        try (var content = image.content()) {
+            assertThat(content.readAllBytes()).isEqualTo(png.content());
+        }
+        assertThat(image.contentType()).isEqualTo("image/png");
+        assertThat(image.contentLength()).isEqualTo(png.size());
+    }
+
+    @Test
+    void read_missingOrDeletedKey_isEmpty() {
+        FakeImageStorage storage = new FakeImageStorage("https://cdn.example.com");
+        assertThat(storage.read(KEY)).isEmpty();
+
+        storage.upload(KEY, png);
+        storage.delete(KEY);
+        assertThat(storage.read(KEY)).isEmpty();
+    }
+
+    @Test
     void toUrl_joinsBaseUrlAndKey_withOrWithoutTrailingSlash() {
         assertThat(new FakeImageStorage("https://cdn.example.com").toUrl(KEY))
                 .isEqualTo("https://cdn.example.com/members/1/profile-ab12cd34.png");

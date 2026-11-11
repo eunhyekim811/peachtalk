@@ -38,13 +38,14 @@ backend/
 
 | 항목 | 값 |
 | --- | --- |
-| 의존성 | `peachtalk-common`, `spring-boot-starter-batch` + `spring-boot-batch-jdbc`(메타 테이블을 DB에 두는 JDBC 저장소. Boot 4.1부터 starter에서 빠져 따로 넣는다), Redis |
+| 의존성 | `peachtalk-common`, `spring-boot-starter-batch` + `spring-boot-batch-jdbc`(메타 테이블을 DB에 두는 JDBC 저장소. Boot 4.1부터 starter에서 빠져 따로 넣는다), Redis, `firebase-admin`(FCM 푸시, 280) |
 | 잡 실행 기록 | Spring Batch 메타 테이블(`BATCH_JOB_INSTANCE` 등)을 **`batch` 스키마**에 둔다. `public`은 메인 API의 Flyway가, `ai`는 AI 서비스가 소유하므로 섞지 않는다 |
 | 메타 테이블 생성 | 서버가 뜰 때 `batch/src/main/resources/db/batch/schema-postgresql.sql`을 실행한다 (Spring Batch 원본 스크립트에 `CREATE SCHEMA`와 `batch.` 접두사를 붙인 복사본). Boot는 `table-prefix`를 스크립트에 반영해 주지 않아서 복사본이 필요하다 |
-| 잡 등록·실행 | 스캔 잡 `proactiveScanJob`(278): 매시간 정각(`peachtalk.proactive.scan-cron`) `ProactiveScanScheduler`가 실행 시각을 `runAt` 파라미터로 넣어 띄운다. Reader(SQL로 대상 대화방 조회) → Processor(`SendTimeRule`로 보낼 시각 계산) → Writer(`proactive_plans`에 저장). 발송 잡 `proactiveSendJob`(279): 매분(`send-cron`) `ProactiveSendScheduler`가 "시각 지난 PLANNED 있나"만 보고 있을 때만 띄운다. Tasklet이 계획을 하나씩 잠금(`chat:lock`) → FastAPI `POST /proactive` → ASSISTANT 메시지 저장(SENT) / SKIPPED / CANCELED. 서버는 스케줄러 스레드 덕에 종료하지 않고 상주한다 |
-| 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
+| 잡 등록·실행 | 스캔 잡 `proactiveScanJob`(278): 매시간 정각(`peachtalk.proactive.scan-cron`) `ProactiveScanScheduler`가 실행 시각을 `runAt` 파라미터로 넣어 띄운다. 스텝 2개: ① 일정 스텝 `scheduleScanStep`(321, Tasklet): 대상 대화방마다 FastAPI `GET /memory/schedules`로 일정을 읽어 당일 아침(이른 일정은 전날 저녁)에 보낼 SCHEDULE 계획 저장 ② IDLE 스텝 `scanStep`: Reader(SQL로 대상 대화방 조회) → Processor(`SendTimeRule`로 보낼 시각 계산) → Writer(`proactive_plans`에 저장). 일정 스텝이 실패해도 IDLE 스텝은 돈다. 발송 잡 `proactiveSendJob`(279): 매분(`send-cron`) `ProactiveSendScheduler`가 "시각 지난 PLANNED 있나"만 보고 있을 때만 띄운다. Tasklet이 계획을 하나씩 잠금(`chat:lock`) → FastAPI `POST /proactive` → ASSISTANT 메시지 저장(SENT) / SKIPPED / CANCELED → SENT면 커밋 뒤 FCM 푸시(280, `ProactivePushService`). 서버는 스케줄러 스레드 덕에 종료하지 않고 상주한다 |
+| 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). 일정 기반(321): `schedule-morning-time`(09:00)·`schedule-evening-time`(20:00)·`schedule-plan-ahead`(2h, 보낼 시각이 이 안에 들어온 일정만 계획)·`schedule-recent-days`(30, 최근 대화한 방만 조회)·`fake-schedule-days-ahead`(fake 일정: 비우면 없음, 0 오늘, 1 내일), 일정 조회 클라이언트 `peachtalk.ai.schedule-client`(`.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름)·`schedules-path`. FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
+| 푸시 설정 | `peachtalk.push.client`(`.env`의 `PUSH_CLIENT`): `fake`(기본. 보내지 않고 로그만) / `fcm`(Firebase Admin SDK로 실제 발송). `fcm`이면 `FCM_SERVICE_ACCOUNT_FILE`에 Firebase 서비스 계정 키(JSON) 절대 경로가 필요하고, 비어 있으면 서버가 뜨지 않는다. 키 파일은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다. 기기 토큰은 `public.push_tokens`(V16, 메인 API가 등록·삭제), "새 메시지 수신 알림"은 `members.push_enabled`(V16). 설계는 [docs/proactive-message.md](docs/proactive-message.md) 10절 |
 | Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다. Redis가 없으면 그 계획은 실패한다 |
-| Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다 |
+| Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다. 서버 실행에 필요한 설정·권한·주의사항은 [docs/batch-server-handoff.md](docs/batch-server-handoff.md) (인프라 인수 자료, S15P31C109-152·330) |
 
 로컬 기동 (DB는 메인 API를 먼저 한 번 띄워 `public` 테이블이 있어야 한다. 배치는 엔티티와 테이블이 맞는지 검사만 한다):
 
@@ -68,12 +69,14 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 ./mvnw -pl batch -am -DskipTests package
 # 스캔: 대상 대화방 → proactive_plans에 PLANNED
 java -jar batch/target/peachtalk-batch-0.0.1-SNAPSHOT.jar --spring.batch.job.enabled=true --spring.batch.job.name=proactiveScanJob --peachtalk.proactive.scan-cron=- --peachtalk.proactive.send-cron=- runAt=2026-11-09T10:00
+# 일정 기반 계획까지 보려면 가짜 일정을 켠다: 위 명령에 --peachtalk.proactive.fake-schedule-days-ahead=0 (오늘 일정) 추가.
+# 최근 30일 안에 대화한 방마다 SCHEDULE 계획이 생긴다 (09:00 전이면 09:00, 지났으면 지금. 23시 이후엔 안 생긴다)
 # 발송: 시각 지난 PLANNED → FastAPI(기본 fake) → messages에 ASSISTANT 저장. Redis 필요
 java -jar batch/target/peachtalk-batch-0.0.1-SNAPSHOT.jar --spring.batch.job.enabled=true --spring.batch.job.name=proactiveSendJob --peachtalk.proactive.scan-cron=- --peachtalk.proactive.send-cron=- runAt=2026-11-09T10:01
-docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c 'SELECT id, conversation_id, status, send_at, sent_message_id FROM proactive_plans'
+docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c 'SELECT id, conversation_id, status, trigger_type, schedule_id, schedule_version, send_at, sent_message_id FROM proactive_plans'
 ```
 
-테스트: `./mvnw -pl batch test` (DB·Redis 필요). `SendTimeRuleTest`(규칙)·`ProactiveSendServiceTest`(발송 상태 전이, Mockito)는 순수 단위 테스트라 DB 없이 돈다. 테스트 중 스캔·발송 cron은 surefire 설정으로 꺼 둔다.
+테스트: `./mvnw -pl batch test` (DB·Redis 필요). `SendTimeRuleTest`(규칙)·`ProactiveSendServiceTest`(발송 상태 전이, Mockito)·`ProactivePushServiceTest`(커밋 뒤 푸시, Mockito)·`ScheduleSendTimeRuleTest`·`SchedulePlanServiceTest`·`FastApiScheduleClientTest`(일정 기반, 321)는 순수 단위 테스트라 DB 없이 돈다. `ScheduleScanTargetQueryTest`는 대상 SQL을 실제 DB로 확인한다 (넣은 행은 되돌린다). 테스트 중 스캔·발송 cron은 surefire 설정으로 꺼 둔다.
 
 테스트 `PeachtalkBatchApplicationTests`도 같은 것을 확인한다 (`./mvnw -pl batch test`, DB 실행 중이어야 한다).
 
@@ -87,7 +90,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 ```text
 com.peachfive.peachtalk
 ├── PeachtalkApplication.java
-├── common/          공용. config(설정 클래스) · exception(공통 오류 처리) · response(공통 응답 규격) · security(JWT 인증) · storage(이미지 저장소 fake/S3)
+├── common/          공용. config(설정 클래스) · controller(여러 기능이 같이 쓰는 API. 이미지 조회) · exception(공통 오류 처리) · response(공통 응답 규격) · security(JWT 인증) · storage(이미지 저장소 fake/S3) · mail(메일 발송 fake/SMTP)
 ├── user/            회원·인증 (김은혜)                      ...
 ├── subscription/    플랜·구독·결제·저장 카드 (김은혜). config(빌링키 암호화)·exception을 추가로 둠
 ├── character/       캐릭터·페르소나 조회 (관리자가 등록, 채팅이 읽음)   ...
@@ -99,7 +102,8 @@ com.peachfive.peachtalk
 │   ├── entity/Message.java
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
-└── admin/           관리자 API (오양호, 예정)              ...
+├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
+└── admin/           관리자 API (오양호, 예정). 주소는 /admin/...로 시작 (아래 "관리자 API")   ...
 ```
 
 각 기능 패키지 안은 아래 다섯 하위 패키지로 나누고, 처음엔 필요한 것만 만들고 파일이 생길 때 추가한다. 기능 전용 설정·예외가 필요하면 `config`·`exception`을 더 둔다 (`subscription/` 참고).
@@ -116,6 +120,78 @@ com.peachfive.peachtalk
 
 오류는 `{"code", "message"}` 두 필드로 응답한다 (앱·FastAPI와 합의, S15P31C109-105). 기능 코드는 `throw new BusinessException(ErrorCode.X)`만 하고, 응답 변환은 `common/exception/GlobalExceptionHandler`가 맡는다. 새 오류는 `ErrorCode`에 대문자 스네이크 케이스로 한 줄 추가한다.
 
+## 관리자 API
+
+관리자(`members.role = 'ADMIN'`)만 부를 수 있는 API다 (권한 설정 S15P31C109-329).
+
+**컨트롤러 규칙**: 주소를 `/admin/...`로 시작하면(context-path 포함 `/api/admin/...`) 따로 설정하지 않아도 관리자 전용이 된다. 컨트롤러에 권한 확인 코드를 넣지 않는다.
+
+- `SecurityConfig`: 경로 `/admin/**`(`ADMIN_PATH_PATTERN`)는 토큰의 역할이 ADMIN이어야 통과한다.
+- `common/security/AdminAccessInterceptor`(`WebMvcConfig`에서 같은 경로로 등록): 요청마다 DB의 회원 상태와 역할을 다시 확인한다 (`MemberAccessChecker.checkAdmin`). 토큰의 역할은 Access 만료(최대 30분)까지 남기 때문에, 권한을 회수하거나 탈퇴·이용 제한하면 바로 막히도록 DB를 본다.
+
+| 상황 | 응답 |
+| --- | --- |
+| 토큰 없음·잘못됨 / 만료 | 401 `UNAUTHORIZED` / `ACCESS_TOKEN_EXPIRED` (다른 API와 같다) |
+| 탈퇴한 관리자 | 401 `UNAUTHORIZED` |
+| 이용 제한된 관리자 | 403 `MEMBER_SUSPENDED` |
+| 관리자가 아님 (토큰 또는 DB의 역할이 MEMBER) | 403 `ADMIN_REQUIRED` |
+
+관리자 토큰으로도 일반 회원 API(`/members/me` 등)는 지금처럼 쓸 수 있다.
+
+**관리자 계정 만들기**: 가입 API로는 MEMBER만 생긴다. 로컬·서버 모두 앱(또는 가입 API)으로 가입한 뒤 DB에서 역할을 바꾼다. 비밀번호가 들어가는 시드 계정은 Flyway에 넣지 않는다.
+
+```bash
+# 로컬 (저장소 최상위 폴더). 서버는 서버 DB에 접속해 같은 SQL을 실행한다
+docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c "UPDATE members SET role = 'ADMIN' WHERE email = '관리자이메일@example.com'"
+```
+
+바꾼 뒤에는 **다시 로그인**해야 한다. 이미 받은 토큰에는 MEMBER가 남아 있어 관리자 API가 403이다. 권한을 회수할 때는 `role = 'MEMBER'`로 바꾸면 기존 토큰으로도 바로 막힌다.
+
+## 비밀번호 재설정
+
+비밀번호를 잊은 회원이 로그인 없이 메일로 받은 6자리 인증 코드로 비밀번호를 바꾼다 (S15P31C109-112). 두 API 모두 `SecurityConfig`의 공개 주소다.
+
+1. `POST /api/auth/password-reset/request` `{ email }` → 항상 204. 정상 회원에게만 코드 메일을 보낸다
+2. `POST /api/auth/password-reset/confirm` `{ email, code, newPassword }` → 204. 토큰은 주지 않는다 (앱은 로그인 화면으로)
+
+- 코드는 Redis에만 둔다 (`user/service/PasswordResetCodeService`). DB 테이블은 없다
+  - 10분 유효, 한 번 쓰면 사라짐, 새로 받으면 이전 코드는 못 씀, 5번 틀리면 맞는 코드도 거부
+  - 키에는 이메일 해시, 값에는 코드 해시만 넣는다 (메일 주소·코드 원문을 저장하지 않음)
+- 같은 이메일로 60초에 한 번, 하루(한국 시간) 5번까지 요청할 수 있다. 가입 여부와 상관없이 똑같이 센다
+- 가입되지 않은 이메일, 탈퇴·이용 제한 회원도 요청 응답은 같다 (204, 메일만 안 감). 계정이 있는지 드러나지 않게
+- 메일은 응답 뒤 전용 스레드(`PasswordResetMailSender`)에서 보낸다. 보내지 못해도 응답은 바뀌지 않고 서버 로그에 `memberId`로 남는다
+- 재설정하면 그 회원의 모든 기기 Refresh Token을 지운다 (다른 기기도 다시 로그인). 이미 받은 Access Token은 만료(최대 30분)까지 남는다
+- 유효시간·횟수는 `application.properties`의 `peachtalk.password-reset.*`로 바꾼다
+
+| 상황 | 응답 |
+| --- | --- |
+| 이메일·코드·비밀번호 형식 오류 | 400 `VALIDATION_FAILED` (코드는 소모되지 않음) |
+| 코드가 틀림·만료·이미 씀·5번 틀림, 가입되지 않은 이메일 | 400 `INVALID_RESET_CODE` |
+| 같은 이메일로 너무 자주 요청 | 429 `PASSWORD_RESET_TOO_MANY_REQUESTS` |
+| Redis 장애 | 503 `SERVICE_UNAVAILABLE` |
+
+**메일 발송**: `common/mail/EmailSender`를 쓰고, 실제 수단은 `MAIL_CLIENT`로 고른다.
+
+| `MAIL_CLIENT` | 동작 |
+| --- | --- |
+| `fake` (기본) | 보내지 않고 서버 로그에 본문(인증 코드)을 남긴다. 로컬 개발·테스트용 |
+| `smtp` | `MAIL_HOST`·`MAIL_PORT`(기본 Gmail `smtp.gmail.com:587`)로 실제 발송. `MAIL_USERNAME`·`MAIL_PASSWORD`·`MAIL_FROM`이 비어 있으면 앱이 시작하지 않는다 |
+
+Gmail은 구글 계정에 2단계 인증을 켜고 [앱 비밀번호](https://myaccount.google.com/apppasswords)(16자리, 공백 없이)를 `MAIL_PASSWORD`에 넣는다. `MAIL_USERNAME`·`MAIL_FROM`은 그 Gmail 주소로 똑같이 둔다. 서버에서는 반드시 `smtp`로 둔다 (`fake`면 메일이 안 가고 코드가 서버 로그에 남는다).
+
+- 로컬 `api/.env`를 `smtp`로 두면 `./mvnw test`도 진짜 메일을 보내려 한다. 테스트할 때는 `MAIL_CLIENT=fake ./mvnw test`처럼 덮어쓴다
+- 일부 학교·회사 메일 서버는 Gmail에서 보낸 자동 메일을 받지 않거나 스팸으로 보낸다 (jbnu.ac.kr 미수신 확인, gmail.com은 수신 확인)
+- 다른 발송 수단(SES 등)은 `EmailSender` 구현체를 추가하고 `MAIL_CLIENT` 값을 하나 늘리면 된다
+
+## 이미지 저장소
+
+S3 버킷은 비공개다. DB에는 키(예: `members/1/profile-ab12cd34.png`)만 저장하고, 앱에 내보내는 주소는 `STORAGE_BASE_URL` + 키 = 이미지 조회 API `GET /api/images/{키}`다 (S15P31C109-207). 앱은 이 주소를 로그인 토큰과 함께 불러야 이미지를 받는다.
+
+- 조회 API(`common/controller/ImageController`)는 키 앞부분을 보고 맞는 `ImageAccessPolicy`에 볼 권한을 묻는다. 맞는 규칙이 없거나 권한이 없으면 404다 (남의 이미지가 있는지도 알려 주지 않음).
+- 지금 규칙은 `members/`(본인 프로필·배경만, `user/service/MemberImageAccessPolicy`) 하나다. 다른 비공개 이미지를 추가할 때는 Spring에 그 경로의 S3 권한을 받고, `ImageAccessPolicy` 구현체를 하나 만들고, DB에 키를 저장하면 된다.
+- 키는 이미지를 바꿀 때마다 새로 만들어 내용이 바뀌지 않으므로 응답은 `Cache-Control: private, max-age=31536000, immutable`이다.
+- AI 답변 음성 WAV(`chat-audio/{characterId}/{messageId}.wav`)도 같은 저장소(`ImageStorage`)에 있다. FastAPI가 저장하고, Spring은 이미지 조회 API가 아니라 음성 API(`GET /api/chats/{characterId}/messages/{messageId}/voice/audio`, `voice/`)로 읽어 전달한다 (S15P31C109-315). 서버의 Spring에는 `chat-audio/*` 읽기 권한이 필요하다.
+
 ## 환경변수
 
-이름과 설명은 [api/.env.example](api/.env.example)에 있다 (`api/.env`로 복사). 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`, 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다.
+이름과 설명은 [api/.env.example](api/.env.example)에 있다 (`api/.env`로 복사). 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`(음성 합성은 `AI_TTS_CLIENT=fastapi`도), 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다. 비밀번호 재설정 메일을 실제로 보내려면 `MAIL_CLIENT=smtp`와 `MAIL_USERNAME`·`MAIL_PASSWORD`·`MAIL_FROM`이 필요하다 (위 "비밀번호 재설정").

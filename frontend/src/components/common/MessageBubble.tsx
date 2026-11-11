@@ -1,6 +1,7 @@
 import { Text } from './AppText';
 import React from 'react';
 import {
+  ActivityIndicator,
   View,
   StyleSheet,
   TouchableOpacity,
@@ -26,7 +27,43 @@ interface MessageBubbleProps {
   isPending?: boolean;
   isReplyDelayed?: boolean;
   textScale?: number;
+  showVoice?: boolean;        // AI 답변의 음성 버튼을 보일지 (차단 안내처럼 서버 답변이 아닌 말풍선은 false)
+  isVoicePlaying?: boolean;   // 이 답변의 음성이 지금 재생 중인지 (재생기는 대화방 화면이 가진다)
 }
+
+/**
+ * AI 답변 음성 버튼 (S15P31C109-328). 말풍선 밖 우측 하단, 시간 위에 아이콘만 둔다.
+ * 상태마다 모양을 다르게 해서 글자 없이 구분한다 (화면 디자인은 313에서 다듬는다)
+ *   none       회색 스피커          아직 만들지 않음. 누르면 만든다 (오늘 음성 한도 1회)
+ *   generating 분홍 로딩, 누를 수 없음 만드는 중
+ *   ready      분홍 배경 + 스피커    바로 재생 (다시 들어도 한도를 쓰지 않음)
+ *   재생 중     분홍 배경 + 일시정지  누르면 멈춘다
+ *   failed     빨간 다시 시도 화살표 누르면 다시 만든다
+ */
+const VoiceButton: React.FC<{ message: ChatMessage; isPlaying: boolean; onPress: () => void }> = ({ message, isPlaying, onPress }) => {
+  const state = message.voiceState;
+  const label = isPlaying ? '음성 재생 멈추기'
+    : state === 'generating' ? '음성 준비 중'
+    : state === 'failed' ? '음성 다시 시도'
+    : '음성 듣기';
+  return (
+    <TouchableOpacity
+      style={[styles.voiceButton, (state === 'ready' || isPlaying) && styles.voiceButtonReady]}
+      onPress={onPress}
+      disabled={state === 'generating'}
+      hitSlop={8}
+      activeOpacity={0.6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ busy: state === 'generating', disabled: state === 'generating' }}
+    >
+      {state === 'generating' ? <ActivityIndicator size="small" color={colors.peachPrimary} />
+        : isPlaying ? <Icon name="pause" size={14} color={colors.peachPrimary} />
+        : state === 'failed' ? <Icon name="refresh" size={16} color={colors.error} />
+        : <Icon name="volume" size={16} color={state === 'ready' ? colors.peachPrimary : colors.textSecondary} />}
+    </TouchableOpacity>
+  );
+};
 
 const formatBubbleTime = (isoString: string): string => {
   try {
@@ -52,6 +89,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   isPending = false,
   isReplyDelayed = false,
   textScale = 1,
+  showVoice = true,
+  isVoicePlaying = false,
 }) => {
   const isAi = message.sender === 'ai';
   const { width } = useWindowDimensions();
@@ -183,6 +222,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           {/* AI 메시지 타임스탬프 (우측) */}
           {isAi && !isPending && (
             <View style={styles.aiMetaContainer}>
+              {showVoice && onPlayAudio && <VoiceButton message={message} isPlaying={isVoicePlaying} onPress={() => onPlayAudio(message)} />}
               <Text style={styles.timeText}>{timeText}</Text>
             </View>
           )}
@@ -271,6 +311,18 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     marginLeft: spacing.xs,
     marginBottom: 2,
+  },
+  // 시간 위 음성 아이콘 버튼 (VoiceButton)
+  voiceButton: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  voiceButtonReady: {
+    backgroundColor: colors.peachLight,
   },
   userMetaContainer: {
     flexShrink: 0,

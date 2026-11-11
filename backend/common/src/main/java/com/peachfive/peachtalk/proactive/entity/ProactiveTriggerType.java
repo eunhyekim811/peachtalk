@@ -4,6 +4,6 @@ package com.peachfive.peachtalk.proactive.entity;
 public enum ProactiveTriggerType {
     /** 마지막 대화 뒤 일정 시간 경과 */
     IDLE,
-    /** 일정 기반 (81번 연동 예비. 아직 만들지 않는다) */
+    /** 일정 기반 (321). 사용자가 말한 일정 당일 아침(이른 일정은 전날 저녁)에 말을 건다. schedule_id·schedule_version이 채워진다 */
     SCHEDULE
 }

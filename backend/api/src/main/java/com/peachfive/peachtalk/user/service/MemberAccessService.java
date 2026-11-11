@@ -4,6 +4,7 @@ import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import com.peachfive.peachtalk.user.entity.Member;
+import com.peachfive.peachtalk.user.entity.MemberRole;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,14 @@ public class MemberAccessService implements MemberAccessChecker {
         return memberRepository.findById(memberId)
                 .filter(member -> !member.isWithdrawn() && !member.isSuspended())
                 .isPresent();
+    }
+
+    @Override
+    public void checkAdmin(Long memberId) {
+        Member member = getUsableMember(memberId);
+        if (member.getRole() != MemberRole.ADMIN) {
+            throw new BusinessException(ErrorCode.ADMIN_REQUIRED);
+        }
     }
 
     // 쓸 수 있는 회원을 돌려준다

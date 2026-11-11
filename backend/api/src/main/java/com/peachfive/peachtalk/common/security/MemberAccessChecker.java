@@ -16,4 +16,9 @@ public interface MemberAccessChecker {
     // checkUsable과 같은 기준으로 판단하되 예외 대신 결과만 돌려준다 (없음·탈퇴·이용 제한이면 false)
     // 요청한 회원이 없는 곳(자동 갱신 스케줄러 등)에서 "이 회원에게 계속 서비스할지"를 정할 때 쓴다
     boolean isUsable(Long memberId);
+
+    // 관리자 API를 쓸 수 있는지 확인한다 (S15P31C109-329). checkUsable 기준을 먼저 적용하고, DB의 role이 ADMIN인지 본다
+    // - 없음·탈퇴: 401 UNAUTHORIZED / 이용 제한: 403 MEMBER_SUSPENDED / 관리자 아님: 403 ADMIN_REQUIRED
+    // 토큰의 역할은 Access 만료(최대 30분)까지 남으므로, 권한을 회수하면 바로 막히도록 요청마다 DB를 다시 본다
+    void checkAdmin(Long memberId);
 }

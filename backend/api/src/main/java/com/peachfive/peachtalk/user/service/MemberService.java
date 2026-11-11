@@ -12,6 +12,7 @@ import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.entity.MemberImageType;
 import com.peachfive.peachtalk.user.entity.MemberStatus;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
+import com.peachfive.peachtalk.user.repository.PushTokenRepository;
 import java.time.OffsetDateTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,13 +39,14 @@ public class MemberService {
     private final MemberAccessService memberAccessService;
     private final SubscriptionWithdrawalService subscriptionWithdrawalService;
     private final AiGuardrailClient aiGuardrailClient;
+    private final PushTokenRepository pushTokenRepository;
 
     public MemberService(MemberRepository memberRepository, SubscriptionService subscriptionService,
                          MemberImageService memberImageService, PasswordEncoder passwordEncoder,
                          RefreshTokenService refreshTokenService, AiMemberEventClient aiMemberEventClient,
                          MemberAccessService memberAccessService,
                          SubscriptionWithdrawalService subscriptionWithdrawalService,
-                         AiGuardrailClient aiGuardrailClient) {
+                         AiGuardrailClient aiGuardrailClient, PushTokenRepository pushTokenRepository) {
         this.memberRepository = memberRepository;
         this.subscriptionService = subscriptionService;
         this.memberImageService = memberImageService;
@@ -54,6 +56,7 @@ public class MemberService {
         this.memberAccessService = memberAccessService;
         this.subscriptionWithdrawalService = subscriptionWithdrawalService;
         this.aiGuardrailClient = aiGuardrailClient;
+        this.pushTokenRepository = pushTokenRepository;
     }
 
     // AUTH-5 내 정보 조회
@@ -101,7 +104,8 @@ public class MemberService {
     //          → 유료 구독 확인(미확인 409 ACTIVE_SUBSCRIPTION_NOT_CONFIRMED)
     //  - 이용 제한 회원도 탈퇴할 수 있다
     //  - 비밀번호를 먼저 보는 이유: 본인 확인 전에는 구독 여부를 알려 주지 않는다
-    // 트랜잭션 안: 자동 갱신 계약 종료(WITHDRAWN), 상태·탈퇴 시각·사유 저장, 이미지 키 비우기
+    // 트랜잭션 안: 자동 갱신 계약 종료(WITHDRAWN), 상태·탈퇴 시각·사유 저장, 이미지 키 비우기, 기기 토큰(푸시) 전부 삭제
+    //  - 기기 토큰은 DB 행이라 커밋 후가 아니라 트랜잭션 안에서 지운다 (409로 끝나면 같이 롤백된다. S15P31C109-280)
     //  - 계약 종료는 비밀번호 확인 직후, 유료 구독 확인보다 먼저 한다
     //    회원 결제 행(payment_customers)을 잠그므로 구독 시작이 진행 중이면 끝날 때까지 기다린 뒤 구독 여부를 본다
     //    → 방금 시작된 유료 구독도 확인(409) 대상이 된다. 409로 끝나면 계약 종료도 함께 롤백된다
@@ -124,6 +128,7 @@ public class MemberService {
         memberImageService.apply(member, MemberImageType.BACKGROUND, null, true);
         member.withdraw(request.reason());
         memberRepository.saveAndFlush(member);
+        pushTokenRepository.deleteAllByMemberId(memberId);
 
         afterCommit(memberId, member.getWithdrawnAt());
     }

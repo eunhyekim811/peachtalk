@@ -4,6 +4,8 @@ import { ActivityIndicator, Modal, ScrollView, StyleSheet, TouchableOpacity, Vie
 import { usePreventRemove } from '@react-navigation/native';
 import type { PaymentOrder, PlanTier, SavedCard, SubscriptionPlan } from '../../types/subscription';
 import { useApp } from '../../state/AppContext';
+import { useNotice } from '../../state/NoticeContext';
+import { showNotice } from '../../state/noticeStore';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { describeCardDeleteError, describeSubscribeError, subscriptionService } from '../../services/subscriptionService';
 import { TOSS_CLIENT_KEY } from '../../services/apiConfig';
@@ -27,6 +29,9 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
   const navigation = useNavigation();
   const { params } = useRoute<{ planCode: PlanTier }>();
   const { setCurrentPlan } = useApp();
+  // 결과 안내는 앱 맨 위의 안내창으로 띄운다. 안내 직후 화면을 떠나도 남아 있다 (S15P31C109-307)
+  // 가벼운 안내(처리 중·삭제함)는 짧은 안내 showNotice로 띄운다
+  const notice = useNotice();
   const [plan, setPlan] = useState<SubscriptionPlan | null>(null);
   const [cards, setCards] = useState<SavedCard[]>([]);
   const [selectedCard, setSelectedCard] = useState<string | null>(null);
@@ -45,7 +50,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
   const paymentLock = useRef(false);
 
   // 결제 처리 중(등록창·구독 시작 대기)에는 뒤로가기·제스처로 화면을 떠나지 않게 한다
-  usePreventRemove(isProcessing, () => alert('결제를 처리하는 중이에요. 잠시만 기다려 주세요.'));
+  usePreventRemove(isProcessing, () => showNotice('결제를 처리하는 중이에요. 잠시만 기다려 주세요.'));
 
   // isProcessing이 false로 반영된 뒤에 나가야 위의 뒤로가기 막기에 걸리지 않는다
   useEffect(() => {
@@ -81,7 +86,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
     clearPaymentPending();
     setCurrentPlan(planCode);
     finishPayment();
-    alert(message);
+    void notice.alert(message);
     setShouldLeave(true);
   };
 
@@ -89,7 +94,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
     const { kind, message } = describeSubscribeError(failure);
     finishPayment();
     if (kind === 'pending') { markPaymentPending(); setIsPaymentPending(true); }
-    alert(message);
+    void notice.alert(message);
     // 결과를 모르거나 이미 구독 중이면 구독 화면에서 상태를 확인하게 돌려보낸다
     if (kind === 'pending' || kind === 'alreadySubscribed') setShouldLeave(true);
   };
@@ -124,7 +129,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
     const order = billingOrder;
     setBillingOrder(null);
     if (!order || result.type === 'cancel') { finishPayment(); return; }
-    if (result.type === 'fail') { finishPayment(); alert(result.message); return; }
+    if (result.type === 'fail') { finishPayment(); void notice.alert(result.message); return; }
     try {
       const subscription = await subscriptionService.subscribeWithNewCard(order, result.authKey);
       completeSubscription(subscription.planCode, `${order.orderName} 구독이 시작되었습니다. 등록한 카드는 다음 결제에도 쓸 수 있어요.`);
@@ -148,7 +153,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
     try {
       await subscriptionService.deleteCard(card.cardId);
       setCardToDelete(null);
-      alert(`${card.company} ${card.maskedNumber} 카드를 삭제했어요.`);
+      showNotice(`${card.company} ${card.maskedNumber} 카드를 삭제했어요.`, { kind: 'success' });
       // 삭제는 끝났으므로 목록 갱신이 실패해도 삭제한 카드만 화면에서 뺀다
       await reloadCards().catch(() => {
         setCards((current) => current.filter((item) => item.cardId !== card.cardId));
@@ -157,7 +162,7 @@ export const SubscriptionCheckoutScreen: React.FC = () => {
     } catch (failure) {
       const { message, shouldReload } = describeCardDeleteError(failure);
       setCardToDelete(null);
-      alert(message);
+      void notice.alert(message);
       if (shouldReload) await reloadCards().catch(() => {});
     } finally {
       setIsDeletingCard(false);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -25,6 +25,7 @@ import { NotificationSettingsScreen } from '../screens/settings/NotificationSett
 import { PaymentHistoryScreen } from '../screens/more/PaymentHistoryScreen';
 import { NoticesScreen } from '../screens/more/NoticesScreen';
 import { CustomerSupportScreen } from '../screens/more/CustomerSupportScreen';
+import { setOpenChatListener, takePendingChat } from '../services/pushService';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
@@ -68,12 +69,26 @@ function MainTabs() {
 }
 
 export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string | undefined) => void }) {
-  const { isAuthenticated } = useApp();
+  const { isAuthenticated, characters } = useApp();
+
+  // 알림을 눌러 연 채팅방으로 이동한다 (S15P31C109-280). 로그인 전이면 꺼내지 않고 남겨 두었다가 로그인 뒤 이동한다.
+  // 이 화면은 캐릭터 목록을 받은 뒤에만 그려지므로, 목록에 없는 캐릭터(삭제 등)는 버린다
+  const openPendingChat = useCallback(() => {
+    if (!isAuthenticated || !navigationRef.isReady()) return;
+    const characterId = takePendingChat();
+    if (characterId && characters.some(({ id }) => id === characterId)) {
+      navigationRef.navigate('ChatRoom', { characterId });
+    }
+  }, [isAuthenticated, characters]);
+  useEffect(() => {
+    openPendingChat();
+    return setOpenChatListener(openPendingChat);
+  }, [openPendingChat]);
+
   const handleRouteChange = () => onRouteChange?.(navigationRef.getCurrentRoute()?.name);
 
   return (
-    <NavigationContainer ref={navigationRef} theme={isAuthenticated ? navigationTheme : authNavigationTheme}
-      onReady={handleRouteChange} onStateChange={handleRouteChange}>
+    <NavigationContainer ref={navigationRef} onReady={() => { openPendingChat(); handleRouteChange(); }} onStateChange={handleRouteChange} theme={isAuthenticated ? navigationTheme : authNavigationTheme}>
       <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: isAuthenticated ? colors.background : 'transparent' } }}>
         {isAuthenticated ? (
           <>

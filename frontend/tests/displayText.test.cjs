@@ -26,6 +26,7 @@ test('status bar backgrounds follow every screen and restore icon contrast on na
     react: {
       ...React,
       useCallback: callback => callback,
+      useEffect: () => {},
       useState(initial) {
         const slot = index++;
         if (!Object.hasOwn(slots, slot)) slots[slot] = initial;
@@ -39,6 +40,8 @@ test('status bar backgrounds follow every screen and restore icon contrast on na
       SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top }),
     },
     './state/AppContext': { AppProvider: 'AppProvider', useApp: () => app },
+    './state/NoticeContext': { NoticeProvider: 'NoticeProvider' },
+    './services/pushService': { pushService: { listenForNotificationOpens: () => () => {} } },
     './theme/colors': { colors },
   };
   for (const [path, component] of [

@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import type { MySubscription, PlanTier } from '../../types/subscription';
 import { describeCancelError, formatServerDate, subscriptionService } from '../../services/subscriptionService';
+import { useNotice } from '../../state/NoticeContext';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -33,6 +34,8 @@ export const MySubscriptionCard: React.FC<Props> = ({ subscription: current, pla
   const [isConfirmVisible, setIsConfirmVisible] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const cancelLock = useRef(false);
+  // 해지 결과는 앱 테마 안내창으로 띄운다 (S15P31C109-307). 아래 notice(카드 안내 문구)와 이름이 겹치지 않게 appNotice
+  const appNotice = useNotice();
 
   const handleConfirmCancel = async () => {
     if (cancelLock.current) return;
@@ -42,13 +45,13 @@ export const MySubscriptionCard: React.FC<Props> = ({ subscription: current, pla
       const cancelled = await subscriptionService.cancelSubscription();
       onChanged(cancelled);
       setIsConfirmVisible(false);
-      alert(cancelled.planCode === 'FREE'
+      void appNotice.alert(cancelled.planCode === 'FREE'
         ? '자동 갱신을 해지했어요.'
         : `자동 갱신을 해지했어요. ${formatServerDate(cancelled.expiresAt)}까지 ${planName(cancelled.planCode)} 플랜을 이용할 수 있어요.`);
     } catch (failure) {
       const { message, shouldReload } = describeCancelError(failure);
       setIsConfirmVisible(false);
-      alert(message);
+      void appNotice.alert(message);
       if (shouldReload) await onReload().catch(() => {});
     } finally {
       cancelLock.current = false;

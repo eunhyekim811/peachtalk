@@ -9,6 +9,7 @@ import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.common.security.JwtKeyConfig;
 import com.peachfive.peachtalk.common.security.JwtProperties;
 import com.peachfive.peachtalk.common.security.JwtProvider;
+import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import java.security.KeyPair;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,12 +42,26 @@ class SecurityConfigTest {
     @Autowired
     private KeyPair jwtKeyPair;
 
+    // WebMvcConfig(관리자 인터셉터)가 필요로 한다. 회원 기능은 이 테스트에서 띄우지 않으므로 가짜로 둔다
+    @MockitoBean
+    private MemberAccessChecker memberAccessChecker;
+
     // 테스트 전용 컨트롤러. 실제 서비스 코드에는 없다
     @RestController
     static class TestController {
 
         @PostMapping("/auth/login")      // 공개 주소
         String login() {
+            return "ok";
+        }
+
+        @PostMapping("/auth/password-reset/request")   // 공개 주소 (S15P31C109-112)
+        String passwordResetRequest() {
+            return "ok";
+        }
+
+        @PostMapping("/auth/password-reset/confirm")   // 공개 주소 (S15P31C109-112)
+        String passwordResetConfirm() {
             return "ok";
         }
 
@@ -87,6 +103,21 @@ class SecurityConfigTest {
     void protectedPath_withAuthenticatedUser_isAccessible() throws Exception {
         mockMvc.perform(get("/members/me"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void passwordResetPaths_areAccessible_withoutToken() throws Exception {
+        // 비밀번호를 잊은 사람이 부르므로 로그인 없이 열려 있어야 한다 (S15P31C109-112)
+        mockMvc.perform(post("/auth/password-reset/request"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/auth/password-reset/confirm"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void passwordResetPaths_withOtherMethod_areNotPublic() throws Exception {
+        mockMvc.perform(get("/auth/password-reset/request"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

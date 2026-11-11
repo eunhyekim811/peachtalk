@@ -291,6 +291,21 @@ test('chat rows show unread counts with a plus prefix and hide the badge after r
   }
 });
 
+// useAuthImageSource 대역: 실제 훅처럼 같은 주소면 같은 객체를 돌려준다 (토큰 처리는 authImage.test.cjs에서 확인)
+function authImageHook(headers) {
+  const cache = new Map();
+  const calls = [];
+  const useAuthImageSource = (uri) => {
+    calls.push(uri);
+    if (!uri) return undefined;
+    if (!cache.has(uri)) cache.set(uri, headers ? { uri, headers } : { uri });
+    return cache.get(uri);
+  };
+  return { module: { useAuthImageSource }, calls };
+}
+// Avatar는 서버 주소 이미지를 expo-image로 그린다 (Expo Go Android의 RN Image는 headers를 싣지 않음)
+const expoImage = { Image: 'RemoteImage' };
+
 test('remote portraits and user avatars show fallbacks on failure and recover when their source changes', () => {
   for (const [file, name] of [
     ['src/components/common/CharacterImage.tsx', 'CharacterImage'],
@@ -299,19 +314,45 @@ test('remote portraits and user avatars show fallbacks on failure and recover wh
     const { React, render } = hooks();
     const component = load(file, {
       react: React, 'react-native': native, '../../theme/colors': { colors }, './Icon': { Icon: 'Icon' },
-      './AppText': { Text: native.Text },
+      './AppText': { Text: native.Text }, '../../state/useAuthImageSource': authImageHook().module,
+      'expo-image': expoImage,
       '../../assets/characterImages': { characterImages: { [character.id]: 101, 'replacement-id': 102 } },
     })[name];
     const props = (data) => name === 'CharacterImage' ? { character: data } : { name: data.name, imageUrl: data.profileImageUrl, textColor: data.themeColor };
+    const image = name === 'Avatar' ? 'RemoteImage' : 'Image';
     let tree = render(component, props(character));
-    assert.equal(find(tree, 'Image').props.source.uri, character.profileImageUrl);
-    find(tree, 'Image').props.onError();
+    assert.equal(find(tree, image).props.source.uri, character.profileImageUrl);
+    find(tree, image).props.onError();
     tree = render(component, props(character));
-    assert.equal(find(tree, 'Image'), undefined);
+    assert.equal(find(tree, image), undefined);
     assert.equal(find(tree, 'Text').children[0], 'N');
     const changed = { ...character, id: 'replacement-id', profileImageUrl: 'https://images.example.test/replacement.png' };
-    assert.equal(find(render(component, props(changed)), 'Image').props.source.uri, changed.profileImageUrl);
+    assert.equal(find(render(component, props(changed)), image).props.source.uri, changed.profileImageUrl);
   }
+});
+
+test('user avatars pass the authenticated image source through and keep local sources first', () => {
+  const { React, render } = hooks();
+  const hook = authImageHook({ Authorization: 'Bearer test-access' });
+  const { Avatar } = load('src/components/common/Avatar.tsx', {
+    react: React, 'react-native': native, '../../theme/colors': { colors }, './Icon': { Icon: 'Icon' },
+    './AppText': { Text: native.Text }, '../../state/useAuthImageSource': hook.module, 'expo-image': expoImage,
+  });
+  const serverImage = 'https://api.example.test/api/images/members/17/profile-ab12cd34.png';
+  // 서버 주소 이미지는 expo-image(RemoteImage)에 헤더째 넘기고, react-native Image는 쓰지 않는다
+  const remote = render(Avatar, { name: '팬', imageUrl: serverImage });
+  assert.deepEqual(find(remote, 'RemoteImage').props.source,
+    { uri: serverImage, headers: { Authorization: 'Bearer test-access' } });
+  assert.equal(find(remote, 'Image'), undefined);
+  // 로컬 이미지(imageSource)가 있으면 서버 주소는 쓰지 않고 react-native Image로 그린다
+  const local = render(Avatar, { name: '팬', imageUrl: serverImage, imageSource: 101 });
+  assert.equal(find(local, 'Image').props.source, 101);
+  assert.equal(find(local, 'RemoteImage'), undefined);
+  assert.equal(hook.calls.at(-1), null);
+  // 주소가 없으면 기본 아이콘
+  const empty = render(Avatar, { name: '팬', imageUrl: null, isUserPlaceholder: true });
+  assert.equal(find(empty, 'Image'), undefined);
+  assert.equal(find(empty, 'RemoteImage'), undefined);
 });
 
 test('profile photos use the supplied local fallback when a server image is missing or fails', () => {
@@ -348,6 +389,7 @@ test('Context creates settings for new IDs and ignores an older response after r
     '../types/user': { EMPTY_USER_PROFILE: {} },
     '../services/apiConfig': { API_CONFIG: {}, subscribeSession: () => () => {}, getSessionVersion: () => 0 },
     '../services/chatService': { chatService: {} },
+    '../services/pushService': { pushService: { register: async () => {}, unregister: async () => {} } },
     '@react-native-async-storage/async-storage': {}, 'expo-file-system': {}, '../theme/colors': { colors },
   }).AppProvider;
   const value = () => render(provider, {}).props.value;

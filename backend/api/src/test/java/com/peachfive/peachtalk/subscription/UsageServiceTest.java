@@ -145,7 +145,7 @@ class UsageServiceTest {
         assertThat(usedOn(today(), UsageType.CHAT)).isEqualTo(FREE_LIMIT);   // 한도를 넘지 않음
     }
 
-    // TTS는 아직 plan_limits에 행이 없다 → 기능 미제공(한도 0) → 첫 요청부터 429, 사용량 행도 생기지 않음
+    // FREE는 plan_limits에 TTS 행이 없다 → 기능 미제공(한도 0) → 첫 요청부터 429, 사용량 행도 생기지 않음
     @Test
     void charge_withoutLimitRow_throws429_andAddsNoUsage() {
         assertThat(errorCodeOf(() -> usageService.charge(memberId, UsageType.TTS, "tts-1")))

@@ -39,9 +39,12 @@ public class ProactiveScanJobConfig {
     // 선제발화 대상 대화방. 거르기는 전부 여기(DB)서 하고, 보낼 시각 계산은 SendTimeRule(Java)이 한다 (설계 3절)
     //  - 기준 시각(마지막 메시지·마지막 계획 send_at 중 늦은 쪽) + 캐릭터 N시간 <= 지금
     //  - 회원이 ACTIVE이고 선제발화 수신 켬
-    //  - 같은 대화에 PLANNED 없음, 연속 무응답 3회 미만
-    //  - 회원당 최근 24시간 안에 만든 계획 없음 (하루 1건). 같은 회원의 대화방이 여럿이면 가장 최근 대화 하나만 (DISTINCT ON)
-    private static final String SCAN_SQL = """
+    //  - 같은 대화에 PLANNED 없음(일정 기반 계획 포함. 일정 스텝이 먼저 돈다), 연속 무응답 3회 미만
+    //  - 회원당 하루 1건: 같은 회원에게 오늘(서비스 날짜) 나갈 예정(PLANNED)이거나 이미 나간(SENT) 계획 없음. 일정 계획도 센다.
+    //    만든 시각(created_at) 24시간이 아니라 보낼 시각(send_at)의 날짜로 센다 (DailyPlanLimit 설명 참고).
+    //    파라미터 ? 두 개는 서비스 시간대(peachtalk.proactive.zone). 계산한 보낼 시각이 내일이면 Processor가 그 날짜로 한 번 더 본다
+    //  - 같은 회원의 대화방이 여럿이면 가장 최근 대화 하나만 (DISTINCT ON)
+    static final String SCAN_SQL = """
             SELECT DISTINCT ON (c.member_id)
                    c.id AS conversation_id, c.member_id, c.character_id,
                    lm.last_message_at, lp.last_plan_at,
@@ -71,7 +74,9 @@ public class ProactiveScanJobConfig {
                   SELECT 1
                   FROM proactive_plans p2
                   JOIN conversations c2 ON c2.id = p2.conversation_id
-                  WHERE c2.member_id = c.member_id AND p2.created_at > now() - interval '24 hours'
+                  WHERE c2.member_id = c.member_id
+                    AND p2.status IN ('PLANNED', 'SENT')
+                    AND (p2.send_at AT TIME ZONE ?)::date = (now() AT TIME ZONE ?)::date
               )
             ORDER BY c.member_id, lm.last_message_at DESC
             """;
@@ -79,11 +84,13 @@ public class ProactiveScanJobConfig {
     // Reader의 출력 타입 = ScanTarget (제네릭)
     // 매개변수는 DB 접속하기 위한 커넥션을 위해 Datasource 객체만
     @Bean
-    JdbcCursorItemReader<ScanTarget> scanTargetReader(DataSource dataSource) {
+    JdbcCursorItemReader<ScanTarget> scanTargetReader(DataSource dataSource, ProactiveProperties properties) {
+        String zone = properties.zone().getId();
         return new JdbcCursorItemReaderBuilder<ScanTarget>()
                 .name("scanTargetReader")
                 .dataSource(dataSource)
                 .sql(SCAN_SQL)
+                .queryArguments(zone, zone)   // SQL의 ? 두 개 (하루 1건의 "오늘"을 정하는 시간대)
                 .rowMapper((rs, rowNum) -> new ScanTarget(
                         rs.getLong("conversation_id"),
                         rs.getLong("member_id"),
@@ -97,13 +104,17 @@ public class ProactiveScanJobConfig {
     }
 
     // Processor: 읽은 한 건(ScanTarget)을 저장할 한 건(ProactivePlan)으로 바꾼다.
-    // null을 돌려주면 그 건은 Writer로 가지 않는다 (3회 무응답 등). SQL이 이미 걸러서 거의 안 생긴다
+    // null을 돌려주면 그 건은 Writer로 가지 않는다 (3회 무응답 등). SQL이 이미 걸러서 거의 안 생긴다.
+    // 하루 1건은 SQL이 "오늘"만 봤으므로, 계산한 보낼 시각의 날짜로 한 번 더 확인한다.
+    // (보낼 시각이 내일로 넘어갔는데 그 회원에게 내일 나갈 계획이 이미 있는 경우를 막는다)
     @Bean
-    ItemProcessor<ScanTarget, ProactivePlan> scanTargetProcessor(SendTimeRule sendTimeRule) {
+    ItemProcessor<ScanTarget, ProactivePlan> scanTargetProcessor(SendTimeRule sendTimeRule,
+                                                                 DailyPlanLimit dailyPlanLimit) {
         return target -> sendTimeRule.decide(
                         target.lastMessageAt(), target.lastPlanAt(),
                         target.minHours(), target.maxHours(), target.noReplyStreak(),
                         OffsetDateTime.now())
+                .filter(sendAt -> !dailyPlanLimit.isUsed(target.memberId(), sendAt))
                 .map(sendAt -> new ProactivePlan(target.conversationId(), sendAt, ProactiveTriggerType.IDLE))
                 .orElse(null);
     }
@@ -133,10 +144,13 @@ public class ProactiveScanJobConfig {
                 .build();
     }
 
+    // 스캔 잡 = 일정 스캔(scheduleScanStep, 321) → IDLE 스캔(scanStep).
+    // on("*").to(...): 일정 스텝이 어떻게 끝나든(실패 포함) IDLE 스캔은 돌린다. 일정 쪽 문제로 기존 선제발화까지 멈추지 않게
     @Bean
-    Job proactiveScanJob(JobRepository jobRepository, Step scanStep) {
+    Job proactiveScanJob(JobRepository jobRepository, Step scheduleScanStep, Step scanStep) {
         return new JobBuilder("proactiveScanJob", jobRepository)
-                .start(scanStep)
+                .start(scheduleScanStep).on("*").to(scanStep)
+                .end()
                 .build();
     }
 
