@@ -129,6 +129,8 @@ async function main() {
       useAudioPlayerStatus: () => ({ didJustFinish: false }),
     },
     'react-native': native,
+    '../../components/chat/CinemaBgmButton': { useSavedVolume: () => ({ volume: 100 }) },
+    'expo-audio': { useAudioPlayer: () => ({}), useAudioPlayerStatus: () => ({ error: null }) },
     '@react-navigation/native': { useFocusEffect: () => {} },
     '@react-native-async-storage/async-storage': { setItem: async (key, value) => { savedModes.set(key, value); } },
     '../../services/subscriptionService': { subscriptionService: { getTodayUsage: async () => { throw new Error('usage unavailable'); } } },

@@ -13,7 +13,7 @@ const cinemaBgm: Partial<Record<CharacterId, number>> = {
   komi: require('../../../assets/cinema/bgm/komi.wav'),
   niah: require('../../../assets/cinema/bgm/niah.wav'),
 };
-function useSavedVolume(key: string, defaultVolume: number) {
+export function useSavedVolume(key: string, defaultVolume: number) {
   const [volume, setVolume] = useState<number | null>(null);
 
   useEffect(() => {
@@ -41,6 +41,7 @@ interface MenuProps {
   menuTop: number;
   onCloseMenu: () => void;
   onOpenRoomSettings: () => void;
+  children?: React.ReactNode;
 }
 
 export function CinemaBgmButton({ characterId, ...menu }: MenuProps & { characterId: CharacterId }) {
@@ -51,12 +52,12 @@ export function CinemaBgmButton({ characterId, ...menu }: MenuProps & { characte
   if (!isFocused) return null;
   if (source === undefined) {
     return <PopupMenu visible={menu.menuVisible} top={menu.menuTop} onClose={menu.onCloseMenu}
-      options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: menu.onOpenRoomSettings }]} />;
+      options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: menu.onOpenRoomSettings }]}>{menu.children}</PopupMenu>;
   }
   return <BgmToggle key={source} source={source} {...menu} />;
 }
 
-function BgmToggle({ source, menuVisible, menuTop, onCloseMenu, onOpenRoomSettings }: MenuProps & { source: number }) {
+function BgmToggle({ source, menuVisible, menuTop, onCloseMenu, onOpenRoomSettings, children }: MenuProps & { source: number }) {
   const player = useAudioPlayer(source);
   const { playing, isLoaded } = useAudioPlayerStatus(player);
   const bgm = useSavedVolume('cinema-bgm-volume', 60);
@@ -80,17 +81,19 @@ function BgmToggle({ source, menuVisible, menuTop, onCloseMenu, onOpenRoomSettin
           <Text style={styles.label}>배경음악</Text>
           <Switch value={playing} disabled={!ready} onValueChange={setPlaying} accessibilityLabel="배경음악 켜기 또는 끄기" />
         </View>
-        <VolumeSlider volume={bgm.volume} onChange={(next) => {
+        <VolumeSlider label="배경음악 음량" volume={bgm.volume} onChange={(next) => {
           player.volume = next / 100;
         }} onCommit={bgm.saveVolume} />
       </View>
+      {children && <View style={styles.settings}>{children}</View>}
     </PopupMenu>
   );
 }
 
 const THUMB_SIZE = 20;
 
-function VolumeSlider({ volume, onChange, onCommit }: {
+export function VolumeSlider({ label, volume, onChange, onCommit }: {
+  label: string;
   volume: number | null;
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
@@ -139,7 +142,7 @@ function VolumeSlider({ volume, onChange, onCommit }: {
 
   return (
     <View style={styles.volume}>
-      <Text style={styles.volumeLabel}>배경음악 음량</Text>
+      <Text style={styles.volumeLabel}>{label}</Text>
       <View
         style={[styles.slider, disabled && styles.sliderDisabled]}
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -149,7 +152,7 @@ function VolumeSlider({ volume, onChange, onCommit }: {
         onResponderMove={moveDrag}
         onResponderRelease={commitVolume}
         onResponderTerminate={commitVolume}
-        accessible accessibilityRole="adjustable" accessibilityLabel="배경음악 음량"
+        accessible accessibilityRole="adjustable" accessibilityLabel={label}
         accessibilityState={{ disabled }}
         accessibilityValue={volume === null ? undefined : { min: 0, max: 100, now: volume }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}

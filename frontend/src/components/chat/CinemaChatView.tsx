@@ -19,12 +19,13 @@ interface CinemaChatViewProps {
   isLoading: boolean;
   isReplyDelayed?: boolean;
   onPlayAudio: (message: ChatMessage) => void;
+  playingVoiceId?: string | null;
   onLongPress: (message: ChatMessage) => void;
   onRetry: (message: ChatMessage) => void;
   textScale?: number;
 }
 
-export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, isLoading, isReplyDelayed, onPlayAudio, onLongPress, onRetry, textScale = 1 }) => {
+export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, isLoading, isReplyDelayed, onPlayAudio, playingVoiceId, onLongPress, onRetry, textScale = 1 }) => {
   // Keep a message ID so returning to this view and newly arriving replies show the latest dialogue.
   const latestId = messages[messages.length - 1]?.id;
   const [activeId, setActiveId] = useState(latestId);
@@ -44,7 +45,8 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const canGoBack = index > 0;
   const canGoNext = index >= 0 && index < messages.length - 1;
   const isVoicePending = message?.voiceState === 'generating';
-  const hasVoice = isAi && message && message.voiceState !== 'none';
+  const isVoicePlaying = Boolean(message && message.id === playingVoiceId);
+  const hasVoice = message?.sender === 'ai' && message.status === 'sent' && /^\d+$/.test(message.id);
   const compact = sceneHeight < 260;
   const tiny = sceneHeight < 160;
 
@@ -95,22 +97,20 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
             </TouchableOpacity>
           )}
           {!tiny && <View style={styles.controls}>
-            {/* 정책 확정 전 임시 숨김. 확정 후 주석을 해제합니다.
-{hasVoice ? (
+            {hasVoice ? (
               <TouchableOpacity
                 style={styles.audioButton}
                 onPress={() => onPlayAudio(message)}
                 disabled={isVoicePending}
                 accessibilityRole="button"
-                accessibilityLabel="시네마 대사 음성 듣기"
+                accessibilityLabel={isVoicePlaying ? '시네마 대사 음성 멈추기' : '시네마 대사 음성 듣기'}
               >
-                {isVoicePending ? <ActivityIndicator size="small" color={colors.peachPrimary} /> : <Icon name={message.voiceState === 'failed' ? 'volume-mute' : 'volume'} size={18} color={colors.peachPrimary} />}
+                {isVoicePending ? <ActivityIndicator size="small" color={colors.peachPrimary} /> : <Icon name={isVoicePlaying ? 'pause' : message.voiceState === 'failed' ? 'volume-mute' : 'volume'} size={18} color={colors.peachPrimary} />}
                 <Text style={styles.audioText}>
-                  {isVoicePending ? '음성 준비 중' : message.voiceState === 'failed' ? '음성 다시 시도' : `음성 듣기${message.audioDurationSec ? ` (${message.audioDurationSec}초)` : ''}`}
+                  {isVoicePlaying ? '음성 멈추기' : isVoicePending ? '음성 준비 중' : message.voiceState === 'failed' ? '음성 다시 시도' : `음성 듣기${message.audioDurationSec ? ` (${message.audioDurationSec}초)` : ''}`}
                 </Text>
               </TouchableOpacity>
             ) : <View style={styles.controlsSpacer} />}
-            */}
             <View style={styles.paging}>
               <TouchableOpacity
                 style={styles.previous}
