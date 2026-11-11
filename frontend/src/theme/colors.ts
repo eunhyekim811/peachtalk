@@ -15,6 +15,7 @@ export const colors = {
   authInputBorder: '#FFB5D2',
   avatarPlaceholder: '#F7D1E3',
   chatBackground: '#FCE6EF',
+  membershipBackground: '#F5F5F7',
 
   // Keep the existing token names so all screens use the new pink palette.
   peachPrimary: '#F45B98',

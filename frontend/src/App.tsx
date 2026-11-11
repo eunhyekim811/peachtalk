@@ -23,18 +23,18 @@ const screenTopBackgrounds: Record<string, string> = {
   PeachGirls: colors.background,
   ChatTab: colors.background,
   MoreTab: colors.background,
-  Subscription: colors.backgroundSecondary,
-  SubscriptionCheckout: colors.backgroundSecondary,
+  Subscription: colors.membershipBackground,
+  SubscriptionCheckout: colors.membershipBackground,
   CharacterProfile: '#05080D',
   CharacterChannel: colors.backgroundTertiary,
   ChatRoom: colors.backgroundSecondary,
-  Settings: colors.backgroundSecondary,
-  NotificationSettings: colors.backgroundSecondary,
-  CustomerSupport: colors.backgroundSecondary,
-  PaymentHistory: colors.backgroundSecondary,
+  Settings: colors.membershipBackground,
+  NotificationSettings: colors.membershipBackground,
+  CustomerSupport: colors.membershipBackground,
+  PaymentHistory: colors.white,
   ChatRoomSettings: colors.backgroundSecondary,
   ProfileEdit: colors.white,
-  Notices: colors.background,
+  Notices: colors.membershipBackground,
 } satisfies Record<keyof RootStackParamList | keyof MainTabParamList | keyof CharacterStackParamList, string>;
 
 function AppContent() {
@@ -51,7 +51,9 @@ function AppContent() {
     : screenTopBackgrounds[routeName ?? ''] ?? colors.background;
 
   return (
-    <View style={[styles.container, showAuthBackground && styles.authContainer]}>
+    <View style={[styles.container, showAuthBackground && styles.authContainer,
+      !showAuthBackground && (topBackgroundColor === colors.membershipBackground || topBackgroundColor === colors.white)
+        && { backgroundColor: topBackgroundColor }]}>
       {showAuthBackground && <AuthBackground />}
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <StatusBar style={!showAuthBackground && routeName === 'CharacterProfile' ? 'light' : 'dark'} />

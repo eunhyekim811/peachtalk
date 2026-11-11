@@ -18,7 +18,7 @@ export const MOCK_NOTICES: NoticeItem[] = [
   {
     id: 'notice-1',
     title: '[안내] 피치톡(PeachTalk) 오픈 및 환영 인사',
-    date: '2026.10.12',
+    date: '2026.11.18',
     content: '피치파이브 피치걸스(아야, 코미, 니아)와 팬 여러분의 특별한 소통 공간, 피치톡에 오신 것을 환영합니다! 1:1 팬채팅과 음성 메시지를 통해 피치걸스와 매일 특별한 순간을 만들어보세요.',
     important: true,
   },

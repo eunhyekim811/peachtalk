@@ -59,12 +59,12 @@ test('status bar backgrounds follow every screen and restore icon contrast on na
   const backgrounds = {
     MainTabs: colors.background, CharactersTab: colors.background, CharacterList: colors.background,
     PeachGirls: colors.background, ChatTab: colors.background, MoreTab: colors.background,
-    Subscription: colors.backgroundSecondary, SubscriptionCheckout: colors.backgroundSecondary,
+    Subscription: colors.membershipBackground, SubscriptionCheckout: colors.membershipBackground,
     CharacterProfile: '#05080D', CharacterChannel: colors.backgroundTertiary,
     ChatRoom: colors.backgroundSecondary, ChatRoomSettings: colors.backgroundSecondary,
-    Settings: colors.backgroundSecondary, NotificationSettings: colors.backgroundSecondary,
-    CustomerSupport: colors.backgroundSecondary, PaymentHistory: colors.backgroundSecondary,
-    ProfileEdit: colors.white, Notices: colors.background,
+    Settings: colors.membershipBackground, NotificationSettings: colors.membershipBackground,
+    CustomerSupport: colors.membershipBackground, PaymentHistory: colors.white,
+    ProfileEdit: colors.white, Notices: colors.membershipBackground,
   };
   for (const [route, color] of Object.entries(backgrounds)) {
     find('AppNavigator').props.onRouteChange(route);
@@ -135,13 +135,17 @@ test('user names, artist names and chat titles share the list title font size', 
   assert.equal(profileCard.props.style.borderBottomWidth, 0.5);
   assert.equal(profileCard.props.style.borderBottomColor, imports['../../theme/colors'].colors.borderLight);
   const more = MoreScreen();
+  assert.equal(more.props.style.backgroundColor, imports['../../theme/colors'].colors.white);
+  assert.equal(findNode(more, node => node.type === 'ScrollView').props.contentContainerStyle.backgroundColor,
+    imports['../../theme/colors'].colors.white);
   const moreProfile = findNode(more, node => node.type === 'View' && React.Children.toArray(node.props.children)
     .some(child => child.props?.accessibilityLabel === '마이페이지 열기'));
   assert.equal(moreProfile.props.style.borderBottomWidth, undefined);
+  assert.equal(moreProfile.props.style.backgroundColor, imports['../../theme/colors'].colors.background);
   const moreMenu = findNode(more, node => node.type === 'View' && React.Children.toArray(node.props.children)
     .some(child => child.props?.accessibilityLabel === '마이페이지'));
-  assert.equal(moreMenu.props.style.borderTopWidth, 0.5);
-  assert.equal(moreMenu.props.style.borderTopColor, imports['../../theme/colors'].colors.borderMedium);
+  assert.equal(moreMenu.props.style.borderTopWidth, undefined);
+  assert.equal(moreMenu.props.style.gap, moreMenu.props.style.paddingVertical);
   const row = CharacterRow({ character, onPress() {} });
   const chat = ChatListItem({ character, roomName: '코미와의 대화방', onPress() {}, onProfilePress() {} });
   const labels = [

@@ -1,36 +1,66 @@
 import { Text } from '../../components/common/AppText';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
   TextInput,
   Linking,
+  Modal,
+  Pressable,
+  Keyboard,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
+import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { SettingsRow } from '../../components/common/SettingsRow';
 import { SectionCard } from '../../components/common/SectionCard';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { KeyboardScreen } from '../../components/common/KeyboardScreen';
+import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { authService } from '../../services/authService';
 import { REGISTRATION_TERMS } from '../../services/apiConfig';
 import { showNotice } from '../../state/noticeStore';
+import { useNotificationSettings } from '../../state/useNotificationSettings';
+import { getAppVersion } from '../../utils/appVersion';
 
 export const SettingsScreen: React.FC = () => {
   const { logout } = useApp();
   const navigation = useNavigation();
+  const notifications = useNotificationSettings();
+  const insets = useSafeAreaInsets();
+  const passwordInput = useRef<TextInput>(null);
+  const passwordFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const withdrawalInProgress = useRef(false);
 
   const [isLogoutDialogVisible, setIsLogoutDialogVisible] = useState(false);
   const [isDeleteAccountDialogVisible, setIsDeleteAccountDialogVisible] = useState(false);
-  // 이 영역은 API 연결 필수 — 서버 알림 설정 API가 없어 기존 로컬 토글을 유지한다.
-  const [notificationsPaused, setNotificationsPaused] = useState(false);
   const [withdrawPassword, setWithdrawPassword] = useState('');
   const [confirmPaid, setConfirmPaid] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState('');
+
+  const clearPasswordFocus = () => {
+    if (passwordFocusTimer.current === null) return;
+    clearTimeout(passwordFocusTimer.current);
+    passwordFocusTimer.current = null;
+  };
+
+  useEffect(() => clearPasswordFocus, []);
+
+  const focusPasswordInput = () => {
+    clearPasswordFocus();
+    // Android 모달이 창 포커스를 얻은 뒤 다시 포커스해야 키보드가 열린다.
+    passwordFocusTimer.current = setTimeout(() => {
+      passwordFocusTimer.current = null;
+      passwordInput.current?.blur();
+      passwordInput.current?.focus();
+    }, 150);
+  };
 
   const handleLogout = async () => {
     setIsLogoutDialogVisible(false);
@@ -38,18 +68,39 @@ export const SettingsScreen: React.FC = () => {
     catch { showNotice('기기에서 로그아웃했습니다. 서버 로그아웃 요청은 완료하지 못했습니다.', { kind: 'error' }); }
   };
 
+  const closeWithdrawal = () => {
+    if (withdrawalInProgress.current) return;
+    clearPasswordFocus();
+    Keyboard.dismiss();
+    setIsDeleteAccountDialogVisible(false);
+    setWithdrawPassword('');
+    setConfirmPaid(false);
+    setWithdrawError('');
+  };
+
   const handleDeleteAccount = async () => {
-    if (withdrawing) return;
-    if (!withdrawPassword) { setWithdrawError('현재 비밀번호를 입력해주세요.'); return; }
+    if (withdrawalInProgress.current) return;
+    if (!withdrawPassword) {
+      setWithdrawError('현재 비밀번호를 입력해주세요.');
+      focusPasswordInput();
+      return;
+    }
+    clearPasswordFocus();
+    withdrawalInProgress.current = true;
     setWithdrawing(true);
     setWithdrawError('');
     try {
       await authService.withdraw({ password: withdrawPassword, confirmActiveSubscription: confirmPaid });
+      Keyboard.dismiss();
       setWithdrawPassword('');
+      setConfirmPaid(false);
       setIsDeleteAccountDialogVisible(false);
     } catch (failure) {
       setWithdrawError(failure instanceof Error ? failure.message : '회원 탈퇴를 처리하지 못했습니다.');
-    } finally { setWithdrawing(false); }
+    } finally {
+      withdrawalInProgress.current = false;
+      setWithdrawing(false);
+    }
   };
 
   return (
@@ -57,7 +108,7 @@ export const SettingsScreen: React.FC = () => {
       <AppHeader
         title="환경 설정"
         onBack={() => navigation.goBack()}
-        backgroundColor={colors.backgroundSecondary}
+        backgroundColor={colors.membershipBackground}
       />
 
       <ScrollView
@@ -85,9 +136,11 @@ export const SettingsScreen: React.FC = () => {
         <SectionCard title="알림" bordered={false}>
           <SettingsRow
             label="알림 일시정지 설정"
+            subLabel={notifications.error ? '알림 설정 화면에서 연결 상태를 확인해주세요.' : notifications.loading ? '불러오는 중입니다.' : undefined}
             hasSwitch
-            switchValue={notificationsPaused}
-            onSwitchChange={setNotificationsPaused}
+            switchValue={notifications.settings ? !notifications.settings.pushEnabled : false}
+            onSwitchChange={(paused) => { void notifications.updateSettings({ pushEnabled: !paused }); }}
+            disabled={!notifications.ready}
           />
           <SettingsRow
             label="채팅 알림 설정"
@@ -97,7 +150,7 @@ export const SettingsScreen: React.FC = () => {
         </SectionCard>
 
         <SectionCard title="기타" bordered={false}>
-          <SettingsRow label="버전정보" valueText="1.0.0" showChevron={false} />
+          <SettingsRow label="버전정보" valueText={getAppVersion()} showChevron={false} />
           <SettingsRow label="문의하기" onPress={() => navigation.navigate('CustomerSupport')} />
           <SettingsRow label="개인정보처리방침" onPress={() => {
             const url = REGISTRATION_TERMS.find((term) => term.termsType === 'PRIVACY_POLICY')?.url;
@@ -130,22 +183,44 @@ export const SettingsScreen: React.FC = () => {
         onCancel={() => setIsLogoutDialogVisible(false)}
       />
 
-      {/* 회원 탈퇴 확인 다이얼로그 */}
-      <ConfirmDialog
-        visible={isDeleteAccountDialogVisible}
-        title="회원 탈퇴"
-        message="탈퇴하면 계정을 이용할 수 없습니다. 현재 비밀번호를 입력하고, 유료 구독 중이라면 탈퇴에 따른 이용 종료에 동의해주세요."
-        confirmText="탈퇴하기"
-        isDestructive
-        onConfirm={handleDeleteAccount}
-        isLoading={withdrawing}
-        onCancel={() => { if (!withdrawing) { setIsDeleteAccountDialogVisible(false); setWithdrawPassword(''); setWithdrawError(''); } }}
-      >
-        <TextInput value={withdrawPassword} onChangeText={setWithdrawPassword} secureTextEntry placeholder="현재 비밀번호"
-          accessibilityLabel="탈퇴 확인 비밀번호" style={{ width: '100%', padding: 12 }} />
-        <SettingsRow label="유료 구독 중 탈퇴에 동의합니다" hasSwitch switchValue={confirmPaid} onSwitchChange={setConfirmPaid} />
-        {!!withdrawError && <Text accessibilityRole="alert">{withdrawError}</Text>}
-      </ConfirmDialog>
+      {isDeleteAccountDialogVisible && (
+        <Modal visible transparent animationType="slide" statusBarTranslucent navigationBarTranslucent
+          onRequestClose={closeWithdrawal} onShow={focusPasswordInput}>
+          <View style={styles.withdrawOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={closeWithdrawal} disabled={withdrawing}
+              accessibilityRole="button" accessibilityLabel="회원 탈퇴 창 닫기" />
+            <KeyboardScreen keyboardVerticalOffset={0} pointerEvents="box-none"
+              style={[styles.withdrawPosition, { paddingTop: insets.top + spacing.lg }]}>
+              <View style={[styles.withdrawSheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}
+                accessibilityViewIsModal>
+                <ScrollView style={styles.withdrawScroll} contentContainerStyle={styles.withdrawContent}
+                  keyboardShouldPersistTaps="handled" bounces={false}>
+                  <Text style={styles.withdrawTitle} accessibilityRole="header">회원 탈퇴</Text>
+                  <Text style={styles.withdrawDescription}>
+                    탈퇴하면 계정을 이용할 수 없습니다. 현재 비밀번호를 입력하고, 유료 구독 중이라면 탈퇴에 따른 이용 종료에 동의해주세요.
+                  </Text>
+                  <TextInput ref={passwordInput} value={withdrawPassword} onChangeText={setWithdrawPassword}
+                    showSoftInputOnFocus secureTextEntry autoCapitalize="none" autoCorrect={false}
+                    autoComplete="current-password" textContentType="password" editable={!withdrawing}
+                    placeholder="현재 비밀번호" placeholderTextColor={colors.textMuted}
+                    accessibilityLabel="탈퇴 확인 비밀번호" style={styles.withdrawInput}
+                    underlineColorAndroid="transparent" returnKeyType="done" onSubmitEditing={Keyboard.dismiss} />
+                  <SettingsRow label="유료 구독 중 탈퇴에 동의합니다" borderBottom={false} hasSwitch
+                    switchValue={confirmPaid} onSwitchChange={setConfirmPaid} disabled={withdrawing}
+                    style={styles.withdrawConsent} />
+                  {!!withdrawError && <Text style={styles.withdrawError} accessibilityRole="alert">{withdrawError}</Text>}
+                  <View style={styles.withdrawActions}>
+                    <PrimaryButton title="취소" variant="secondary" onPress={closeWithdrawal}
+                      disabled={withdrawing} style={styles.withdrawButton} />
+                    <PrimaryButton title="탈퇴하기" variant="danger" onPress={handleDeleteAccount}
+                      isLoading={withdrawing} style={styles.withdrawButton} />
+                  </View>
+                </ScrollView>
+              </View>
+            </KeyboardScreen>
+          </View>
+        </Modal>
+      )}
     </View>
   );
 };
@@ -153,7 +228,7 @@ export const SettingsScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.membershipBackground,
   },
   scrollView: {
     flex: 1,
@@ -162,6 +237,20 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingBottom: spacing.xxl,
   },
+  withdrawOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
+  withdrawPosition: { justifyContent: 'flex-end' },
+  withdrawSheet: { width: '100%', maxHeight: '100%', backgroundColor: colors.white,
+    borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  withdrawScroll: { flexGrow: 0, flexShrink: 1 },
+  withdrawContent: { paddingHorizontal: spacing.xl, paddingTop: spacing.xxl },
+  withdrawTitle: { fontSize: fontSize.title, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: spacing.md },
+  withdrawDescription: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary, marginBottom: spacing.lg },
+  withdrawInput: { minHeight: 48, borderWidth: 1, borderColor: colors.peachBorder, borderRadius: 12,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.md, color: colors.textPrimary, fontSize: fontSize.base },
+  withdrawConsent: { paddingHorizontal: 0 },
+  withdrawError: { fontSize: fontSize.sm, lineHeight: 20, color: colors.error, marginBottom: spacing.sm },
+  withdrawActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  withdrawButton: { flex: 1 },
 });
 
 export default SettingsScreen;

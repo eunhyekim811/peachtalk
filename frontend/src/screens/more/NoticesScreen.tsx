@@ -9,7 +9,7 @@ import { colors } from '../../theme/colors';
 
 export const NoticesScreen: React.FC = () => {
   const navigation = useNavigation();
-  const [expandedId, setExpandedId] = useState<string | null>(MOCK_NOTICES[0]?.id ?? null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
     <View style={styles.container}>
@@ -62,7 +62,7 @@ export const NoticesScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.membershipBackground },
   header: {
     minHeight: 52,
     flexDirection: 'row',
@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
   noticeHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   noticeTitle: { flex: 1, fontSize: 18, lineHeight: 26, color: colors.textPrimary },
   noticeDate: { marginTop: 12, fontSize: 14, color: colors.textMuted },
-  noticeBody: { backgroundColor: colors.backgroundSecondary, paddingHorizontal: 22, paddingVertical: 26 },
+  noticeBody: { backgroundColor: colors.white, paddingHorizontal: 22, paddingVertical: 26 },
   noticeContent: { fontSize: 16, lineHeight: 26, color: colors.textPrimary },
 });
 

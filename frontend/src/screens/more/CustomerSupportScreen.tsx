@@ -44,7 +44,7 @@ export const CustomerSupportScreen: React.FC = () => {
       <AppHeader
         title="피치톡 고객센터"
         onBack={() => navigation.goBack()}
-        backgroundColor={colors.backgroundSecondary}
+        backgroundColor={colors.membershipBackground}
       />
 
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
@@ -54,7 +54,7 @@ export const CustomerSupportScreen: React.FC = () => {
           {MOCK_FAQS.map((faq: FaqItem, idx) => {
             const isExpanded = expandedFaqId === faq.id;
             return (
-              <View key={faq.id} style={[styles.faqItem, idx > 0 && styles.faqBorderTop]}>
+              <View key={faq.id} style={[styles.faqItem, idx > 0 && styles.faqBorderTop, isExpanded && styles.faqItemExpanded]}>
                 <TouchableOpacity
                   style={styles.faqHeader}
                   onPress={() => setExpandedFaqId(isExpanded ? null : faq.id)}
@@ -111,13 +111,13 @@ export const CustomerSupportScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.membershipBackground,
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
   },
@@ -135,6 +135,9 @@ const styles = StyleSheet.create({
   faqItem: {
     paddingVertical: spacing.md,
   },
+  faqItemExpanded: {
+    backgroundColor: colors.white,
+  },
   faqBorderTop: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.borderLight,
@@ -143,6 +146,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
   },
   faqCategory: {
     fontSize: fontSize.xs,
@@ -158,6 +162,7 @@ const styles = StyleSheet.create({
   },
   faqAnswerBox: {
     marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
   },
   faqAnswerText: {

@@ -30,7 +30,7 @@ async function subscriptionScreen(currentPlan = 'FREE', width = 390, fontScale =
   };
   const imports = {
     react: React,
-    'react-native': { View: 'View', ScrollView: 'ScrollView', Image: 'Image',
+    'react-native': { View: 'View', ScrollView: 'ScrollView', Image: 'Image', Pressable: 'Card',
       StyleSheet: { create: value => value }, useWindowDimensions: () => ({ width, fontScale }) },
     '@react-navigation/native': { useFocusEffect(callback) { if (!focused) { focused = true; effects.push(callback); } } },
     '../../state/AppContext': { useApp: () => ({ currentPlan, setCurrentPlan: value => { currentPlan = value; } }) },
@@ -78,6 +78,11 @@ async function subscriptionScreen(currentPlan = 'FREE', width = 390, fontScale =
 test('membership rows bundle all three fruit images and retain server plan information', async () => {
   const screen = await subscriptionScreen();
   const nodes = screen.nodes(screen.render());
+  const { colors } = createServices().load('src/theme/colors.ts');
+  assert.equal(screen.render().props.style.backgroundColor, colors.membershipBackground);
+  const header = nodes.find(node => node.type === 'Header');
+  assert.equal(header.props.backgroundColor, colors.membershipBackground);
+  assert.equal(header.props.textColor, colors.textPrimary);
   const images = nodes.filter(node => node.type === 'Image');
   assert.deepEqual(images.map(node => path.basename(node.props.source)), ['fruit-single.png', 'fruit-pair.png', 'fruit-trio.png']);
   assert.ok(images.every(node => node.props.resizeMode === 'contain'));
@@ -85,25 +90,29 @@ test('membership rows bundle all three fruit images and retain server plan infor
     const benefit = nodes.find(node => node.type === 'Text' && node.children.includes(plan.benefits[0]));
     assert.equal(benefit.props.numberOfLines, 1);
     assert.equal(benefit.props.adjustsFontSizeToFit, true);
-    const card = nodes.find(node => node.type === 'View' && node.props.key === plan.id);
+    const card = nodes.find(node => node.type === 'Card' && node.props.key === plan.id);
     assert.equal(card.props.style[0].paddingVertical, 8);
     assert.equal(card.props.style[0].marginBottom, 8);
   }
   assert.ok(nodes.some(node => node.type === 'Text' && node.children.includes('무료')));
   assert.ok(!nodes.some(node => node.type === 'Text' && node.children.includes('0원')));
-  const pro = nodes.find(node => node.type === 'Button' && node.props.title === screen.plans[1].priceText);
+  const pro = nodes.find(node => node.type === 'Card' && node.props.key === 'PRO');
   assert.equal(pro.props.disabled, false);
-  const priceAreas = nodes.filter(node => node.type === 'View' && node.props.style?.[0]?.minHeight === 44);
+  const priceAreas = nodes.filter(node => node.type === 'View' && node.props.style?.minHeight === 44);
   assert.equal(priceAreas.length, 3);
   for (const area of priceAreas) {
-    assert.equal(area.props.style[0].minHeight, 44);
-    assert.equal(area.props.style[0].alignItems, 'center');
-    assert.equal(area.props.style[0].justifyContent, 'center');
+    assert.equal(area.props.style.minHeight, 44);
+    assert.equal(area.props.style.alignSelf, 'flex-end');
+    assert.equal(area.props.style.alignItems, 'center');
+    assert.equal(area.props.style.justifyContent, 'center');
   }
-  assert.equal(pro.props.style.paddingHorizontal, 6);
-  assert.equal(pro.props.style.minWidth, 64);
+  const price = nodes.find(node => node.type === 'Text' && node.children.includes(screen.plans[1].priceText));
+  assert.equal(price.props.style.fontSize, 20);
+  assert.equal(price.props.style.color, colors.peachPrimary);
   pro.props.onPress();
   assert.deepEqual(screen.navigation.pop(), ['SubscriptionCheckout', { planCode: 'PRO' }]);
+  nodes.find(node => node.type === 'Card' && node.props.key === 'MAX').props.onPress();
+  assert.deepEqual(screen.navigation.pop(), ['SubscriptionCheckout', { planCode: 'MAX' }]);
   assert.ok(!nodes.some(node => node.type === 'Text' && node.children.includes('나의 멤버십')));
   assert.ok(!nodes.some(node => node.type === 'Text' && node.children.includes('멤버십 구성')));
   assert.ok(!nodes.some(node => node.type === 'Button' && node.props.title === '결제 내역'));
@@ -112,7 +121,7 @@ test('membership rows bundle all three fruit images and retain server plan infor
 test('current paid plan stays disabled and free remains a non-purchasable row', async () => {
   const screen = await subscriptionScreen('PRO');
   const nodes = screen.nodes(screen.render());
-  assert.equal(nodes.find(node => node.type === 'Button' && node.props.title === screen.plans[1].priceText).props.disabled, true);
+  assert.equal(nodes.find(node => node.type === 'Card' && node.props.key === 'PRO').props.disabled, true);
   assert.ok(!nodes.some(node => node.type === 'Button' && node.props.title === screen.plans[0].priceText));
   assert.ok(nodes.some(node => node.type === 'Text' && node.children.join('').includes('해지하면')));
   const { colors } = createServices().load('src/theme/colors.ts');
@@ -120,29 +129,34 @@ test('current paid plan stays disabled and free remains a non-purchasable row', 
     const activeScreen = await subscriptionScreen(current);
     const allNodes = activeScreen.nodes(activeScreen.render());
     for (const plan of activeScreen.plans) {
-      const card = allNodes.find(node => node.type === 'View' && node.props.key === plan.id);
+      const card = allNodes.find(node => node.type === 'Card' && node.props.key === plan.id);
       const style = Object.assign({}, ...card.props.style.filter(Boolean));
-      assert.equal(style.borderWidth, 1.5);
-      assert.equal(style.borderColor, plan.id === current ? colors.peachPrimary : 'transparent');
-      const anchor = card.children.find(node => node?.props?.style?.[0]?.position === 'absolute');
+      assert.equal(style.borderWidth, undefined);
+      assert.equal(style.borderRightWidth, undefined);
+      assert.equal(style.borderRightColor, undefined);
+      assert.equal(style.backgroundColor, plan.id === current ? colors.peachLight : colors.white);
+      assert.equal(style.borderRadius, 16);
+      assert.equal(style.overflow, 'hidden');
+      assert.equal(card.props.disabled, plan.id === current || plan.id === 'FREE');
+      assert.equal(card.props.accessibilityState.selected, plan.id === current);
+      const badge = card.children.find(node => node?.props?.style?.position === 'absolute');
       if (plan.id === current) {
-        assert.equal(anchor.props.style[0].top, -1.5);
-        assert.equal(anchor.props.style[0].right, 12);
-        assert.equal(anchor.props.style[0].width, 80);
-        assert.equal(anchor.props.style[0].alignItems, 'center');
-        const badge = anchor.children[0];
+        assert.equal(badge.props.style.position, 'absolute');
+        assert.equal(badge.props.style.left, 12);
+        assert.equal(badge.props.style.top, 0);
         assert.equal(badge.props.style.backgroundColor, colors.peachPrimary);
+        assert.equal(badge.props.style.borderRadius, 0);
         assert.equal(badge.children[0].props.style.color, colors.white);
         assert.deepEqual(badge.children[0].children, ['이용 중']);
       } else {
-        assert.equal(anchor, undefined);
+        assert.equal(badge, undefined);
       }
     }
   }
 });
 
-test('larger fruit artwork shares the same height and price actions wrap on compact screens', async () => {
-  for (const [width, fontScale, imageWidth, compact] of [[320, 1, 96, true], [390, 1.5, 96, true], [390, 1, 120, false]]) {
+test('ticket images, cutouts and bottom-right prices align on narrow and enlarged-text screens', async () => {
+  for (const [width, fontScale, imageWidth] of [[320, 1, 96], [390, 1.5, 96], [390, 1, 120]]) {
     const screen = await subscriptionScreen('FREE', width, fontScale);
     const nodes = screen.nodes(screen.render());
     const images = nodes.filter(node => node.type === 'Image');
@@ -151,12 +165,28 @@ test('larger fruit artwork shares the same height and price actions wrap on comp
       const [sourceWidth, visibleHeight] = artworkDimensions[i];
       assert.ok(Math.abs(image.props.style.width / sourceWidth * visibleHeight - imageWidth / 1920 * 609) < 0.001);
     });
-    const prices = nodes.filter(node => node.props.style?.[1]?.width === '100%');
-    assert.equal(prices.length, compact ? 3 : 0);
-    if (compact) {
-      const anchor = nodes.find(node => node.props.style?.[0]?.position === 'absolute');
-      assert.equal(anchor.props.style[1].left, 12 + prices[0].props.style[1].paddingLeft);
-      assert.equal(anchor.props.style[1].width, 'auto');
+    const details = nodes.filter(node => node.type === 'View' && node.props.style?.flex === 1 && node.props.style?.minWidth === 0);
+    assert.equal(details.length, 3);
+    for (const detail of details) {
+      const description = detail.children[0];
+      assert.equal(description.props.style.paddingLeft, 8);
+      assert.equal(description.props.style.paddingTop, 8);
+      assert.equal(description.children[0].props.style.flexDirection, 'row');
+      assert.equal(description.children[1].props.style.backgroundColor, undefined);
+      assert.equal(detail.children[1].props.style.alignSelf, 'flex-end');
+    }
+    const decorations = nodes.filter(node => node.props.pointerEvents === 'none');
+    assert.equal(decorations.length, 3);
+    for (const decoration of decorations) {
+      assert.equal(decoration.props.importantForAccessibility, 'no-hide-descendants');
+      const divider = decoration.children[0];
+      assert.equal(decoration.children.length, 3);
+      assert.equal(divider.props.style[1].left, imageWidth + 16);
+      for (const cutout of decoration.children.slice(1)) {
+        assert.equal(cutout.props.style[0].width, 16);
+        assert.equal(cutout.props.style[0].borderRadius, 8);
+        assert.equal(cutout.props.style[2].left + 8, divider.props.style[1].left);
+      }
     }
   }
 });

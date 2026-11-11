@@ -6,6 +6,7 @@ import { Icon, IconName } from '../../components/common/Icon';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
+import { spacing } from '../../theme/spacing';
 import { fontSize } from '../../theme/typography';
 
 interface MenuItem {
@@ -82,16 +83,16 @@ export const MoreScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.white,
   },
   content: {
     flexGrow: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.white,
   },
   hero: {
     backgroundColor: colors.background,
     paddingHorizontal: 22,
-    paddingTop: 24,
+    paddingTop: 4,
     paddingBottom: 38,
   },
   header: {
@@ -123,12 +124,11 @@ const styles = StyleSheet.create({
   },
   menu: {
     marginHorizontal: 22,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderMedium,
-    paddingTop: 12,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
   },
   menuRow: {
-    minHeight: 78,
+    minHeight: 70,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 22,

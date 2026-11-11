@@ -129,7 +129,7 @@ export const PaymentHistoryScreen: React.FC = () => {
       <AppHeader
         title="결제 내역"
         onBack={() => navigation.goBack()}
-        backgroundColor={colors.backgroundSecondary}
+        backgroundColor={colors.white}
       />
 
       <FlatList
@@ -191,7 +191,7 @@ export const PaymentHistoryScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.white,
   },
   listContent: {
     padding: spacing.lg,

@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   Image,
+  Pressable,
   useWindowDimensions,
   type ImageSourcePropType,
 } from 'react-native';
@@ -36,6 +37,7 @@ export const SubscriptionScreen: React.FC = () => {
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 360 || fontScale > 1.2;
   const peachHeight = (compact ? 96 : 120) * planImages.MAX.visibleHeight / planImages.MAX.width;
+  const ticketSplit = (compact ? 96 : 120) + spacing.md + spacing.xs;
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isPaymentPending, setIsPaymentPending] = useState(hasPendingPayment);
@@ -84,7 +86,8 @@ export const SubscriptionScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <AppHeader title="구독 멤버십" onBack={() => navigation.goBack()} backgroundColor={colors.backgroundSecondary} />
+      <AppHeader title="구독 멤버십" onBack={() => navigation.goBack()}
+        backgroundColor={colors.membershipBackground} textColor={colors.textPrimary} />
 
       <ScrollView
         style={styles.scrollView}
@@ -98,7 +101,7 @@ export const SubscriptionScreen: React.FC = () => {
           </Text>
         </View>
 
-        {loadError && <Text accessibilityRole="alert">{loadError}</Text>}
+        {loadError && <Text style={styles.loadError} accessibilityRole="alert">{loadError}</Text>}
         {isPaymentPending && (
           <View style={styles.pendingBox} accessibilityRole="alert">
             <Text style={styles.pendingTitle}>결제 결과를 확인하고 있어요</Text>
@@ -115,49 +118,53 @@ export const SubscriptionScreen: React.FC = () => {
           const image = planImages[plan.id];
 
           return (
-            <View
+            <Pressable
               key={plan.id}
               style={[styles.planCard, isCurrent && styles.currentPlanCard]}
+              onPress={() => handleSelectPlan(plan)}
+              disabled={isCurrent || plan.id === 'FREE'}
+              accessibilityRole="button"
+              accessibilityLabel={`${plan.name} ${plan.id === 'FREE' ? '무료' : plan.priceText}`}
+              accessibilityState={{ selected: isCurrent, disabled: isCurrent || plan.id === 'FREE' }}
             >
+              <View style={StyleSheet.absoluteFill} pointerEvents="none"
+                accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <View style={[styles.ticketDivider, { left: ticketSplit }]} />
+                <View style={[styles.ticketCutout, styles.ticketCutoutTop, { left: ticketSplit - 8 }]} />
+                <View style={[styles.ticketCutout, styles.ticketCutoutBottom, { left: ticketSplit - 8 }]} />
+              </View>
               {isCurrent && (
-                <View style={[styles.currentPillAnchor, compact && styles.currentPillAnchorCompact]}>
-                  <View style={styles.currentPill}>
-                    <Text style={styles.currentPillText}>이용 중</Text>
-                  </View>
+                <View style={styles.currentPill}>
+                  <Text style={styles.currentPillText}>이용 중</Text>
                 </View>
               )}
-              <View style={[styles.planRow, compact && styles.planRowCompact]}>
+              <View style={styles.planRow}>
                 <View style={[styles.planImageFrame, compact && styles.planImageFrameCompact]}>
                   <Image source={image.source} resizeMode="contain"
                     style={{ width: peachHeight * image.width / image.visibleHeight, height: '100%' }} accessible={false} />
                 </View>
                 <View style={styles.planInfo}>
-                  <View style={styles.planTitleRow}>
-                    <Text style={styles.planName}>{plan.name}</Text>
-                    {plan.badge && (
-                      <View style={styles.badgePill}>
-                        <Text style={styles.badgeText}>{plan.badge}</Text>
-                      </View>
-                    )}
+                  <View style={styles.planDescription}>
+                    <View style={styles.planTitleRow}>
+                      <Text style={styles.planName}>{plan.name}</Text>
+                      {plan.badge && (
+                        <View style={styles.badgePill}>
+                          <Text style={styles.badgeText}>{plan.badge}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={styles.benefitsList}>
+                      {plan.benefits.map((benefit, bIdx) => (
+                        <Text key={bIdx} style={styles.benefitText} numberOfLines={1} adjustsFontSizeToFit>{benefit}</Text>
+                      ))}
+                    </View>
                   </View>
-                  <View style={styles.benefitsList}>
-                    {plan.benefits.map((benefit, bIdx) => (
-                      <Text key={bIdx} style={styles.benefitText} numberOfLines={1} adjustsFontSizeToFit>{benefit}</Text>
-                    ))}
+                  <View style={styles.priceAction}>
+                    <Text style={styles.priceText}>{plan.id === 'FREE' ? '무료' : plan.priceText}</Text>
                   </View>
-                </View>
-                <View style={[styles.priceAction, compact && styles.priceActionCompact]}>
-                  {plan.id === 'FREE' ? (
-                    <Text style={styles.priceText}>무료</Text>
-                  ) : (
-                    <PrimaryButton title={plan.priceText}
-                      variant={isCurrent ? 'secondary' : 'primary'} disabled={isCurrent}
-                      onPress={() => handleSelectPlan(plan)} size="sm"
-                      style={styles.planButton} textStyle={styles.planButtonText} />
-                  )}
                 </View>
               </View>
-            </View>
+            </Pressable>
           );
         })}
         {currentPlan !== 'FREE' && (
@@ -174,7 +181,7 @@ export const SubscriptionScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.membershipBackground,
   },
   scrollView: {
     flex: 1,
@@ -194,11 +201,12 @@ const styles = StyleSheet.create({
   },
   introSubtitle: {
     fontSize: fontSize.sm,
-    color: colors.textSecondary,
+    color: colors.charcoalCard,
     marginTop: 4,
   },
+  loadError: { color: colors.textPrimary, fontSize: fontSize.sm, marginBottom: spacing.sm },
   pendingBox: {
-    backgroundColor: colors.peachLight,
+    backgroundColor: '#842C55',
     borderRadius: 14,
     padding: spacing.md,
     marginBottom: spacing.lg,
@@ -206,11 +214,11 @@ const styles = StyleSheet.create({
   pendingTitle: {
     fontSize: fontSize.base,
     fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
+    color: colors.white,
   },
   pendingText: {
     fontSize: fontSize.sm,
-    color: colors.textSecondary,
+    color: colors.peachLight,
     marginTop: 4,
     lineHeight: 19,
   },
@@ -221,20 +229,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    borderRadius: 18,
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    overflow: 'hidden',
   },
-  currentPlanCard: { borderColor: colors.peachPrimary },
+  currentPlanCard: { backgroundColor: colors.peachLight },
+  ticketDivider: { position: 'absolute', top: 12, bottom: 12, borderLeftWidth: 1,
+    borderLeftColor: colors.peachBorder, borderStyle: 'dashed' },
+  ticketCutout: { position: 'absolute', width: 16, height: 16, borderRadius: 8,
+    backgroundColor: colors.membershipBackground },
+  ticketCutoutTop: { top: -8 },
+  ticketCutoutBottom: { bottom: -8 },
   planRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
-  planRowCompact: { flexWrap: 'wrap' },
   planImageFrame: { width: 120, height: 64, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   planImageFrameCompact: { width: 96, height: 56 },
   planInfo: { flex: 1, minWidth: 0 },
+  planDescription: { paddingLeft: spacing.sm, paddingTop: spacing.sm },
   planTitleRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -258,20 +272,15 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
-  currentPillAnchor: {
-    position: 'absolute',
-    top: -1.5,
-    right: spacing.md,
-    width: 80,
-    alignItems: 'center',
-  },
-  currentPillAnchorCompact: { left: spacing.md + 104, width: 'auto' },
   currentPill: {
+    position: 'absolute',
+    top: 0,
+    left: spacing.md,
+    zIndex: 1,
     backgroundColor: colors.peachPrimary,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderBottomLeftRadius: 6,
-    borderBottomRightRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 0,
   },
   currentPillText: {
     color: colors.white,
@@ -279,32 +288,27 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   priceText: {
-    fontSize: fontSize.base,
+    fontSize: fontSize.heading,
     fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    textAlign: 'center',
+    color: colors.peachPrimary,
+    textAlign: 'right',
   },
-  priceAction: { width: 80, minHeight: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
-  priceActionCompact: { width: '100%', paddingLeft: 104 },
+  priceAction: { minWidth: 64, minHeight: 44, maxWidth: '100%', alignSelf: 'flex-end',
+    alignItems: 'center', justifyContent: 'center', marginTop: spacing.sm },
   benefitsList: {
-    marginTop: spacing.xs,
     gap: spacing.xs,
+    marginTop: spacing.xs,
   },
   benefitText: {
     fontSize: fontSize.sm,
     color: colors.textSecondary,
     lineHeight: 19,
   },
-  planButton: {
-    minHeight: 44,
-    minWidth: 64,
-    paddingHorizontal: 6,
-  },
-  planButtonText: { fontSize: fontSize.sm, textAlign: 'center' },
   freeHint: {
     fontSize: fontSize.caption,
-    color: colors.textSecondary,
+    color: colors.charcoalCard,
     lineHeight: 18,
+    textAlign: 'right',
   },
 });
 

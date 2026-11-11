@@ -179,9 +179,10 @@ test('chat settings controls update shared preferences and are absent from envir
   const shared = { textSize: '보통', enterToSend: false };
   let ready = true;
   const imports = {
-    react: { ...React, useState: initial => [initial, () => {}] },
+    react: { ...React, useState: initial => [initial, () => {}], useRef: initial => ({ current: initial }), useEffect() {} },
     'react-native': { View: 'View', ScrollView: 'ScrollView', TextInput: 'Input', TouchableOpacity: 'Button',
       Modal: 'Modal', Pressable: 'Pressable', Keyboard: { dismiss() {} }, StyleSheet: { create: styles => styles } },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 0 }) },
     '../../state/AppContext': { useApp: () => ({ logout() {}, chatPreferences: shared, chatPreferencesReady: ready,
       characters: [{ id: '42', name: '코미' }], chatRoomSettings: { '42': { roomName: '코미와의 대화방' } },
       updateChatRoomSettings() {}, leaveChatRoom() {},
@@ -192,10 +193,12 @@ test('chat settings controls update shared preferences and are absent from envir
     '../../components/chat/BackgroundColorPicker': { BackgroundColorPicker: 'BackgroundColorPicker' },
     '../../services/authService': { authService: {} },
     '../../services/apiConfig': { REGISTRATION_TERMS: [] },
+    '../../state/useNotificationSettings': { useNotificationSettings: () => ({ ready: true, settings: { pushEnabled: true } }) },
+    '../../utils/appVersion': { getAppVersion: () => '1.0.0 (9)' },
     '../../state/noticeStore': { showNotice() {} },
   };
   for (const theme of ['colors', 'spacing', 'typography']) imports[`../../theme/${theme}`] = services.load(`src/theme/${theme}.ts`);
-  for (const component of ['AppHeader', 'SettingsRow', 'SectionCard', 'ConfirmDialog', 'KeyboardScreen', 'Icon']) {
+  for (const component of ['AppHeader', 'SettingsRow', 'SectionCard', 'ConfirmDialog', 'KeyboardScreen', 'PrimaryButton', 'Icon']) {
     imports[`../../components/common/${component}`] = { [component]: component };
   }
   imports['../../components/common/AppText'] = { Text: 'Text' };
