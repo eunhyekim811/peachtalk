@@ -159,6 +159,8 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `PATCH /api/admin/members/{id}/status` | 이용 제한·해제. `{ "status": "SUSPENDED" \| "ACTIVE" }`. 아래 규칙 |
 | `GET /api/admin/members/{id}/conversations` | 회원의 대화방 목록 (341). 캐릭터·메시지 수·마지막 대화 시각. 최근에 대화한 방이 먼저 |
 | `GET /api/admin/conversations/{id}/messages` | 대화방의 메시지. `page`(0부터, 0이 가장 최근)·`size`(1~100, 기본 50). 최신 메시지가 먼저. 응답 `{ conversation, items, page, size, totalElements }` |
+| `GET /api/admin/subscriptions` | 유료 구독 계약 목록 (342). `status`(없으면 이용 중인 계약만: `ACTIVE` + `CANCEL_SCHEDULED`. `ENDED`로 끝난 계약도 조회)·`page`·`size`(1~100, 기본 20). 최근 시작 순. 응답 `{ items, page, size, totalElements }` |
+| `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`) 포함 |
 
 캐릭터 수정 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterApiTest`)
 
@@ -185,6 +187,15 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - 메시지마다 `emotion`(캐릭터 답변의 표정)과 `proactive`(선제발화로 보낸 메시지인지. `proactive_plans.sent_message_id`로 판단)를 준다.
 - `public` 스키마의 대화 원문만 본다. 장기기억(`ai` 스키마)은 읽지 않는다.
 - 채팅 기능의 `MessageRepository`는 "차단 메시지 제외·커서 방식"이라 관리자 화면(전부 보기·쪽 번호)과 맞지 않아 `admin/repository/AdminConversationQueryRepository`를 따로 뒀다. 대화방별 메시지 수·마지막 시각은 대화방마다 따로 세지 않고 한 번에 센다.
+
+구독·결제 현황 규칙 (`AdminSubscriptionService`, 테스트 `AdminSubscriptionApiTest`)
+
+- **읽기 전용**이다. GET만 있고 환불·해지·플랜 변경 API는 만들지 않았다.
+- "유료 구독" 한 건 = 자동 갱신 계약(`auto_renewals`) 한 행이다. `currentPeriodEnd`는 다음 결제 시각(해지 예약이면 이용이 끝나는 시각), `endType`은 끝난 이유다.
+- 결제는 승인된 것만이 아니라 주문만 만든 것(`READY`)·실패·취소까지 보여 준다 (앱의 내 결제 내역은 승인된 결제만).
+- **빌링키와 그 ID, PG 거래 키(`providerPaymentKey`), 카드 정보(카드사·가린 번호)는 응답에 넣지 않는다.**
+- 회원 이메일·닉네임은 그 쪽에 나온 회원을 한 번에 읽어 붙인다 (행마다 따로 읽지 않는다).
+- 구독·결제 기능의 저장소는 건드리지 않고 `admin/repository/AdminSubscriptionQueryRepository`·`AdminPaymentQueryRepository`를 따로 뒀다.
 
 ## 비밀번호 재설정
 
