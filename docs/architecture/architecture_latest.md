@@ -1,4 +1,4 @@
-# 피치톡 시스템 아키텍처 (현재 기준: v11, 2026-11-11)
+# 피치톡 시스템 아키텍처 (현재 기준: v12, 2026-11-11)
 
 다이어그램:
 - `architecture_latest.png` — 시스템 전체 구성 (**v3 그림 그대로, 2026-10-21**). v4~v8에서 바뀐 Redis 컨테이너·토스페이먼츠·메인 API→S3·기억 워커 컨테이너·배치 서버의 실제 연결(Redis 잠금, FastAPI `/proactive`·`/memory/schedules`, `batch` 스키마, FCM 푸시)·비공개 S3를 메인 API가 중계하는 이미지·음성 조회·TTS 경로(메인 API → FastAPI `/tts` → S3 WAV)는 아직 그림에 없다 (아래 "그림에 없거나 미확정인 것" 참고)
@@ -11,7 +11,7 @@ AWS EC2 한 대에 Docker Compose로 컨테이너 7개를 올린다. 클라이�
 ```
 RN 앱(팬) ──HTTPS──▶ nginx ──/api──▶ Spring Boot(메인 API) ──대화 요청──▶ FastAPI(AI)
 브라우저(관리자) ─HTTPS─▶ nginx ──/admin─▶ 관리자 웹(React 정적 파일, admin-web 빌드 결과)
-관리자 웹 ──/api/admin/**──▶ Spring Boot(메인 API)   (관리자만 허용 329. 캐릭터·회원·대화·구독·결제·대시보드 API 339~343)
+관리자 웹 ──/api/admin/**──▶ Spring Boot(메인 API)   (관리자만 허용 329. 캐릭터·회원·대화·구독·결제·대시보드 API 339~343, 캐릭터·그룹 신규 등록 357)
 
 Spring Boot(배치) ──예정 일정 조회(/memory/schedules)──▶ FastAPI(AI)   (321)
 Spring Boot(배치) ──선제발화 생성 요청(/proactive)──▶ FastAPI(AI)
@@ -36,7 +36,7 @@ Jenkins ──테스트·이미지 빌드──▶ EC2 (배포 단계는 구성 
 | 컨테이너 | 기술 | 역할 |
 | --- | --- | --- |
 | nginx | nginx | 리버스 프록시. `/api`는 메인 API, `/admin`은 관리자 웹 정적 파일. **서버용 Compose(`infra/deploy/`)에는 아직 없다** |
-| 메인 API 서버 | Spring Boot | 회원·인증(RS256 JWT), 채팅(메시지 길이 검증 → 메시지 저장 → 페르소나·최근 대화 이력을 담아 FastAPI에 대화 요청 → 답변 저장 또는 차단 결과로 메시지 상태 변경), 플랜·구독·결제(토스페이먼츠 빌링키), 회원 이미지 S3 업로드와 비공개 이미지 조회 API(`GET /api/images/{키}`, 권한 확인 후 S3에서 읽어 전달, 207), 음성 요청·조회 API(Pro·Max 권한·한도 확인 → FastAPI `/tts` → WAV 스트리밍, 314·315 예정), 푸시용 기기 토큰 등록·삭제와 알림 설정 API(`/api/members/me/push-tokens`·`/api/members/me/notification-settings`, 280), 관리자 API(`/api/admin/**`. 관리자만 허용하는 권한 확인(329), 캐릭터 조회·수정(339), 회원 조회·이용 제한(340), 대화 조회(341), 구독·결제 현황 조회(342), 대시보드 집계(343). 아래 주요 흐름 5). `public` 스키마 저장·조회 |
+| 메인 API 서버 | Spring Boot | 회원·인증(RS256 JWT), 채팅(메시지 길이 검증 → 메시지 저장 → 페르소나·최근 대화 이력을 담아 FastAPI에 대화 요청 → 답변 저장 또는 차단 결과로 메시지 상태 변경), 플랜·구독·결제(토스페이먼츠 빌링키), 회원 이미지 S3 업로드와 비공개 이미지 조회 API(`GET /api/images/{키}`, 권한 확인 후 S3에서 읽어 전달, 207), 음성 요청·조회 API(Pro·Max 권한·한도 확인 → FastAPI `/tts` → WAV 스트리밍, 314·315 예정), 푸시용 기기 토큰 등록·삭제와 알림 설정 API(`/api/members/me/push-tokens`·`/api/members/me/notification-settings`, 280), 관리자 API(`/api/admin/**`. 관리자만 허용하는 권한 확인(329), 캐릭터 조회·수정(339)과 캐릭터·그룹 신규 등록(357), 회원 조회·이용 제한(340), 대화 조회(341), 구독·결제 현황 조회(342), 대시보드 집계(343). 아래 주요 흐름 5). `public` 스키마 저장·조회 |
 | 배치 서버 | Spring Boot + Spring Batch 6 (`backend/batch`) | 선제발화(캐릭터가 먼저 말 걸기). 스캔 잡(매시간, 스텝 2개): ① 일정 스텝(321): 최근 대화한 대화방마다 FastAPI `GET /memory/schedules`로 예정 일정을 읽어 일정 당일 아침(이른 일정은 전날 저녁)에 보낼 계획 저장 ② IDLE 스텝: 마지막 대화·마지막 선제발화 뒤 캐릭터별 N~M시간이 지난 대화방을 SQL로 골라 보낼 시각을 계산해 계획 저장. 계획은 `public.proactive_plans`. 발송 잡(매분 폴링, 시각 된 계획이 있을 때만): 대화방 잠금(Redis `chat:lock`) → 페르소나·최근 이력을 담아 FastAPI `POST /proactive` → 답을 ASSISTANT 메시지로 `public.messages`에 저장(SENT)하고 커밋 뒤 FCM 푸시(280) / 할 말 없음·차단이면 SKIPPED / 사용자 대화 중·FastAPI 실패면 CANCELED. 잡 실행 기록은 `batch` 스키마. HTTP 요청은 받지 않는다. Dockerfile·서버 compose는 예정. 설계 `backend/docs/proactive-message.md` |
 | AI 서비스 | FastAPI (Python) | 요청으로 받은 페르소나·대화 이력으로 답변 생성(SSAFY GMS 경유 LLM 호출)과 감정 메타데이터 분리, AI 입력·출력 안전성 검사와 차단 여부 판단, 장기기억 검색과 기억 추출 작업 등록(`ai` 스키마, pgvector. 추출·저장은 아래 기억 워커가 처리), 음성 합성(`POST /tts`: 메인 API가 준 본문·`voiceId`로 TTS 호출 → WAV를 비공개 S3 `chat-audio/{characterId}/{messageId}.wav`에 저장 → 키 반환, 예정), 선제발화용 예정 일정 조회(`GET /memory/schedules`)와 발화 직전 확인(81), 선제발화 메시지 생성(`POST /proactive`, 305: 발화 직전 확인 뒤 생성·출력 안전성 검사). `public` 스키마는 읽지 않는다 |
 | 기억 워커 | FastAPI와 같은 이미지, `python -m app.memory.jobs` (Compose 서비스 `ai-worker`) | `ai.memory_jobs` 큐에서 작업을 집어 기억 추출(게이트·추출 LLM, SSAFY GMS 경유)·임베딩·저장을 응답 뒤 비동기로 처리. 같은 `ai.env`를 읽고 `ai` 스키마만 쓴다. 외부 포트 없음. 별도 컨테이너로 두는 이유: 같은 프로세스에서 돌리면 기억 저장 1건마다 동기 임베딩·DB 쓰기가 요청 처리를 2.5~4.4초 막는다(236 실측). 워커가 멈춰도 채팅은 되고 작업은 쌓였다가 다시 처리된다 |
@@ -67,8 +67,9 @@ Jenkins ──테스트·이미지 빌드──▶ EC2 (배포 단계는 구성 
    - 발송(매분 폴링): 시각 지난 PLANNED가 있을 때만 발송 잡(Tasklet) 실행 → 계획마다 Redis `chat:lock:{conversationId}` 획득(못 잡으면 사용자가 대화 중이므로 CANCELED) → 페르소나(그룹 배경 + 캐릭터 프로필 + 닉네임)·최근 이력 40개를 담아 FastAPI `POST /proactive`(아래 계약. `trigger`는 계획에 따라 IDLE 또는 SCHEDULE) → `MESSAGE`면 ASSISTANT 메시지를 `public.messages`에 저장하고 SENT, `SKIP`·출력 차단이면 SKIPPED(SCHEDULE이면 FastAPI가 일정 버전을 직전에 확인해, 일정이 바뀌었거나 취소됐거나 기억 처리 중일 때도 `SKIP`으로 답한다), 연결 실패·시간 초과면 CANCELED(분 단위 재시도 없음. IDLE은 다음 스캔이 N~M시간 뒤 재계획, SCHEDULE은 같은 일정·버전당 최대 3번까지 다음 스캔이 재계획) → 잠금 해제. 저장된 메시지는 앱 대화 목록에 안 읽은 메시지로 보인다.
    - 푸시(280): SENT가 커밋된 뒤 배치 서버가 FCM으로 회원의 기기 토큰 전부에 알림을 보낸다(제목 = 캐릭터 이름, 본문 = 메시지 앞 100자, data = `conversationId`·`characterId`·`messageId`) → 앱이 알림을 누르면 해당 대화로 이동해 메인 API로 메시지를 조회한다. 커밋 뒤에 보내는 이유: 알림이 저장보다 먼저 도착하거나 롤백된 메시지의 알림이 남지 않게 하기 위해서다. 푸시가 실패해도 SENT는 유지하고(메시지는 앱을 열면 보인다), FCM이 죽었다고 답한 토큰은 지운다.
    - 기기 토큰·알림 설정(280): 앱이 로그인·가입 뒤 FCM에서 받은 기기 토큰을 `POST /api/members/me/push-tokens`로 등록하고 로그아웃 때 `DELETE /api/members/me/push-tokens/{token}`으로 지운다(`public.push_tokens`, 회원당 여러 기기. 탈퇴하면 모두 삭제). 알림 설정은 `GET`·`PATCH /api/members/me/notification-settings`의 두 값이다: `members.proactive_enabled`(끄면 스캔 대상에서 빠져 선제발화 자체를 만들지 않음), `members.push_enabled`(끄면 메시지는 저장하고 푸시만 생략).
-5. 관리자 (335. 337~343 구현, 로컬에서 확인. 서버 배포는 160 예정): 브라우저 → nginx `/admin` 정적 파일(`admin-web` 빌드 결과) → 관리자가 앱과 같은 `POST /api/auth/login`으로 로그인(관리자 전용 로그인 API는 없다. 역할이 `ADMIN`인 계정만 화면에 들어간다) → 관리자 웹이 `/api/admin/**`를 호출 → 메인 API가 토큰의 역할이 `ADMIN`인지 확인하고(아니면 403 `ADMIN_REQUIRED`), 요청마다 DB의 역할·상태를 다시 확인한다(권한 회수·탈퇴·이용 제한이 Access Token 만료 전에도 바로 적용) → `public` 스키마를 읽고 쓴다.
-   - 캐릭터 관리(339): `GET /api/admin/characters`·`GET /api/admin/characters/{id}`·`PATCH /api/admin/characters/{id}`. 프로필·첫 인사·페르소나·음성 ID·선제발화 간격 N~M을 고친다. 보낸 값만 바꾸고, 페르소나는 내용이 실제로 바뀔 때만 `persona_version`을 1 올린다. 바뀐 값은 다음 요청부터 쓰인다(앱 조회, 대화 요청의 페르소나, 배치 스캔의 N~M). 신규 등록·삭제·이미지 변경은 없다.
+5. 관리자 (335. 337~343·357 구현, 로컬에서 확인. 서버 배포는 160 예정): 브라우저 → nginx `/admin` 정적 파일(`admin-web` 빌드 결과) → 관리자가 앱과 같은 `POST /api/auth/login`으로 로그인(관리자 전용 로그인 API는 없다. 역할이 `ADMIN`인 계정만 화면에 들어간다) → 관리자 웹이 `/api/admin/**`를 호출 → 메인 API가 토큰의 역할이 `ADMIN`인지 확인하고(아니면 403 `ADMIN_REQUIRED`), 요청마다 DB의 역할·상태를 다시 확인한다(권한 회수·탈퇴·이용 제한이 Access Token 만료 전에도 바로 적용) → `public` 스키마를 읽고 쓴다.
+   - 캐릭터 관리(339): `GET /api/admin/characters`·`GET /api/admin/characters/{id}`·`PATCH /api/admin/characters/{id}`. 프로필·첫 인사·페르소나·음성 ID·선제발화 간격 N~M을 고친다. 보낸 값만 바꾸고, 페르소나는 내용이 실제로 바뀔 때만 `persona_version`을 1 올린다. 바뀐 값은 다음 요청부터 쓰인다(앱 조회, 대화 요청의 페르소나, 배치 스캔의 N~M). 삭제·이미지 변경은 없다.
+   - 캐릭터·그룹 신규 등록(357): `POST /api/admin/characters`·`GET /api/admin/character-groups`·`POST /api/admin/character-groups`. 캐릭터는 소속 그룹과 코드(영문 소문자·숫자·하이픈, 등록 뒤 변경 불가)를 정해 등록하며, 등록하면 바로 앱 캐릭터 목록에 나오고 대화방을 열 수 있다(숨김 상태 없음). 다른 IP의 캐릭터는 그 IP의 그룹을 먼저 만들어 넣는다: 그룹 배경(`character_groups.context`)이 대화 요청마다 페르소나 앞에 붙으므로 기존 그룹에 넣으면 배경이 섞인다. 코드가 이미 있으면 409 `CODE_ALREADY_EXISTS`. 프로필 이미지는 받지 않는다(앱이 캐릭터 이미지를 앱 안에 두고 코드로 고르므로, 새 캐릭터의 이미지는 앱 작업이 따로 필요하다).
    - 회원 관리(340): `GET /api/admin/members`(이메일·닉네임 검색, 상태 필터, 쪽 나누기)·`GET /api/admin/members/{id}`·`PATCH /api/admin/members/{id}/status`(이용 제한 `SUSPENDED` ↔ 해제 `ACTIVE`). 제한의 효과는 기존 장치가 맡는다(로그인 차단, 받아 둔 토큰은 기능마다 403 `MEMBER_SUSPENDED`, 선제발화 스캔·자동 결제 제외). 탈퇴한 회원은 바꿀 수 없고 관리자 계정은 제한할 수 없다(409 `MEMBER_STATUS_NOT_CHANGEABLE`). 제한 사유·제한한 관리자는 저장하지 않는다.
    - 대화 조회(341, 읽기 전용): `GET /api/admin/members/{id}/conversations`(회원의 대화방: 캐릭터·메시지 수·마지막 대화 시각)·`GET /api/admin/conversations/{id}/messages`(최신 메시지가 먼저, 쪽 나누기). 앱과 달리 차단된 메시지도 본문과 함께 보여 주고, 선제발화로 보낸 메시지를 표시한다. 장기기억(`ai` 스키마)은 읽지 않는다.
    - 구독·결제 현황(342, 읽기 전용): `GET /api/admin/subscriptions`(자동 갱신 계약 기준. 기본은 이용 중인 계약, 상태로 끝난 계약도 조회)·`GET /api/admin/payments`(결제 전·승인·실패·취소 모두, 실패 이유 포함). 빌링키·PG 거래 키·카드 정보는 응답에 넣지 않는다. 환불·해지·플랜 변경은 없다.
@@ -136,7 +137,7 @@ GET /memory/schedules?user_id=&character_id=&from=&to=        ← from·to는 �
 
 | 데이터 | 쓰기(등록·수정) | 읽기 |
 | --- | --- | --- |
-| 캐릭터·그룹·페르소나·음성 ID(`characters.voice_id`) | 메인 API(관리자 API로 수정 339. 처음 데이터와 신규 캐릭터 추가는 Flyway 시드) | 메인 API (FastAPI에는 요청으로 전달) |
+| 캐릭터·그룹·페르소나·음성 ID(`characters.voice_id`) | 메인 API(관리자 API로 수정 339, 캐릭터·그룹 신규 등록 357. 처음 데이터는 Flyway 시드) | 메인 API (FastAPI에는 요청으로 전달) |
 | 회원·약관 동의·플랜·구독·결제·빌링키 | 메인 API(회원 이용 제한·해제는 관리자 API 340. 구독·결제는 관리자가 바꾸지 않는다) | 메인 API(관리자 조회 340·342, 대시보드 집계 343. 비밀번호·빌링키·카드 정보는 내보내지 않는다) |
 | Refresh Token (Redis) | 메인 API | 메인 API |
 | 대화 메시지 | 메인 API(사용자 메시지·AI 답변·감정·차단 상태), 배치 서버(선제발화 ASSISTANT 메시지) | 메인 API(관리자 조회 341·대시보드 집계 343은 차단 메시지도 본다), 배치 서버(최근 이력. FastAPI에는 요청으로 전달) |
@@ -157,7 +158,7 @@ GET /memory/schedules?user_id=&character_id=&from=&to=        ← from·to는 �
 - 금칙어 검사가 서비스 이용 정책(메인 API)과 AI 안전성 검사(FastAPI) 중 어느 쪽인지. 지금은 양쪽 모두 사전식 금칙어 검사가 없고 FastAPI의 LLM 판정만 있다.
 - TTS 잔여: 아야의 `voice_id` 미정(니아 `niah-b`, 코미 `komi-a`). 메인 API↔FastAPI `POST /tts` 계약은 AI 담당(김신정) 합의 대기, FastAPI 구현(AI 티켓 미생성). 그때까지 메인 API는 가짜 TTS 연결부로 개발.
 - 비공개 S3 전환 순서: 207 배포 → 서버 `STORAGE_BASE_URL`을 `https://{서버 주소}/api/images`로 변경 → 버킷 비공개 전환(175). 앱은 이미지 주소에 토큰을 붙여 불러야 한다(FE 후속 티켓).
-- 관리자 페이지(335): 관리자 웹과 관리자 API(337~343)는 구현해 로컬에서 확인했다. 남은 것은 서버 배포다: nginx `/admin` 연결(160)과 343까지 들어간 메인 API 재배포, 서버 DB에서 첫 관리자 계정 지정. 서버에서의 동작은 아직 확인하지 못했다. 만들지 않은 것: 캐릭터 신규 등록·선제발화 계획 조회(여유가 있으면 추가), 날짜별 추이 차트, 관리자 지정 화면, 캐릭터 그룹 관리, 이용 제한 사유·캐릭터 수정 이력 기록, 환불·강제 해지.
+- 관리자 페이지(335): 관리자 웹과 관리자 API(337~343, 캐릭터·그룹 신규 등록 357)는 구현해 로컬에서 확인했다. 남은 것은 서버 배포다: nginx `/admin` 연결(160)과 357까지 들어간 메인 API 재배포, 서버 DB에서 첫 관리자 계정 지정. 서버에서의 동작은 아직 확인하지 못했다. 만들지 않은 것: 캐릭터 숨김·삭제·프로필 이미지 등록(새 캐릭터는 앱에서 이미지가 없다. 앱이 이미지를 서버에서 받도록 바꾸는 작업이 필요), 캐릭터 그룹 수정·삭제, 선제발화 계획 조회(여유가 있으면 추가), 날짜별 추이 차트, 관리자 지정 화면, 이용 제한 사유·캐릭터 수정 이력 기록, 환불·강제 해지.
 - 신고: 신고 테이블과 앱의 신고 기능이 없다. 신고 저장을 누가 만들지 담당과 합의가 필요하고, 관리자 신고 화면은 그 뒤에 만든다(335 범위 밖).
 - 앱 배포 경로(APK 빌드·내부 배포)는 그림에 없다.
 
@@ -176,5 +177,6 @@ GET /memory/schedules?user_id=&character_id=&from=&to=        ← from·to는 �
 | v9 | 2026-11-10 | FastAPI `POST /proactive` 구현 반영(305, IDLE·SCHEDULE 트리거). 배치 발송 잡을 실제 FastAPI에 붙여 로컬 연동 확인(MESSAGE → 메시지 저장·SENT, SKIP → SKIPPED. BLOCKED·SCHEDULE 트리거·서버 연동은 확인 전). 미확정에서 `/proactive` 구현·알림 작은 아이콘(323) 제거, 배치 서버 인수 자료(330) 위치 추가. 그림은 v3 그대로 |
 | v10 | 2026-11-10 | 관리자 페이지 구성 확정(335, 336): 관리자 웹은 저장소 최상위 `admin-web/`(Vite + React + TypeScript + Ant Design), 빌드 결과를 nginx가 `/admin`으로 서빙. 관리자 API는 `/api/admin/**`만 쓰고 권한 확인 구현(329) 반영, 나머지 API는 예정(337~343). 관리자 흐름을 로그인·권한 확인·화면 5종으로 구체화. 대시보드는 화면을 열 때 SQL로 바로 집계(통계 테이블·집계 배치 없음). 관리자 계정은 DB에서 직접 지정. 신고 관리는 이번 범위 밖(신고 저장 담당 합의 필요). 그림은 v3 그대로 |
 | v11 | 2026-11-11 | 관리자 페이지 구현 반영(337~343, 로컬 확인): 관리자 웹 `admin-web/`(로그인·공통 메뉴·화면 5종), 관리자 API(캐릭터 조회·수정, 회원 조회·이용 제한, 대화 조회, 구독·결제 현황, 대시보드 집계)를 "예정"에서 "구현"으로 바꾸고 API와 화면별 규칙을 주요 흐름 5에 추가. 설계 규칙에 관리자 API의 `admin` 패키지·조회 전용 저장소 분리 추가. 읽기·쓰기 주체 표에 관리자 API의 수정·조회 반영. 결정: 관리자 화면에 IP 제한을 두지 않음, 관리자 계정은 DB에서 직접 지정 유지. 미확정의 관리자 항목을 서버 배포(160)와 만들지 않은 것으로 정리. 그림은 v3 그대로 |
+| v12 | 2026-11-11 | 관리자 캐릭터·그룹 신규 등록 반영(357, 로컬 확인): `POST /api/admin/characters`, `GET`·`POST /api/admin/character-groups` 추가. 등록하면 바로 앱에 노출(숨김 상태 없음), 다른 IP는 그룹을 따로 만든다. 읽기·쓰기 주체 표에서 신규 캐릭터 추가를 Flyway 시드에서 관리자 API로 변경. 미확정의 "만들지 않은 것"에서 캐릭터 신규 등록을 빼고 캐릭터 숨김·삭제·이미지 등록, 그룹 수정·삭제를 추가. 그림은 v3 그대로 |
 
 구버전은 `archive/`에 md·png 한 쌍으로 보관한다. 새 버전을 만들 때는 현재 `architecture_latest.*`를 `archive/architecture_vN.*`로 옮긴 뒤 교체한다. 채팅 흐름 그림이 바뀌면 `chat-flow_latest.png`를 `archive/chat-flow_vN.png`로 같은 방식으로 보관한다.
