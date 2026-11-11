@@ -10,6 +10,10 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))
     }
     parameters {
+        booleanParam(name: 'DEPLOY_ADMIN_WEB', defaultValue: false,
+            description: '수동 실행에서만 선택: 검사 성공 후 관리자 웹을 운영에 게시합니다.')
+        booleanParam(name: 'ADMIN_API_VERIFIED', defaultValue: false,
+            description: '이번 관리자 웹이 사용하는 API의 운영 반영 및 호환성을 확인한 경우에만 선택합니다.')
         booleanParam(name: 'BUILD_SERVICE_IMAGES', defaultValue: false,
             description: 'Enable only after ticket 67 provides validated AI/BE Compose build definitions. No push or deployment.')
     }
@@ -26,6 +30,17 @@ pipeline {
                     // Automatic event checkout is not enabled by this change.
                     if (env.gitlabAfter && env.gitlabAfter != actualSha) {
                         error('GitLab event SHA differs from checkout; do not report another revision.')
+                    }
+                    // A webhook, Replay or upstream build must never publish the web.
+                    if (params.DEPLOY_ADMIN_WEB) {
+                        def causes = currentBuild.getBuildCauses()
+                        boolean manualOnly = causes.size() > 0 && causes.every {
+                            it._class == 'hudson.model.Cause$UserIdCause'
+                        }
+                        if (!(env.JOB_NAME in ['peachtalk-dev-ci', 'peachtalk-ec2-ci']) ||
+                            !manualOnly || !params.ADMIN_API_VERIFIED) {
+                            error('Admin deployment requires a manual user build and ADMIN_API_VERIFIED=true.')
+                        }
                     }
                     env.GITLAB_STATUS_SHA = actualSha
                     // Serial builds + a job-specific context keep other jobs separate.
@@ -57,6 +72,9 @@ pipeline {
             when { expression { return params.BUILD_SERVICE_IMAGES } }
             steps { sh 'bash infra/ci/run.sh images' }
         }
+        stage('Admin web checks and build') {
+            steps { sh 'bash infra/ci/admin_web.sh build' }
+        }
     }
     post {
         always {
@@ -72,7 +90,22 @@ pipeline {
             junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
             archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/api/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
         }
+        success {
+            script {
+                if (params.DEPLOY_ADMIN_WEB) {
+                    withCredentials([usernamePassword(credentialsId: 'gitlab-peachtalk-read',
+                        usernameVariable: 'ADMIN_GIT_USER', passwordVariable: 'ADMIN_GIT_PASSWORD')]) {
+                        withEnv(['ADMIN_DEPLOY_AUTHORIZATION=manual-api-verified']) {
+                            sh 'bash infra/ci/admin_web.sh deploy'
+                        }
+                    }
+                } else {
+                    echo 'Admin web checks/build completed; deployment not selected. Production is unchanged.'
+                }
+            }
+        }
         cleanup {
+            archiveArtifacts artifacts: '.ci-state/admin-*.json,.ci-state/admin-dist.tar.gz', allowEmptyArchive: true
             script {
                 if (env.GITLAB_STATUS_SHA) {
                     String actualSha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()

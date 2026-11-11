@@ -1,0 +1,228 @@
+"""Same-host Jenkins admin static deployment; no DB/API/nginx mutations."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from html.parser import HTMLParser
+
+ROOT = Path('/srv/peachtalk/www')
+URL = 'https://k15c109.p.ssafy.io'
+REPO = 'https://lab.ssafy.com/s15-final/S15P31C109.git'
+STATE = Path('.ci-state')
+DIST = Path('admin-web/dist')
+
+
+def git(*args):
+    result = subprocess.run(['git', *args], capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError('Git source verification failed')
+    return result.stdout.strip()
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def inventory(directory):
+    files = {}
+    for path in sorted(directory.rglob('*')):
+        if path.is_symlink():
+            raise ValueError('Symlinks are not allowed in the build')
+        if path.is_file():
+            name = path.relative_to(directory).as_posix()
+            if name != 'index.html' and not re.fullmatch(r'assets/[A-Za-z0-9_./-]+', name):
+                raise ValueError('Unexpected build file: ' + name)
+            files[name] = sha256(path)
+    if 'index.html' not in files or not any(n.endswith('.js') for n in files):
+        raise ValueError('Missing index.html or JavaScript')
+    return files
+
+
+class Assets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.paths = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        value = attrs.get('src') if tag == 'script' else attrs.get('href') if tag == 'link' else None
+        if value and value.startswith('/admin/assets/'):
+            self.paths.append(value.removeprefix('/admin/'))
+
+
+def referenced_assets(directory, files):
+    parser = Assets()
+    parser.feed((directory / 'index.html').read_text())
+    if not parser.paths or any(p not in files for p in parser.paths):
+        raise ValueError('Invalid index asset references')
+    return parser.paths
+
+
+def write_json(path, value):
+    temp = path.with_name(path.name + '.tmp')
+    temp.write_text(json.dumps(value, indent=2) + '\n')
+    os.replace(temp, path)
+
+
+def prepare():
+    sha = git('rev-parse', 'HEAD')
+    if sha != (STATE / 'source-sha.txt').read_text().strip():
+        raise ValueError('Build SHA differs from checkout')
+    if git('status', '--porcelain', '--untracked-files=no', '--', 'admin-web'):
+        raise ValueError('Admin sources changed during build')
+    files = inventory(DIST)
+    referenced_assets(DIST, files)
+    manifest = {'source_sha': sha, 'files': files}
+    write_json(STATE / 'admin-manifest.json', manifest)
+    return manifest
+
+
+def latest_sha():
+    output = git('ls-remote', REPO, 'refs/heads/dev').split()
+    if len(output) != 2 or not re.fullmatch('[0-9a-f]{40}', output[0]):
+        raise ValueError('Cannot identify remote dev')
+    return output[0]
+
+
+def replace_link(link, target):
+    temp = link.with_name('.admin-link-' + str(os.getpid()))
+    try:
+        temp.symlink_to(target, target_is_directory=True)
+        os.replace(temp, link)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def http(path):
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        response = opener.open(URL + path, timeout=15)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        return response.code, response.headers, response.read()
+
+
+def verify(manifest, assets):
+    status, headers, _ = http('/admin')
+    if status != 301 or headers.get('Location') not in ('/admin/', URL + '/admin/'):
+        raise ValueError('Admin redirect failed')
+    for path in ['/admin/', '/admin/members']:
+        status, headers, body = http(path)
+        if (status != 200 or 'text/html' not in headers.get('Content-Type', '')
+                or 'no-cache' not in headers.get('Cache-Control', '')
+                or hashlib.sha256(body).hexdigest() != manifest['files']['index.html']):
+            raise ValueError('Admin HTML verification failed')
+    for asset in assets:
+        status, headers, body = http('/admin/' + asset)
+        expected_type = 'javascript' if asset.endswith('.js') else 'text/css' if asset.endswith('.css') else ''
+        if (status != 200 or expected_type not in headers.get('Content-Type', '')
+                or 'immutable' not in headers.get('Cache-Control', '')
+                or hashlib.sha256(body).hexdigest() != manifest['files'][asset]):
+            raise ValueError('Admin asset verification failed')
+    if http('/admin/assets/missing-' + manifest['source_sha'] + '.js')[0] != 404:
+        raise ValueError('Missing asset must return 404')
+
+
+def publish(manifest, root, current_head, check):
+    """Called under the cross-job lock; injectable root/check for isolated tests."""
+    sha = manifest['source_sha']
+    if sha != current_head():
+        return {'result': 'SKIPPED_STALE', 'source_sha': sha}
+    if inventory(DIST) != manifest['files']:
+        raise ValueError('Build content changed after validation')
+    assets = referenced_assets(DIST, manifest['files'])
+    link = root / 'admin'
+    if not link.is_symlink():
+        raise ValueError('Expected existing admin release symlink')
+    releases = (root / 'releases').resolve()
+    previous = link.resolve(strict=True)
+    if previous.parent != releases:
+        raise ValueError('Existing release is outside the release directory')
+    journal = root / '.admin-pending.json'
+    if journal.exists():
+        pending = json.loads(journal.read_text())
+        rollback = Path(pending['previous']).resolve(strict=True)
+        if rollback.parent != releases:
+            raise ValueError('Invalid pending rollback path')
+        replace_link(link, rollback)
+        journal.unlink()
+        previous = rollback
+    release = Path(tempfile.mkdtemp(prefix='admin-' + sha[:12] + '-', dir=releases))
+    release.chmod(0o755)
+    shutil.copytree(DIST, release, dirs_exist_ok=True)
+    # Keep old hashed assets for browsers still running the preceding HTML.
+    for old in (previous / 'assets').rglob('*'):
+        if old.is_symlink():
+            raise ValueError('Unexpected old asset symlink')
+        if old.is_file():
+            destination = release / 'assets' / old.relative_to(previous / 'assets')
+            if destination.exists():
+                if sha256(destination) != sha256(old):
+                    raise ValueError('Immutable asset filename collision')
+            else:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(old, destination)
+    for path in release.rglob('*'):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    write_json(release / 'deployment.json', manifest)
+    if sha != current_head():
+        return {'result': 'SKIPPED_STALE', 'source_sha': sha}
+    write_json(journal, {'previous': str(previous), 'candidate': str(release)})
+    try:
+        replace_link(link, release)
+        check(manifest, assets)
+        journal.unlink()
+    except BaseException:
+        replace_link(link, previous)
+        journal.unlink(missing_ok=True)
+        raise
+    return {'result': 'DEPLOY_PASSED', 'source_sha': sha,
+            'release': str(release), 'previous': str(previous)}
+
+
+def deploy():
+    import fcntl
+    if os.environ.get('ADMIN_DEPLOY_AUTHORIZATION') != 'manual-api-verified':
+        raise ValueError('Manual deployment and API verification are required')
+    if os.environ.get('JOB_NAME') not in ('peachtalk-dev-ci', 'peachtalk-ec2-ci'):
+        raise ValueError('Job is not allowed to publish')
+    manifest = json.loads((STATE / 'admin-manifest.json').read_text())
+    if manifest['source_sha'] != git('rev-parse', 'HEAD'):
+        raise ValueError('Manifest source mismatch')
+    if not re.fullmatch('[0-9a-f]{40}', manifest['source_sha']):
+        raise ValueError('Invalid source SHA')
+    def interrupted(*_):
+        raise RuntimeError('Deployment interrupted')
+    signal.signal(signal.SIGTERM, interrupted)
+    with (ROOT / '.admin-deploy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            result = publish(manifest, ROOT, latest_sha, verify)
+        except BaseException:
+            write_json(STATE / 'admin-result.json', {'result': 'DEPLOY_FAILED', 'source_sha': manifest['source_sha']})
+            raise
+        write_json(STATE / 'admin-result.json', result)
+        print(json.dumps(result))
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['prepare']:
+        prepare()
+    elif sys.argv[1:] == ['deploy']:
+        deploy()
+    else:
+        raise SystemExit('Usage: deploy_admin.py prepare|deploy')
