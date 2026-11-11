@@ -13,11 +13,13 @@ import { LoginPage } from './pages/LoginPage'
 import { MemberDetailPage } from './pages/MemberDetailPage'
 import { MembersPage } from './pages/MembersPage'
 import { PreparingPage } from './pages/PreparingPage'
+import { SubscriptionsPage } from './pages/SubscriptionsPage'
 
 // 메뉴 경로별 화면. 여기 없는 메뉴는 "준비 중" 화면이 나온다
 const MENU_PAGES: Record<string, ReactNode> = {
   '/characters': <CharactersPage />,
   '/members': <MembersPage />,
+  '/subscriptions': <SubscriptionsPage />,
 }
 
 // 주소 구조: /admin/login 과, 로그인한 관리자만 볼 수 있는 /admin/{메뉴}
