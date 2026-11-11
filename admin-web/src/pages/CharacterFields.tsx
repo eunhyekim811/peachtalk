@@ -68,7 +68,8 @@ export function CharacterFields({ mode, firstRow }: { mode: 'create' | 'edit'; f
             name="channelPreviewText"
             rules={[{ max: 100 }]}
             tooltip="비우면 앱 기본 문구가 보입니다. 줄바꿈도 그대로 저장됩니다."
-            style={{ marginBottom: 0 }}
+            // 글자 수(11 / 100)가 입력칸 아래에 그려지므로 그 자리만큼 아래 여백을 둔다 (없으면 카드 밖으로 나간다)
+            style={{ marginBottom: 20 }}
           >
             {/* 저장된 문구에 줄바꿈이 있다. 한 줄 입력칸(Input)은 줄바꿈을 지워 버리므로 여러 줄 입력칸을 쓴다 */}
             <Input.TextArea showCount maxLength={100} rows={2} style={{ resize: 'none' }} />

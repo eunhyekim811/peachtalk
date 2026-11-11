@@ -92,7 +92,7 @@ body {
 /* 캐릭터 등록·수정의 페르소나 입력칸: 창 높이에서 제목 줄·카드 머리·아래 음성 카드 높이를 뺀 만큼 차지한다
    입력칸 자체는 고정 높이이고 글이 길면 입력칸 안에서 내려 본다 */
 textarea.persona-input {
-  height: calc(100vh - 309px);
+  height: calc(100vh - 325px);
   min-height: 96px;
   resize: none;
 }
@@ -100,4 +100,9 @@ textarea.persona-input {
 /* 폼 입력칸 사이 간격을 줄인다 (기본 24px → 12px). 오류 문구가 나오면 그만큼 늘어난다 */
 .admin-content .ant-form-item {
   margin-bottom: 12px;
+}
+
+/* 작은 카드의 안쪽 여백을 조금 넓힌다 (기본 12px). 내용이 카드 테두리에 바짝 붙어 보이지 않게 */
+.admin-content .ant-card-small > .ant-card-body {
+  padding: 16px 18px;
 }
