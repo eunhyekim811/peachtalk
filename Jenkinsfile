@@ -57,6 +57,9 @@ pipeline {
             when { expression { return params.BUILD_SERVICE_IMAGES } }
             steps { sh 'bash infra/ci/run.sh images' }
         }
+        stage('Admin web checks and build') {
+            steps { sh 'bash infra/ci/admin_web.sh build' }
+        }
     }
     post {
         always {
@@ -72,7 +75,18 @@ pipeline {
             junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
             archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/api/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
         }
+        success {
+            script {
+                if (env.JOB_NAME in ['peachtalk-dev-ci', 'peachtalk-ec2-ci']) {
+                    withCredentials([usernamePassword(credentialsId: 'gitlab-peachtalk-read',
+                        usernameVariable: 'ADMIN_GIT_USER', passwordVariable: 'ADMIN_GIT_PASSWORD')]) {
+                        sh 'bash infra/ci/admin_web.sh deploy'
+                    }
+                }
+            }
+        }
         cleanup {
+            archiveArtifacts artifacts: '.ci-state/admin-*.json,.ci-state/admin-dist.tar.gz', allowEmptyArchive: true
             script {
                 if (env.GITLAB_STATUS_SHA) {
                     String actualSha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
