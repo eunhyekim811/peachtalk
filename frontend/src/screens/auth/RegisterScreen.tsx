@@ -296,9 +296,15 @@ export const RegisterScreen: React.FC = () => {
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  disabled={!termsReady}
+                  disabled={!termsReady && term.termsType !== 'PRIVACY_POLICY'}
                   hitSlop={{ top: 8, bottom: 8, left: 8 }}
-                  onPress={() => { void Linking.openURL(term.url).catch(() => setErrorMessage('약관을 열지 못했습니다.')); }}
+                  onPress={() => {
+                    if (term.termsType === 'PRIVACY_POLICY' && !/^https?:\/\//i.test(term.url)) {
+                      navigation.navigate('PrivacyPolicy');
+                      return;
+                    }
+                    void Linking.openURL(term.url).catch(() => setErrorMessage('약관을 열지 못했습니다.'));
+                  }}
                 >
                   <Text style={styles.termsLink}>내용 보기</Text>
                 </TouchableOpacity>

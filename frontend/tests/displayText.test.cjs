@@ -67,7 +67,7 @@ test('status bar backgrounds follow every screen and restore icon contrast on na
     ChatRoom: colors.backgroundSecondary, ChatRoomSettings: colors.backgroundSecondary,
     Settings: colors.membershipBackground, NotificationSettings: colors.membershipBackground,
     CustomerSupport: colors.membershipBackground, PaymentHistory: colors.white,
-    ProfileEdit: colors.white, Notices: colors.membershipBackground,
+    ProfileEdit: colors.white, Notices: colors.membershipBackground, PrivacyPolicy: colors.white,
   };
   for (const [route, color] of Object.entries(backgrounds)) {
     find('AppNavigator').props.onRouteChange(route);
@@ -87,6 +87,9 @@ test('status bar backgrounds follow every screen and restore icon contrast on na
   assert.equal(strip().props.style[1].backgroundColor, 'transparent');
   assert.ok(find('AuthBackground'));
   assert.equal(find('StatusBar').props.style, 'dark');
+  find('AppNavigator').props.onRouteChange('PrivacyPolicy');
+  assert.equal(strip().props.style[1].backgroundColor, colors.white);
+  assert.equal(find('AuthBackground'), undefined);
 });
 
 test('display strips joined emoji, modifiers, flags, keycaps and decorative hearts', () => {

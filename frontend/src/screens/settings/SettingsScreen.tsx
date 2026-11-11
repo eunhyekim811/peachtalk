@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  Linking,
   Modal,
   Pressable,
   Keyboard,
@@ -23,7 +22,6 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { authService } from '../../services/authService';
-import { REGISTRATION_TERMS } from '../../services/apiConfig';
 import { showNotice } from '../../state/noticeStore';
 import { useNotificationSettings } from '../../state/useNotificationSettings';
 import { getAppVersion } from '../../utils/appVersion';
@@ -152,11 +150,7 @@ export const SettingsScreen: React.FC = () => {
         <SectionCard title="기타" bordered={false}>
           <SettingsRow label="버전정보" valueText={getAppVersion()} showChevron={false} />
           <SettingsRow label="문의하기" onPress={() => navigation.navigate('CustomerSupport')} />
-          <SettingsRow label="개인정보처리방침" onPress={() => {
-            const url = REGISTRATION_TERMS.find((term) => term.termsType === 'PRIVACY_POLICY')?.url;
-            if (url && /^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => showNotice('개인정보처리방침을 열지 못했습니다.', { kind: 'error' }));
-            else showNotice('개인정보처리방침을 준비 중입니다.');
-          }} />
+          <SettingsRow label="개인정보처리방침" onPress={() => navigation.navigate('PrivacyPolicy')} />
           <SettingsRow
             label="로그아웃"
             isDestructive

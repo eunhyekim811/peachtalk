@@ -57,19 +57,22 @@ const gallery = loadAssets('characterGallery.ts', {
   './cinemaCharacters': mod.exports,
 }).getCharacterGallery;
 
-test('profile gallery exposes only the representative picture for each character', () => {
+test('profile gallery exposes representative, stage and cafe PNGs for each character', () => {
   const all = new Set();
   for (const id of ['ayaa', 'komi', 'niah']) {
     const photos = gallery(id);
-    assert.equal(photos.length, 1);
-    assert.equal(photos[0].id, 'profile');
+    assert.deepEqual(photos.map(photo => photo.id), ['profile', 'stage', 'cafe']);
+    assert.deepEqual(photos.map(photo => photo.label), ['대표', '무대', '카페']);
     assert.equal(new Set(photos.map(photo => photo.id)).size, photos.length);
     for (const photo of photos) {
-      assert.equal(fs.readFileSync(photo.source).subarray(1, 4).toString(), 'PNG');
+      const png = fs.readFileSync(photo.source);
+      assert.equal(png.subarray(1, 4).toString(), 'PNG');
+      assert.ok(png.readUInt32BE(16) > 0 && png.readUInt32BE(20) > 0);
+      assert.equal(path.dirname(photo.source), path.join(root, 'assets/characters/gallery', id));
       all.add(photo.source);
     }
   }
-  assert.equal(all.size, 3);
+  assert.equal(all.size, 9);
 });
 
 test('unknown gallery IDs never borrow another character picture', () => {

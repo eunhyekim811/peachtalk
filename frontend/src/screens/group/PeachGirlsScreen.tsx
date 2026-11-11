@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import { useNavigation as useStackNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { CharacterStackParamList } from '../../types/navigation';
-import { Image, ImageBackground, Keyboard, Linking, ScrollView, StyleSheet, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Image, ImageBackground, Keyboard, Linking, Modal, ScrollView, StyleSheet, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Heart } from 'lucide-react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Avatar } from '../../components/common/Avatar';
@@ -105,10 +106,12 @@ export const PeachGirlsScreen: React.FC = () => {
   const navigation = useNavigation();
   const characterNavigation = useStackNavigation<NativeStackNavigationProp<CharacterStackParamList>>();
   const { width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const memberSize = Math.min(112, Math.max(0, (width - 68) / 3));
   const [selectedTab, setSelectedTab] = useState<typeof CHANNEL_TABS[number]>('Artist');
   // 게시글 API 연동 전 화면 내에서만 사용하는 찜·댓글 상태.
   const [isBookmarked, setIsBookmarked] = useState(false);
+  const [isPostImageVisible, setIsPostImageVisible] = useState(false);
   const [commentsVisible, setCommentsVisible] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
   const [comments, setComments] = useState<{ id: number; author: string; avatarImageUri?: string | null; text: string }[]>([]);
@@ -256,9 +259,11 @@ export const PeachGirlsScreen: React.FC = () => {
             </View>
             <Text style={styles.postTitle}>{WELCOME_POST.title}</Text>
             <Text style={styles.postText}>{WELCOME_POST.body}</Text>
-            <View style={styles.postImageFrame}>
+            <TouchableOpacity style={styles.postImageFrame}
+              onPress={() => { Keyboard.dismiss(); setIsPostImageVisible(true); }}
+              activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="게시글 이미지 확대 보기">
               <Image source={WELCOME_POST.image} style={styles.postImage} resizeMode="contain" accessibilityLabel="피치걸스 단체사진" />
-            </View>
+            </TouchableOpacity>
             <View style={styles.postActions}>
               <TouchableOpacity style={styles.postAction}
                 onPress={() => setIsBookmarked((previous) => !previous)}
@@ -293,6 +298,22 @@ export const PeachGirlsScreen: React.FC = () => {
           </View>
         </View>}
       </ScrollView>
+      {isPostImageVisible && (
+        <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
+          onRequestClose={() => setIsPostImageVisible(false)}>
+          <View style={[styles.imageViewer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+            accessibilityViewIsModal onAccessibilityEscape={() => setIsPostImageVisible(false)}>
+            <View style={styles.imageViewerHeader}>
+              <TouchableOpacity style={styles.imageViewerClose} onPress={() => setIsPostImageVisible(false)}
+                accessibilityRole="button" accessibilityLabel="확대 이미지 닫기">
+                <Icon name="close" size={28} color={colors.white} />
+              </TouchableOpacity>
+            </View>
+            <Image source={WELCOME_POST.image} style={styles.expandedPostImage} resizeMode="contain"
+              accessibilityLabel="확대한 피치걸스 단체사진" />
+          </View>
+        </Modal>
+      )}
     </KeyboardScreen>
   );
 };
@@ -345,6 +366,10 @@ const styles = StyleSheet.create({
   postText: { color: colors.textSecondary, fontSize: 14, lineHeight: 22, marginTop: 10 },
   postImageFrame: { width: '100%', aspectRatio: 1122 / 1220, flexShrink: 0, marginTop: 16 },
   postImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', borderRadius: 12 },
+  imageViewer: { flex: 1, backgroundColor: '#000000' },
+  imageViewerHeader: { alignItems: 'flex-end', paddingHorizontal: 12, paddingVertical: 8 },
+  imageViewerClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  expandedPostImage: { flex: 1, width: '100%', minHeight: 0 },
   postActions: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, gap: 8 },
   postAction: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 44 },
   postActionText: { color: colors.textSecondary, fontSize: 12 },

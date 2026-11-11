@@ -54,8 +54,10 @@ class Settings(BaseSettings):
     # 실패 재시도 횟수와 대기(시도 횟수에 비례). 초과하면 failed이고 같은 사용자×캐릭터의 뒤 작업은 대기한다.
     memory_job_max_attempts: int = 3
     memory_job_retry_base_seconds: int = 30
-    # registered에 머문 작업을 queued로 회수하는 기준. 답변 생성 최대 대기보다 길게(전략 §5.4, 값은 미확정).
-    memory_job_registered_timeout_seconds: int = 600
+    # registered에 머문 작업을 queued로 회수하는 기준. 답변 생성이 실패하면 queued 전환이 없어 이 시간만큼 멈추고,
+    # 같은 대화의 뒤 작업도 함께 기다린다. /chat 전체 제한(25초)보다 길고 저장 지연 한도(240초, 20턴 소요 시간)보다
+    # 짧아야 한다. 600 → 60초(S15P31C109-356, 근거 eval/results/memory-delay-budget-2026-11-11.md).
+    memory_job_registered_timeout_seconds: int = 60
 
     # 답변 전 기억 구간(작업 등록·기억 조회) 소요 시간 기록 파일(JSONL, S15P31C109-238). 비우면 로그만 남긴다.
     # 지연 측정을 할 때만 켠다. 집계는 `python eval/memory_timing_report.py <파일>`.
