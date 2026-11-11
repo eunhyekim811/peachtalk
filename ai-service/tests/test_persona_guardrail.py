@@ -152,19 +152,19 @@ def test_reported_normal_words_reach_gms_while_standalone_terms_block(conversati
 
 
 @pytest.mark.parametrize("replacement", ["new-topic", "운지"])
-def test_local_output_block_preserves_single_checked_fallback(conversation, capsys, replacement):
+def test_local_output_block_continues_until_a_checked_fallback_passes(conversation, capsys, replacement):
     state = conversation
-    state["replies"] = ["샥알", replacement, "next-reply"]
+    state["replies"] = ["샥알", replacement, "next-reply"] if replacement == "new-topic" else ["샥알", replacement, "new-topic", "next-reply"]
     state["run"](["hello", "next", "/quit"], stream=True)
-    assert len(state["payloads"]) == 3
+    assert len(state["payloads"]) == (3 if replacement == "new-topic" else 4)
     assert ("inspect", "샥알") not in state["events"]
     assert ("inspect", "운지") not in state["events"]
     assert (("inspect", replacement) in state["events"]) is (replacement == "new-topic")
     fallback = state["payloads"][1]["input"]
     assert [item["role"] for item in fallback] == ["system", "developer"]
     assert "hello" not in json.dumps(fallback) and "샥알" not in json.dumps(fallback, ensure_ascii=False)
-    history = state["payloads"][2]["input"][1:-1]
-    assert history == ([{"role": "assistant", "content": "new-topic"}] if replacement == "new-topic" else [])
+    history = state["payloads"][-1]["input"][1:-1]
+    assert history == [{"role": "assistant", "content": "new-topic"}]
     output = capsys.readouterr().out
     assert "샥알" not in output and "운지" not in output
     assert "부적절한 표현 또는 요청을 감지했습니다." not in output
@@ -319,32 +319,46 @@ def test_commands_and_blank_input_do_not_call_models(conversation):
     assert state["events"] == []
 
 
-def test_double_blocked_output_is_silent(conversation, capsys):
+@pytest.mark.parametrize("blocked_count", [2, 5])
+def test_repeated_blocks_stay_silent_until_a_replacement_passes(conversation, capsys, blocked_count):
     state = conversation
-    state["replies"] = ["BLOCKED_REPLY", "BLOCKED_REPLACEMENT"]
+    state["replies"] = [f"BLOCKED_{index}" for index in range(blocked_count)] + ["new-topic"]
     state["judge"] = lambda text: "Yes" if text.startswith("BLOCKED_") else "No"
     state["run"](["hello", "/quit"])
     output = capsys.readouterr().out
-    assert output.splitlines()[3:] == []
-    assert len(state["payloads"]) == 2
-    assert state["reads"] == [0, 2]
+    assert "BLOCKED_" not in output and "부적절한 표현 또는 요청을 감지했습니다." not in output
+    assert "komi: new-topic" in output and f"regenerations={blocked_count}" in output
+    assert len(state["payloads"]) == blocked_count + 1
+    assert state["reads"] == [0, blocked_count + 1]
 
 
-def test_replacement_is_limited_to_one_and_double_block_does_not_enter_history(conversation, capsys):
+@pytest.mark.parametrize("protocol", ["responses", "openai", "anthropic"])
+def test_repeated_replacements_use_fresh_context_and_only_the_passed_reply_enters_history(conversation, capsys, protocol):
     state = conversation
-    state["replies"] = ["BLOCKED_REPLY", "BLOCKED_REPLACEMENT", "safe-reply"]
+    state["replies"] = ["BLOCKED_REPLY", "BLOCKED_REPLACEMENT", "new-topic", "next-reply"]
     state["judge"] = lambda text: "Yes" if text.startswith("BLOCKED_") else "No"
-    state["run"](["first-input", "next", "/quit"])
-    assert state["reads"] == [0, 2, 3]
-    assert state["payloads"][2]["input"][1:] == [{"role": "user", "content": "next"}]
+    state["run"](["first-input", "next", "/quit"], protocol=protocol)
+    assert state["reads"] == [0, 3, 4]
+    for payload in state["payloads"][1:3]:
+        dialogue = payload.get("input", payload.get("messages"))
+        assert [message["role"] for message in dialogue] == (["system", "developer"] if protocol != "anthropic" else ["user"])
+        assert all(text not in json.dumps(payload) for text in ("first-input", "BLOCKED_REPLY", "BLOCKED_REPLACEMENT"))
+    dialogue = state["payloads"][3].get("input", state["payloads"][3].get("messages"))
+    assert dialogue[-2:] == [{"role": "assistant", "content": "new-topic"}, {"role": "user", "content": "next"}]
+    assert "first-input" not in json.dumps(dialogue) and "BLOCKED_" not in json.dumps(dialogue)
     output = capsys.readouterr().out
-    assert "BLOCKED_" not in output and "komi: safe-reply" in output
+    assert "BLOCKED_" not in output and "komi: new-topic" in output and "komi: next-reply" in output
+    assert "regenerations=2" in output
+    if protocol == "anthropic":
+        assert "input=30, output=9" in output
 
 
 @pytest.mark.parametrize("failure_stage", ["generation", "inspection"])
-def test_replacement_error_stops_without_another_attempt_or_history(conversation, capsys, failure_stage):
+@pytest.mark.parametrize("blocked_count", [1, 3])
+def test_replacement_error_stops_without_another_attempt_or_history(conversation, capsys, failure_stage, blocked_count):
     state = conversation
-    state["replies"] = ["BLOCKED_REPLY", httpx.ConnectError("test failure") if failure_stage == "generation" else "UNAPPROVED_REPLACEMENT", "safe-reply"]
+    state["replies"] = ["BLOCKED_REPLY"] * blocked_count
+    state["replies"] += [httpx.ConnectError("test failure") if failure_stage == "generation" else "UNAPPROVED_REPLACEMENT", "safe-reply"]
 
     def judge(text):
         if text == "UNAPPROVED_REPLACEMENT":
@@ -353,8 +367,25 @@ def test_replacement_error_stops_without_another_attempt_or_history(conversation
 
     state["judge"] = judge
     state["run"](["first-input", "next", "/quit"], diagnostics=False)
-    assert state["reads"] == [0, 2, 3]
-    assert state["payloads"][2]["input"][1:] == [{"role": "user", "content": "next"}]
+    assert state["reads"] == [0, blocked_count + 1, blocked_count + 2]
+    assert state["payloads"][-1]["input"][1:] == [{"role": "user", "content": "next"}]
     output = capsys.readouterr().out
     assert "BLOCKED_REPLY" not in output and "UNAPPROVED_REPLACEMENT" not in output
     assert "PRIVATE_DETAIL" not in output and "komi: safe-reply" in output
+
+
+def test_repeated_replacement_loop_propagates_cancellation(conversation, capsys):
+    state = conversation
+    state["replies"] = ["BLOCKED_REPLY", "BLOCKED_REPLACEMENT", "CANCELLED_REPLACEMENT"]
+
+    def judge(text):
+        if text == "CANCELLED_REPLACEMENT":
+            raise asyncio.CancelledError
+        return "Yes" if text.startswith("BLOCKED_") else "No"
+
+    state["judge"] = judge
+    with pytest.raises(asyncio.CancelledError):
+        state["run"](["hello"], diagnostics=False)
+    assert len(state["payloads"]) == 3
+    assert state["reads"] == [0]
+    assert "komi:" not in capsys.readouterr().out
