@@ -12,7 +12,7 @@ Spring이 DB의 `characters.voice_id`를 읽어 FastAPI의 `POST /tts` 요청에
 
 성공 응답은 `{"storageKey":"chat-audio/2/3.wav","contentType":"audio/wav"}`다. 같은 메시지를 재합성하면 같은 키에 저장된다. 오류는 Jira [314번](https://ssafy.atlassian.net/browse/S15P31C109-314)의 `{code,message}` 형식을 따른다.
 
-FastAPI 프로세스에 아래 실험 실행 절의 GMS·RunPod 설정과 `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`을 주입한다. 리전 기본값은 `ap-northeast-2`다. AWS SDK 기본 자격증명 체계와 `chat-audio/*`에 대한 `s3:PutObject` 권한을 사용한다. 앱은 Spring의 음성 API로 요청·조회·재생한다.
+FastAPI는 아래 실험 실행 절의 GMS·RunPod 설정과 `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`을 다른 모듈과 같이 `.env` 파일 또는 프로세스 환경변수에서 읽는다(`app/tts/config.py`의 `TtsSettings`, 환경변수가 우선). 서버 Compose는 `ai.env`를 `/app/.env`로 마운트하므로 그 파일에 적으면 된다. 리전 기본값은 `ap-northeast-2`다. S3 자격증명은 `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`를 `.env`에 두면 그 키를 쓰고, 비워 두면 AWS SDK 기본 자격증명 체계(EC2 IAM 역할 권장)를 따른다. `chat-audio/*`에 대한 `s3:PutObject` 권한이 필요하다. 앱은 Spring의 음성 API로 요청·조회·재생한다.
 
 ## 실험 실행
 
@@ -28,7 +28,7 @@ RunPod에서 Seed-VC v2 체크아웃을 작업 디렉터리로 사용한다. See
 
 `ai-service` 경로를 PYTHONPATH에 넣고, Seed-VC 체크아웃에서 `python -m uvicorn app.tts.runpod_worker:app --host 0.0.0.0 --port 8000 --limit-concurrency 2`를 실행한다. 8000은 워커 예시 포트다. 네트워크 주소는 배포 환경에서 설정한다. Uvicorn 프로세스는 GPU당 하나를 사용한다.
 
-AI 서비스 실행 환경에 `GMS_API_KEY`, `TTS_GMS_URL`(GMS Gemini Interactions 주소), `TTS_GMS_MODEL`(실험값 `gemini-3.8-flash-lite-tts`), `TTS_GMS_VOICE`(실험값 `Kore`), `TTS_RUNPOD_URL`(워커의 전체 `/convert` 주소), `TTS_RUNPOD_TOKEN`을 설정한다. CLI는 프로세스 환경변수를 읽는다.
+AI 서비스 실행 환경에 `GMS_API_KEY`, `TTS_GMS_URL`(GMS Gemini Interactions 주소), `TTS_GMS_MODEL`(실험값 `gemini-3.8-flash-lite-tts`), `TTS_GMS_VOICE`(실험값 `Kore`), `TTS_RUNPOD_URL`(워커의 전체 `/convert` 주소), `TTS_RUNPOD_TOKEN`을 설정한다. 서버(`/tts`)와 CLI 모두 `.env` 또는 프로세스 환경변수에서 읽는다. 항목 설명은 `.env.example` 10절에 있다.
 
 ```powershell
 python -m app.tts --voice-id niah_voice --emotion worried --text "오늘 많이 힘들었겠다." --output niah.wav
