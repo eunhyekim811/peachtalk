@@ -55,6 +55,16 @@ class SecurityConfigTest {
             return "ok";
         }
 
+        @PostMapping("/auth/password-reset/request")   // 공개 주소 (S15P31C109-112)
+        String passwordResetRequest() {
+            return "ok";
+        }
+
+        @PostMapping("/auth/password-reset/confirm")   // 공개 주소 (S15P31C109-112)
+        String passwordResetConfirm() {
+            return "ok";
+        }
+
         @GetMapping("/members/me")       // 로그인 필요 주소
         String me() {
             return "ok";
@@ -93,6 +103,21 @@ class SecurityConfigTest {
     void protectedPath_withAuthenticatedUser_isAccessible() throws Exception {
         mockMvc.perform(get("/members/me"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void passwordResetPaths_areAccessible_withoutToken() throws Exception {
+        // 비밀번호를 잊은 사람이 부르므로 로그인 없이 열려 있어야 한다 (S15P31C109-112)
+        mockMvc.perform(post("/auth/password-reset/request"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/auth/password-reset/confirm"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void passwordResetPaths_withOtherMethod_areNotPublic() throws Exception {
+        mockMvc.perform(get("/auth/password-reset/request"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

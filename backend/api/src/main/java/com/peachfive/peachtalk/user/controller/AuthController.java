@@ -4,11 +4,14 @@ import com.peachfive.peachtalk.common.security.LoginMember;
 import com.peachfive.peachtalk.user.dto.LoginRequest;
 import com.peachfive.peachtalk.user.dto.LoginResponse;
 import com.peachfive.peachtalk.user.dto.LogoutRequest;
+import com.peachfive.peachtalk.user.dto.PasswordResetConfirmRequest;
+import com.peachfive.peachtalk.user.dto.PasswordResetRequest;
 import com.peachfive.peachtalk.user.dto.ReissueRequest;
 import com.peachfive.peachtalk.user.dto.SignupRequest;
 import com.peachfive.peachtalk.user.dto.SignupResponse;
 import com.peachfive.peachtalk.user.dto.TokenResponse;
 import com.peachfive.peachtalk.user.service.AuthService;
+import com.peachfive.peachtalk.user.service.PasswordResetService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -26,9 +29,11 @@ import org.springframework.web.multipart.MultipartFile;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, PasswordResetService passwordResetService) {
         this.authService = authService;
+        this.passwordResetService = passwordResetService;
     }
 
     // AUTH-1 회원가입. multipart/form-data: request(JSON 파트, Content-Type: application/json) + 이미지 파트(선택)
@@ -59,6 +64,24 @@ public class AuthController {
     public ResponseEntity<Void> logout(@AuthenticationPrincipal LoginMember loginMember,
                                        @Valid @RequestBody LogoutRequest request) {
         authService.logout(loginMember.memberId(), request);
+        return ResponseEntity.noContent().build();
+    }
+
+    // AUTH-8 비밀번호 재설정 코드 요청 (S15P31C109-112). 로그인 없이 호출
+    // 가입 여부와 상관없이 항상 204 (계정이 있는지 드러나지 않게). 메일은 응답 뒤 보낸다
+    // 같은 이메일로 60초 안에 다시 요청하거나 하루 5번을 넘으면 429
+    @PostMapping("/password-reset/request")
+    public ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
+        passwordResetService.requestCode(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    // AUTH-9 비밀번호 재설정 (S15P31C109-112). 로그인 없이 호출
+    // 성공하면 204. 토큰은 주지 않는다 → 앱은 로그인 화면으로 보낸다. 다른 기기도 모두 로그아웃된다
+    // 코드가 틀림·만료·이미 씀·5번 틀림이면 400 INVALID_RESET_CODE (앱은 "코드 다시 받기" 안내)
+    @PostMapping("/password-reset/confirm")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody PasswordResetConfirmRequest request) {
+        passwordResetService.resetPassword(request);
         return ResponseEntity.noContent().build();
     }
 }

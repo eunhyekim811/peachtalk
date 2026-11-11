@@ -90,7 +90,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 ```text
 com.peachfive.peachtalk
 ├── PeachtalkApplication.java
-├── common/          공용. config(설정 클래스) · controller(여러 기능이 같이 쓰는 API. 이미지 조회) · exception(공통 오류 처리) · response(공통 응답 규격) · security(JWT 인증) · storage(이미지 저장소 fake/S3)
+├── common/          공용. config(설정 클래스) · controller(여러 기능이 같이 쓰는 API. 이미지 조회) · exception(공통 오류 처리) · response(공통 응답 규격) · security(JWT 인증) · storage(이미지 저장소 fake/S3) · mail(메일 발송 fake/SMTP)
 ├── user/            회원·인증 (김은혜)                      ...
 ├── subscription/    플랜·구독·결제·저장 카드 (김은혜). config(빌링키 암호화)·exception을 추가로 둠
 ├── character/       캐릭터·페르소나 조회 (관리자가 등록, 채팅이 읽음)   ...
@@ -147,6 +147,42 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 바꾼 뒤에는 **다시 로그인**해야 한다. 이미 받은 토큰에는 MEMBER가 남아 있어 관리자 API가 403이다. 권한을 회수할 때는 `role = 'MEMBER'`로 바꾸면 기존 토큰으로도 바로 막힌다.
 
+## 비밀번호 재설정
+
+비밀번호를 잊은 회원이 로그인 없이 메일로 받은 6자리 인증 코드로 비밀번호를 바꾼다 (S15P31C109-112). 두 API 모두 `SecurityConfig`의 공개 주소다.
+
+1. `POST /api/auth/password-reset/request` `{ email }` → 항상 204. 정상 회원에게만 코드 메일을 보낸다
+2. `POST /api/auth/password-reset/confirm` `{ email, code, newPassword }` → 204. 토큰은 주지 않는다 (앱은 로그인 화면으로)
+
+- 코드는 Redis에만 둔다 (`user/service/PasswordResetCodeService`). DB 테이블은 없다
+  - 10분 유효, 한 번 쓰면 사라짐, 새로 받으면 이전 코드는 못 씀, 5번 틀리면 맞는 코드도 거부
+  - 키에는 이메일 해시, 값에는 코드 해시만 넣는다 (메일 주소·코드 원문을 저장하지 않음)
+- 같은 이메일로 60초에 한 번, 하루(한국 시간) 5번까지 요청할 수 있다. 가입 여부와 상관없이 똑같이 센다
+- 가입되지 않은 이메일, 탈퇴·이용 제한 회원도 요청 응답은 같다 (204, 메일만 안 감). 계정이 있는지 드러나지 않게
+- 메일은 응답 뒤 전용 스레드(`PasswordResetMailSender`)에서 보낸다. 보내지 못해도 응답은 바뀌지 않고 서버 로그에 `memberId`로 남는다
+- 재설정하면 그 회원의 모든 기기 Refresh Token을 지운다 (다른 기기도 다시 로그인). 이미 받은 Access Token은 만료(최대 30분)까지 남는다
+- 유효시간·횟수는 `application.properties`의 `peachtalk.password-reset.*`로 바꾼다
+
+| 상황 | 응답 |
+| --- | --- |
+| 이메일·코드·비밀번호 형식 오류 | 400 `VALIDATION_FAILED` (코드는 소모되지 않음) |
+| 코드가 틀림·만료·이미 씀·5번 틀림, 가입되지 않은 이메일 | 400 `INVALID_RESET_CODE` |
+| 같은 이메일로 너무 자주 요청 | 429 `PASSWORD_RESET_TOO_MANY_REQUESTS` |
+| Redis 장애 | 503 `SERVICE_UNAVAILABLE` |
+
+**메일 발송**: `common/mail/EmailSender`를 쓰고, 실제 수단은 `MAIL_CLIENT`로 고른다.
+
+| `MAIL_CLIENT` | 동작 |
+| --- | --- |
+| `fake` (기본) | 보내지 않고 서버 로그에 본문(인증 코드)을 남긴다. 로컬 개발·테스트용 |
+| `smtp` | `MAIL_HOST`·`MAIL_PORT`(기본 Gmail `smtp.gmail.com:587`)로 실제 발송. `MAIL_USERNAME`·`MAIL_PASSWORD`·`MAIL_FROM`이 비어 있으면 앱이 시작하지 않는다 |
+
+Gmail은 구글 계정에 2단계 인증을 켜고 [앱 비밀번호](https://myaccount.google.com/apppasswords)(16자리, 공백 없이)를 `MAIL_PASSWORD`에 넣는다. `MAIL_USERNAME`·`MAIL_FROM`은 그 Gmail 주소로 똑같이 둔다. 서버에서는 반드시 `smtp`로 둔다 (`fake`면 메일이 안 가고 코드가 서버 로그에 남는다).
+
+- 로컬 `api/.env`를 `smtp`로 두면 `./mvnw test`도 진짜 메일을 보내려 한다. 테스트할 때는 `MAIL_CLIENT=fake ./mvnw test`처럼 덮어쓴다
+- 일부 학교·회사 메일 서버는 Gmail에서 보낸 자동 메일을 받지 않거나 스팸으로 보낸다 (jbnu.ac.kr 미수신 확인, gmail.com은 수신 확인)
+- 다른 발송 수단(SES 등)은 `EmailSender` 구현체를 추가하고 `MAIL_CLIENT` 값을 하나 늘리면 된다
+
 ## 이미지 저장소
 
 S3 버킷은 비공개다. DB에는 키(예: `members/1/profile-ab12cd34.png`)만 저장하고, 앱에 내보내는 주소는 `STORAGE_BASE_URL` + 키 = 이미지 조회 API `GET /api/images/{키}`다 (S15P31C109-207). 앱은 이 주소를 로그인 토큰과 함께 불러야 이미지를 받는다.
@@ -158,4 +194,4 @@ S3 버킷은 비공개다. DB에는 키(예: `members/1/profile-ab12cd34.png`)�
 
 ## 환경변수
 
-이름과 설명은 [api/.env.example](api/.env.example)에 있다 (`api/.env`로 복사). 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`(음성 합성은 `AI_TTS_CLIENT=fastapi`도), 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다.
+이름과 설명은 [api/.env.example](api/.env.example)에 있다 (`api/.env`로 복사). 로컬(`local` 프로필)은 복사만 해도 뜨지만, 서버 프로필에서는 **`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`BILLING_KEY_SECRET`이 비어 있으면 앱이 시작하지 않는다.** 실제 FastAPI와 연결하려면 `AI_CLIENT=fastapi`(음성 합성은 `AI_TTS_CLIENT=fastapi`도), 토스 결제는 `PAYMENT_GATEWAY=toss`와 `TOSS_SECRET_KEY`가 필요하다. 비밀번호 재설정 메일을 실제로 보내려면 `MAIL_CLIENT=smtp`와 `MAIL_USERNAME`·`MAIL_PASSWORD`·`MAIL_FROM`이 필요하다 (위 "비밀번호 재설정").

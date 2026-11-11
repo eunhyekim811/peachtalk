@@ -36,6 +36,11 @@ public enum ErrorCode {
     // 자동 갱신 결제를 처리하는 중(READY)이라 탈퇴할 수 없음. 결과가 확인되면 다시 탈퇴할 수 있다 (S15P31C109-226)
     // 환불이 없으므로, 탈퇴가 끝난 뒤 갱신 결제가 승인되는 일을 막는다
     RENEWAL_PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "구독 결제를 확인하고 있어요. 잠시 후 다시 시도해 주세요."),
+    // 비밀번호 재설정 (S15P31C109-112)
+    // 코드가 틀림·만료됨·이미 씀·5번 틀림·가입되지 않은 이메일을 모두 이 하나로 응답한다 (앱은 "코드 다시 받기" 안내 하나로 처리)
+    INVALID_RESET_CODE(HttpStatus.BAD_REQUEST, "인증 코드가 올바르지 않거나 만료되었어요. 코드를 다시 요청해 주세요."),
+    // 같은 이메일로 코드를 너무 자주 요청함 (60초에 한 번, 하루 5번). 가입 여부와 상관없이 똑같이 적용한다
+    PASSWORD_RESET_TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "잠시 후 다시 요청해 주세요."),
 
     // 채팅 (FastAPI 대화 요청)
     AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "답변이 늦어지고 있어요. 잠시 후 다시 보내 주세요."),
