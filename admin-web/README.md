@@ -1,0 +1,76 @@
+# 피치톡 관리자 웹
+
+관리자가 캐릭터·회원·대화·구독 현황을 보는 웹 화면이다. React 정적 파일로 빌드해 nginx가 `/admin`으로 서빙한다.
+전체 구성은 `docs/architecture/architecture_latest.md`의 주요 흐름 5, 작업 범위는 Jira 에픽 S15P31C109-335를 본다.
+
+- 기술: Vite + React + TypeScript + Ant Design (화면 부품) + React Router (주소별 화면 전환)
+- 호출하는 API: 메인 API의 `/api/auth/*`(로그인·재발급·로그아웃)와 `/api/admin/**`(관리자 전용)
+
+## 실행
+
+Node 24 기준. 메인 API가 `http://localhost:8080`에 떠 있어야 로그인된다 (`backend/README.md` 참고).
+
+```bash
+npm install
+npm run dev      # http://localhost:5173/admin/
+```
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `npm run dev` | 개발 서버. `/api` 요청을 메인 API로 넘겨 준다 |
+| `npm run build` | 타입 검사 후 `dist/`에 정적 파일 생성 |
+| `npm run test` | 단위 테스트 (Vitest) |
+| `npm run lint` | 코드 검사 (oxlint) |
+
+메인 API 주소가 다르면 `.env.example`을 `.env`로 복사해 `API_PROXY_TARGET`을 바꾼다. 이 값은 개발 서버에서만 쓰이고 빌드 결과에는 들어가지 않는다.
+
+## 관리자 계정 만들기
+
+관리자 지정 화면은 없다. 앱에서 가입한 계정의 역할을 DB에서 직접 바꾼다.
+
+```sql
+UPDATE members SET role = 'ADMIN' WHERE email = '관리자로 쓸 계정 이메일';
+```
+
+로컬 DB라면 저장소 최상위에서 다음처럼 실행한다 (서비스 이름·DB 계정은 `infra/compose.local.yaml`의 로컬 전용 값).
+
+```bash
+docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peachtalk -c "UPDATE members SET role = 'ADMIN' WHERE email = '...';"
+```
+
+이미 로그인해 둔 토큰에는 예전 역할이 들어 있으므로, 역할을 바꾼 뒤에는 다시 로그인한다.
+관리자 권한을 회수할 때는 `role`을 `MEMBER`로 되돌린다. 메인 API가 요청마다 DB를 다시 보므로 바로 막힌다.
+
+## 구조
+
+```
+src/
+├── main.tsx              # 시작점
+├── App.tsx               # 주소별 화면 연결 (라우터)
+├── api/
+│   ├── client.ts         # 메인 API 호출 공통 코드: 토큰 붙이기, 만료 시 재발급, 오류 형식
+│   └── auth.ts           # 로그인·로그아웃
+├── auth/
+│   ├── session.ts        # 로그인 정보 보관 (sessionStorage)
+│   ├── AuthProvider.tsx  # 로그인 상태를 화면 전체에 공유
+│   ├── useAuth.ts        # 화면에서 로그인 상태를 꺼내 쓰는 함수
+│   └── RequireAdmin.tsx  # 관리자가 아니면 로그인 화면으로 보냄
+├── layout/
+│   ├── AdminLayout.tsx   # 왼쪽 메뉴 + 위쪽 바 + 가운데 화면
+│   └── menu.tsx          # 메뉴 목록
+└── pages/                # 화면
+```
+
+화면을 추가할 때: `pages/`에 페이지를 만들고 → `App.tsx`에서 해당 경로의 `PreparingPage`를 바꾼다 (새 메뉴면 `layout/menu.tsx`에도 한 줄). API는 `api/client.ts`의 `api()`로 부른다.
+
+## 동작 규칙
+
+- 로그인: 앱과 같은 `POST /api/auth/login`을 쓴다. 응답의 역할이 `ADMIN`이 아니면 바로 로그아웃시키고 들어가지 못하게 한다. 화면에서 막는 것은 편의이고, 실제 차단은 메인 API가 `/api/admin/**`에서 한다 (S15P31C109-329).
+- 로그인 정보는 `sessionStorage`에 둔다. 새로고침은 유지되고 탭을 닫으면 로그아웃된다.
+- Access Token(30분)이 만료돼 401 `ACCESS_TOKEN_EXPIRED`를 받으면 `POST /api/auth/reissue`로 재발급하고 원래 요청을 한 번 다시 보낸다. 서버가 Refresh Token도 새로 주므로(회전) 재발급은 동시에 한 번만 돈다. 재발급에 실패하면 로그인 화면으로 돌아간다.
+
+## 배포
+
+- 기준 경로는 `/admin/` (`vite.config.ts`의 `base`). 빌드 결과는 `dist/`.
+- 화면 주소(`/admin/members` 등)는 브라우저 안에서만 바뀌므로, 서버는 `/admin/` 아래에서 파일이 없는 주소를 `index.html`로 돌려줘야 새로고침해도 열린다.
+- 서버에 올릴 때 필요한 것(빌드·nginx 요구·정상 판정)은 [배포 인수 자료](docs/deploy-handoff.md)에 있다.

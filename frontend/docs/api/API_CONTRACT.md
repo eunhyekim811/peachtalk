@@ -62,8 +62,14 @@ role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면
 | GET | `/chats/{characterId}/messages/search` | q, cursor, limit → `{items, nextCursor}` |
 | GET | `/chats/{characterId}/messages/{messageId}/context` | limit(앞뒤 각각, 기본 10, 최대 50) → `{items, previousCursor, nextCursor}` |
 | PATCH | `/chats/{characterId}/read` | `{lastReadMessageId}` → `{unreadCount}` |
+| POST | `/chats/{characterId}/messages/{messageId}/voice` | 음성 요청(VOICE-1) → `{messageId, voiceState, retryAfterMs?}`. ready 200 / generating 202 |
+| GET | `/chats/{characterId}/messages/{messageId}/voice` | 음성 상태(VOICE-2) → `{messageId, voiceState, retryAfterMs?}` |
+| GET | `/chats/{characterId}/messages/{messageId}/voice/audio` | 음성 파일(VOICE-3) → `audio/wav` |
 
-- ChatMessage: id, characterId, sender(user/ai), text, createdAt, status(sent), voiceState(none), emotion(선택·null 가능).
+- ChatMessage: id, characterId, sender(user/ai), text, createdAt, status(sent), voiceState(none/generating/ready/failed), emotion(선택·null 가능).
+- voiceState는 AI 답변의 음성 상태다(S15P31C109-328). 사용자 메시지와 전송 응답의 aiMessage는 항상 none이다. 이력·검색·context·대화 목록은 서버가 저장된 음성 상태를 함께 준다.
+- 음성(S15P31C109-315·328): `chatService.requestAudioUrl`이 VOICE-1을 부르고 generating이면 retryAfterMs마다 VOICE-2로 확인해 ready/failed를 돌려준다(최대 200초). ready면 VOICE-3 주소에 Authorization 헤더를 붙인 재생 소스를 함께 주며 `expo-audio`에 그대로 넘긴다. 처음 요청할 때만 오늘 음성 한도를 1회 쓰고, 다시 듣기는 한도를 쓰지 않는다. 오류: 400 `VOICE_NOT_SUPPORTED`, 403 `VOICE_PLAN_REQUIRED`(FREE), 429 `USAGE_LIMIT_EXCEEDED`, 503 `SERVICE_UNAVAILABLE`. 재생 시간(초)은 서버가 주지 않는다.
+- 일반 채팅의 음성 버튼은 말풍선 밖 우측 하단(시간 위) 아이콘이며 상태별로 모양이 다르다(MessageBubble `VoiceButton`). 시네마 모드 음성 버튼은 아직 숨김이다(313에서 정리).
 - emotion은 neutral/happy/shy/worried/surprised이며 실제 DTO의 추가 필드를 보존한다.
 - 전송 text는 최대 500자, clientMessageId는 필수·최대 100자다. 명시적 재시도에도 원래 clientMessageId와 본문을 재사용한다.
 - 전송·재시도 성공 시 userMessage·aiMessage를 모두 화면에 반영하고 임시 사용자 메시지 ID를 서버 ID로 즉시 교체한다. 이후 이력 조회 실패가 전송 성공 결과를 취소하지 않는다.
@@ -120,7 +126,7 @@ ChatSearchModal은 서버 검색을 사용한다. 검색어가 바뀌면 이전 
 | 오늘 사용량 `/subscriptions/me/usage` | 현재 구현 없음. 고정 잔여량 제거 |
 | 결제 이력 `GET /payments` | 현재 컨트롤러 없음. 기존 목업 내역 유지·API 연결 필수 주석 |
 | 메시지 신고 | API 없음. 기존 모의 신고 화면 유지·API 연결 필수 주석. 실제 접수 아님 |
-| TTS·대화 초기화 | 현재 채팅 API에 해당 경로 없음. 실제 서버 동작을 추가하지 않음 |
+| 대화 초기화 | 현재 채팅 API에 해당 경로 없음. 실제 서버 동작을 추가하지 않음 (TTS는 위 채팅 절의 음성 API로 연결됨) |
 | 공지·FAQ·1:1 문의·공식 채널 게시글 | 기존 하드코딩 화면과 데이터 유지·API 연결 필수 주석 |
 | 서버 알림 선호도·FCM 기기 등록 | 알림 설정은 기존 로컬 시연 동작 유지·API 연결 필수 주석. 실제 서버 저장·푸시 등록 아님 |
 | 기억 관리·FastAPI `/chat`, `/memory/*` | 서버 내부 API. 앱에서 직접 호출하지 않음 |

@@ -77,3 +77,39 @@ class AnswerResponse(ContractModel):
 class BlockedResponse(ContractModel):
     result: Literal["BLOCKED"] = "BLOCKED"
     blocked: Blocked
+
+
+class IdleTrigger(ContractModel):
+    type: Literal["IDLE"]
+    idleHours: Annotated[int, Field(strict=True, ge=0)]
+
+
+class ScheduleTrigger(ContractModel):
+    type: Literal["SCHEDULE"]
+    eventId: PositiveId
+    versionId: PositiveId
+
+
+class ProactiveRequest(ContractModel):
+    userId: PositiveId
+    characterId: PositiveId
+    history: list[ChatMessage] = Field(max_length=MAX_HISTORY_MESSAGES)
+    persona: Persona
+    trigger: Annotated[IdleTrigger | ScheduleTrigger, Field(discriminator="type")]
+
+    @field_validator("history")
+    @classmethod
+    def validate_history(cls, history: list[ChatMessage]) -> list[ChatMessage]:
+        if any(earlier.id >= later.id for earlier, later in zip(history, history[1:])):
+            raise ValueError("history는 중복 없이 오래된 순으로 전달합니다.")
+        return history
+
+
+class ProactiveMessageResponse(ContractModel):
+    result: Literal["MESSAGE"]
+    message: Answer
+
+
+class ProactiveSkipResponse(ContractModel):
+    result: Literal["SKIP"] = "SKIP"
+    reason: str | None = None

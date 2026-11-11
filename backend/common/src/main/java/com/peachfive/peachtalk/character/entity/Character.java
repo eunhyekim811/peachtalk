@@ -11,7 +11,7 @@ import java.time.OffsetDateTime;
 /**
  * characters 테이블 (V4__create_chat_tables.sql, 공개 필드는 V5에서 추가).
  * 캐릭터 이름·페르소나는 코드에 두지 않고 이 테이블에서 관리한다.
- * personaProfile·personaVersion은 FastAPI 대화 요청에만 쓰고 앱 응답에는 내보내지 않는다.
+ * personaProfile·personaVersion은 FastAPI 대화 요청에만 쓰고 앱 응답에는 내보내지 않는다. voiceId도 앱에 내보내지 않는다.
  */
 @Entity
 @Table(name = "characters")
@@ -59,6 +59,10 @@ public class Character {
 
     @Column(name = "persona_version", nullable = false)
     private Integer personaVersion;
+
+    // 음성 ID (V17, S15P31C109-314). FastAPI POST /tts에 그대로 넘긴다. null이면 음성 미지원 캐릭터
+    @Column(name = "voice_id", length = 50)
+    private String voiceId;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
@@ -124,6 +128,10 @@ public class Character {
 
     public Integer getPersonaVersion() {
         return personaVersion;
+    }
+
+    public String getVoiceId() {
+        return voiceId;
     }
 
     public OffsetDateTime getCreatedAt() {

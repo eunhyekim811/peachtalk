@@ -19,6 +19,8 @@ public enum ErrorCode {
     ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "로그인이 만료되었습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 일치하지 않습니다."),
     MEMBER_SUSPENDED(HttpStatus.FORBIDDEN, "이용 제한된 계정입니다."),
+    // 로그인했지만 관리자(role = ADMIN)가 아닌 회원이 관리자 API(/api/admin/**)를 부름 (S15P31C109-329)
+    ADMIN_REQUIRED(HttpStatus.FORBIDDEN, "관리자만 이용할 수 있습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     NICKNAME_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
@@ -73,7 +75,15 @@ public enum ErrorCode {
 
     // 하루 사용량 한도 (S15P31C109-222)
     // 오늘(KST) 플랜 한도를 모두 씀. 한도 행이 없는 플랜(기능 미제공)도 같은 응답. 다음 날 0시에 다시 쓸 수 있다
-    USAGE_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 이용 횟수를 모두 사용했어요. 내일 다시 이용해 주세요.");
+    USAGE_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 이용 횟수를 모두 사용했어요. 내일 다시 이용해 주세요."),
+
+    // AI 답변 음성 (S15P31C109-315, Notion VOICE-1~3)
+    // 캐릭터에 음성 ID가 없거나, 답변이 음성 합성 길이(1000자)를 넘음
+    VOICE_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "이 답변은 아직 음성으로 들을 수 없어요."),
+    // 지금 플랜에 음성 한도(TTS_DAILY) 행이 없음 (FREE)
+    VOICE_PLAN_REQUIRED(HttpStatus.FORBIDDEN, "음성 듣기는 Pro·Max 플랜에서 이용할 수 있어요."),
+    // 음성 파일을 달라고 했는데 아직 ready가 아님 (요청 전·합성 중·실패)
+    VOICE_NOT_READY(HttpStatus.CONFLICT, "음성을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String message;

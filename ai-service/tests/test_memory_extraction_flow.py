@@ -162,9 +162,7 @@ def test_validate_same_event_changed_twice_keeps_first_only() -> None:
         # 날짜만 바꿨는데 문장 시각이 승계될 14:00과 다름 → 보류
         (_raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 3시에 피치회사 면접이 있음",
               target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21"), "문장의 시각"),
-        # 새 일정도 같은 검사
-        (_raw(kind="schedule", content="사용자는 10월 25일 오전 10시에 치과 예약이 있음", event_key="dentist",
-              event_date="2026-10-25", event_time="14:00"), "문장의 시각"),
+        # 새 일정의 보류는 -333부터 사실로 바뀐다. 아래 test_validate_uncertain_new_schedule_* 참고
         (_raw(confidence=0.3), "확신도 0.30"),
         (_raw(action="delete", kind="preference", content="삭제", target_event_id=502, confidence=0.7), "삭제 확신도"),
     ],
@@ -315,3 +313,148 @@ def test_post_extract_validates_input(client: TestClient) -> None:
 
     assert response.status_code == 422
     assert "시간대" in response.json()["message"]
+
+
+# --- 날짜가 있고 없음에 따라 후보 모양 맞추기 (S15P31C109-332) ---------------------
+
+PLAN_503 = MemoryFact(
+    event_id=503, version_id=3, version=1, kind="fact", content="사용자는 피치회사 면접을 볼 예정임", source_message_id=90,
+)
+
+
+def test_validate_schedule_without_date_is_kept_as_fact() -> None:
+    """ "나 면접 보게 됐어": 날짜 없는 일정 제안을 거부하지 않고 사실로 받는다. 거부하면 기억이 하나도 남지 않는다."""
+    raw = _raw(kind="schedule", content="사용자는 피치회사 면접을 보게 됨", event_key="interview:피치회사", event_time="14:00")
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([raw], PRESENTED, adjusted)
+    assert rejected == []
+    assert (accepted[0].action, accepted[0].kind, accepted[0].event_date, accepted[0].event_time) == ("create", "fact", None, None)
+    assert accepted[0].content == "사용자는 피치회사 면접을 보게 됨"
+    assert adjusted == ["날짜 없는 일정 후보를 사실(fact)로 바꿔 받았습니다."]
+
+
+@pytest.mark.parametrize("proposed_kind", ["schedule", "fact"])
+def test_validate_date_added_to_non_schedule_becomes_new_schedule(proposed_kind: str) -> None:
+    """ "면접 날짜는 19일이야"(대상이 날짜 없는 사실): 종류를 바꾸는 정정이라 거부되던 것을 새 일정으로 받는다."""
+    raw = _raw(action="correct", kind=proposed_kind, content="사용자는 10월 19일에 피치회사 면접이 있음", event_key="interview:피치회사",
+               target_event_id=503, changed_fields=["event_date"], event_date="2026-10-19")
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([raw], [*PRESENTED, PLAN_503], adjusted)
+    assert rejected == []
+    candidate = accepted[0]
+    assert (candidate.action, candidate.kind, candidate.target_event_id, candidate.changed_fields) == ("create", "schedule", None, [])
+    assert (candidate.event_date, candidate.event_time, candidate.needs_review) == (date(2026, 10, 19), None, False)
+    assert adjusted == ["사건 503(fact)에 날짜를 넣는 정정을 새 일정 만들기로 바꿔 받았습니다."]
+
+
+def test_validate_kind_change_without_date_is_still_rejected() -> None:
+    """날짜가 없는 종류 바꾸기는 받아 줄 근거가 없으므로 전처럼 거부한다."""
+    raw = _raw(action="correct", kind="schedule", content="사용자는 피치회사 면접이 있음", event_key="interview:피치회사", target_event_id=503)
+    accepted, rejected = validate_candidates([raw], [*PRESENTED, PLAN_503], [])
+    assert accepted == [] and "종류" in rejected[0].reason
+
+
+def test_validate_shape_fix_leaves_normal_candidates_alone() -> None:
+    """날짜 있는 일정 만들기와 일정의 정정은 손대지 않는다. adjusted를 안 줘도 동작한다."""
+    create = _raw(kind="schedule", content="사용자는 10월 25일에 부산 여행을 감", event_key="trip:부산", event_date="2026-10-25")
+    correct = _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음", event_key="interview:피치회사",
+                   target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21")
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([create, correct], PRESENTED, adjusted)
+    assert rejected == [] and adjusted == []
+    assert [(c.action, c.kind, c.target_event_id) for c in accepted] == [("create", "schedule", None), ("correct", "schedule", 501)]
+    assert len(validate_candidates([create], PRESENTED)[0]) == 1
+
+
+def test_extract_reports_adjusted_candidates(db_session: Session) -> None:
+    """전체 흐름: 날짜 없는 사실이 저장된 사용자가 날짜를 말하면 새 일정 후보가 나오고 보고에 조정 내용이 남는다."""
+    event_id = _create(db_session, "사용자는 피치회사 면접을 볼 예정임", "fact", "interview:피치회사", message_id=90)
+    raw = _raw(action="correct", kind="schedule", content="사용자는 10월 19일에 피치회사 면접이 있음", event_key="interview:피치회사",
+               target_event_id=event_id, changed_fields=["event_date"], event_date="2026-10-19")
+    report = asyncio.run(extract(db_session, _input("면접 날짜는 10월 19일이야.", 126), FakeLlm("예"), FakeLlm(_llm_json([raw])), FakeEmbedder()))
+    assert report.rejected == [] and len(report.adjusted) == 1
+    candidate = report.result.candidates[0]
+    assert (candidate.action, candidate.kind, candidate.event_date) == ("create", "schedule", date(2026, 10, 19))
+
+
+# --- 확인이 필요한 새 일정은 날짜 없이 사용자의 말 그대로 (S15P31C109-333) -----------
+
+SAID_AT = SourceMessage(message_id=126, text="다음 주에 피치회사 면접이 있어. 떨린다.", at=datetime(2026, 10, 15, 21, 0, tzinfo=KST))
+
+
+def _guessed_schedule(**fields) -> dict:
+    """모델이 날짜를 추정하고 확인이 필요하다고 표시한 새 일정."""
+    base = _raw(kind="schedule", content="사용자는 2026년 10월 22일에 피치회사 면접이 있음", event_key="interview:피치회사",
+                event_date="2026-10-22", evidence=[{"role": "user", "quote": "다음 주에 피치회사 면접이 있어"}],
+                needs_review=True, review_reason="다음 주의 정확한 날짜를 몰라 추정함")
+    base.update(fields)
+    return base
+
+
+def test_validate_uncertain_new_schedule_is_kept_as_what_user_said() -> None:
+    """ "다음 주에 면접이 있어": 추정한 날짜를 저장하지 않고, 언제 무슨 말을 했는지를 사실로 남긴다."""
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([_guessed_schedule()], PRESENTED, adjusted, SAID_AT)
+    assert rejected == []
+    candidate = accepted[0]
+    assert (candidate.action, candidate.kind, candidate.event_date, candidate.event_time) == ("create", "fact", None, None)
+    assert candidate.content == '사용자는 2026년 10월 15일에 "다음 주에 피치회사 면접이 있어"라고 말함'
+    assert "10월 22일" not in candidate.content  # 추정한 날짜는 어디에도 남지 않는다
+    assert (candidate.needs_review, candidate.review_reason) == (False, None)
+    assert len(adjusted) == 1 and "다음 주의 정확한 날짜를 몰라 추정함" in adjusted[0]
+
+
+def test_validate_uncertain_new_schedule_from_server_hold_and_quote_fallbacks() -> None:
+    """서버가 건 보류(문장의 시각과 값이 다름)도 같은 길로 간다. 사용자 인용이 없으면 현재 메시지 본문을 쓴다."""
+    mismatch = _raw(kind="schedule", content="사용자는 10월 25일 오전 10시에 치과 예약이 있음", event_key="dentist",
+                    event_date="2026-10-25", event_time="14:00", evidence=[{"role": "user", "quote": "25일 오전 10시에 치과 가"}])
+    adjusted: list[str] = []
+    accepted, _ = validate_candidates([mismatch], PRESENTED, adjusted, SAID_AT)
+    assert accepted[0].kind == "fact" and accepted[0].content == '사용자는 2026년 10월 15일에 "25일 오전 10시에 치과 가"라고 말함'
+    assert "문장의 시각" in adjusted[0]
+
+    no_user_quote = _guessed_schedule(evidence=[{"role": "assistant", "quote": "다음 주구나!"}, {"role": "user", "quote": "응"}])
+    accepted, _ = validate_candidates([no_user_quote], PRESENTED, [], SAID_AT)
+    assert accepted[0].content == '사용자는 2026년 10월 15일에 "응"라고 말함'
+
+    without_evidence = _guessed_schedule(evidence=None)
+    accepted, _ = validate_candidates([without_evidence], PRESENTED, [], SAID_AT)
+    assert accepted[0].content == '사용자는 2026년 10월 15일에 "다음 주에 피치회사 면접이 있어. 떨린다."라고 말함'
+
+    # 현재 메시지를 안 주면 말한 날짜 없이 인용만 남긴다. 인용도 메시지도 없으면 바꾸지 않는다(근거 없는 문장을 만들지 않는다)
+    accepted, _ = validate_candidates([_guessed_schedule()], PRESENTED)
+    assert accepted[0].content == '사용자는 "다음 주에 피치회사 면접이 있어"라고 말함'
+    accepted, _ = validate_candidates([without_evidence], PRESENTED)
+    assert (accepted[0].kind, accepted[0].needs_review) == ("schedule", True)
+
+
+def test_validate_uncertain_rule_leaves_other_candidates_alone() -> None:
+    """확실한 새 일정, 기존 일정의 보류 정정, 일정이 아닌 새 기억의 보류는 바뀌지 않는다."""
+    sure = _guessed_schedule(needs_review=False, review_reason=None)
+    held_correction = _raw(action="correct", kind="schedule", content="사용자는 10월 21일 오후 2시에 피치회사 면접이 있음",
+                           event_key="interview:피치회사", target_event_id=501, changed_fields=["event_date"], event_date="2026-10-21",
+                           needs_review=True, review_reason="어느 면접인지 애매함")
+    unsure_fact = _raw(needs_review=True, review_reason="농담일 수 있음")
+    adjusted: list[str] = []
+    accepted, rejected = validate_candidates([sure, held_correction, unsure_fact], PRESENTED, adjusted, SAID_AT)
+    assert rejected == [] and adjusted == []
+    assert [(c.action, c.kind, c.needs_review) for c in accepted] == [
+        ("create", "schedule", False), ("correct", "schedule", True), ("create", "fact", True)]
+    assert accepted[0].event_date == date(2026, 10, 22)
+
+
+def test_extract_keeps_uncertain_new_schedule_as_said_then_accepts_the_date(db_session: Session) -> None:
+    """전체 흐름: "다음 주에"는 말 그대로 사실로, 뒤이어 날짜를 말하면 그 사실을 가리킨 정정이 새 일정이 된다(-332 규칙)."""
+    first = asyncio.run(extract(db_session, _input("다음 주에 피치회사 면접이 있어.", 126), FakeLlm("예"),
+                                FakeLlm(_llm_json([_guessed_schedule()])), FakeEmbedder()))
+    said = first.result.candidates[0]
+    assert said.kind == "fact" and said.content == '사용자는 2026년 10월 15일에 "다음 주에 피치회사 면접이 있어"라고 말함'
+    assert len(first.adjusted) == 1
+
+    event_id = _create(db_session, said.content, "fact", said.event_key, message_id=126)
+    dated = _raw(action="correct", kind="schedule", content="사용자는 10월 20일에 피치회사 면접이 있음", event_key="interview:피치회사",
+                 target_event_id=event_id, changed_fields=["event_date"], event_date="2026-10-20",
+                 evidence=[{"role": "user", "quote": "면접이 20일로 잡혔어"}])
+    second = asyncio.run(extract(db_session, _input("면접이 20일로 잡혔어.", 127), FakeLlm("예"), FakeLlm(_llm_json([dated])), FakeEmbedder()))
+    candidate = second.result.candidates[0]
+    assert (candidate.action, candidate.kind, candidate.event_date, candidate.needs_review) == ("create", "schedule", date(2026, 10, 20), False)

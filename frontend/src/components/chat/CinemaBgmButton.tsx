@@ -1,12 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
+import { type GestureResponderEvent, StyleSheet, Switch, View } from 'react-native';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { colors } from '../../theme/colors';
 import type { CharacterId } from '../../types/character';
 import { Text } from '../common/AppText';
-import { Icon } from '../common/Icon';
 import { PopupMenu } from '../common/PopupMenu';
 
 const cinemaBgm: Partial<Record<CharacterId, number>> = {
@@ -74,57 +73,116 @@ function BgmToggle({ source, menuVisible, menuTop, onCloseMenu, onOpenRoomSettin
 
   const ready = isLoaded && bgm.volume !== null;
   return (
-    <>
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() => setPlaying(!player.playing)}
-        disabled={!ready}
-        accessibilityRole="switch"
-        accessibilityLabel="시네마 배경음악"
-        accessibilityState={{ checked: playing, disabled: !ready }}
-      >
-        <Icon name={playing ? 'volume' : 'volume-mute'} size={19}
-          color={playing ? colors.peachPrimary : colors.textSecondary} />
-      </TouchableOpacity>
-      <PopupMenu visible={menuVisible} top={menuTop} onClose={onCloseMenu}
-        options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: onOpenRoomSettings }]}>
-        <View style={styles.settings}>
-          <View style={styles.row}>
-            <Text style={styles.label}>배경음악</Text>
-            <Switch value={playing} disabled={!ready} onValueChange={setPlaying} accessibilityLabel="배경음악 켜기 또는 끄기" />
-          </View>
-          <VolumeRow label="BGM 음량" volume={bgm.volume} onChange={(next) => {
-            player.volume = next / 100;
-            bgm.saveVolume(next);
-          }} />
+    <PopupMenu visible={menuVisible} top={menuTop} onClose={onCloseMenu}
+      options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: onOpenRoomSettings }]}>
+      <View style={styles.settings}>
+        <View style={styles.row}>
+          <Text style={styles.label}>배경음악</Text>
+          <Switch value={playing} disabled={!ready} onValueChange={setPlaying} accessibilityLabel="배경음악 켜기 또는 끄기" />
         </View>
-      </PopupMenu>
-    </>
+        <VolumeSlider volume={bgm.volume} onChange={(next) => {
+          player.volume = next / 100;
+        }} onCommit={bgm.saveVolume} />
+      </View>
+    </PopupMenu>
   );
 }
 
-function VolumeRow({ label, volume, onChange }: { label: string; volume: number | null; onChange: (value: number) => void }) {
+const THUMB_SIZE = 20;
+
+function VolumeSlider({ volume, onChange, onCommit }: {
+  volume: number | null;
+  onChange: (value: number) => void;
+  onCommit: (value: number) => void;
+}) {
+  const [width, setWidth] = useState(0);
+  const [previewVolume, setPreviewVolume] = useState<number | null>(null);
+  const pendingVolume = useRef<number | null>(null);
+  const dragOrigin = useRef<{ pageX: number; offset: number } | null>(null);
+  const trackWidth = Math.max(0, width - THUMB_SIZE);
+  const thumbOffset = trackWidth * (previewVolume ?? volume ?? 0) / 100;
+  const disabled = volume === null || trackWidth === 0;
+
+  function previewOffset(offset: number) {
+    const next = Math.min(1, Math.max(0, offset / trackWidth)) * 100;
+    if (next === pendingVolume.current) return;
+    pendingVolume.current = next;
+    setPreviewVolume(next);
+    onChange(next);
+  }
+
+  function startDrag({ nativeEvent: { locationX, pageX } }: GestureResponderEvent) {
+    if (disabled) return;
+    const touchOffset = locationX - THUMB_SIZE / 2;
+    const onThumb = Math.abs(touchOffset - thumbOffset) <= THUMB_SIZE / 2;
+    const offset = onThumb ? thumbOffset : touchOffset;
+    // Use one screen-coordinate origin even when the finger moves over the thumb or track.
+    dragOrigin.current = { pageX, offset };
+    if (!onThumb) previewOffset(offset);
+  }
+
+  function moveDrag({ nativeEvent: { pageX } }: GestureResponderEvent) {
+    const origin = dragOrigin.current;
+    if (origin && !disabled) previewOffset(origin.offset + pageX - origin.pageX);
+  }
+
+  function commitVolume() {
+    if (pendingVolume.current !== null) {
+      const next = Math.round(pendingVolume.current);
+      onChange(next);
+      onCommit(next);
+    }
+    pendingVolume.current = null;
+    dragOrigin.current = null;
+    setPreviewVolume(null);
+  }
+
   return (
-    <View style={styles.row}>
-      <Text style={styles.label}>{label}</Text>
-      <TouchableOpacity style={styles.button} accessibilityRole="button" accessibilityLabel={`${label} 줄이기`}
-        disabled={volume === null || volume === 0} onPress={() => volume !== null && onChange(Math.max(0, volume - 10))}>
-        <Text style={styles.control}>−</Text>
-      </TouchableOpacity>
-      <Text style={styles.value} accessibilityLiveRegion="polite">{volume === null ? '…' : `${volume}%`}</Text>
-      <TouchableOpacity style={styles.button} accessibilityRole="button" accessibilityLabel={`${label} 높이기`}
-        disabled={volume === null || volume === 100} onPress={() => volume !== null && onChange(Math.min(100, volume + 10))}>
-        <Text style={styles.control}>+</Text>
-      </TouchableOpacity>
+    <View style={styles.volume}>
+      <Text style={styles.volumeLabel}>배경음악 음량</Text>
+      <View
+        style={[styles.slider, disabled && styles.sliderDisabled]}
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+        onStartShouldSetResponder={() => !disabled}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={startDrag}
+        onResponderMove={moveDrag}
+        onResponderRelease={commitVolume}
+        onResponderTerminate={commitVolume}
+        accessible accessibilityRole="adjustable" accessibilityLabel="배경음악 음량"
+        accessibilityState={{ disabled }}
+        accessibilityValue={volume === null ? undefined : { min: 0, max: 100, now: volume }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (volume === null || disabled) return;
+          const next = nativeEvent.actionName === 'increment' ? Math.min(100, volume + 10) : Math.max(0, volume - 10);
+          onChange(next);
+          onCommit(next);
+        }}
+      >
+        <View pointerEvents="none" style={styles.track}>
+          <View style={[styles.fill, { width: thumbOffset }]} />
+        </View>
+        <View pointerEvents="none" style={[styles.thumb, { left: thumbOffset }]} />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  button: { minWidth: 40, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   settings: { paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
   label: { flex: 1, color: colors.textPrimary, fontSize: 14 },
-  control: { color: colors.peachPrimary, fontSize: 21 },
-  value: { minWidth: 42, textAlign: 'center', color: colors.textPrimary, fontSize: 14 },
+  volume: { paddingTop: 4, paddingBottom: 2 },
+  volumeLabel: { color: colors.textPrimary, fontSize: 14 },
+  slider: { height: 44, justifyContent: 'center' },
+  sliderDisabled: { opacity: 0.45 },
+  track: { height: 5, marginHorizontal: THUMB_SIZE / 2, borderRadius: 3, backgroundColor: colors.peachBorder },
+  fill: { height: '100%', borderRadius: 3, backgroundColor: colors.peachPrimary },
+  thumb: {
+    position: 'absolute', top: (44 - THUMB_SIZE) / 2, width: THUMB_SIZE, height: THUMB_SIZE, borderRadius: THUMB_SIZE / 2,
+    backgroundColor: colors.peachHover, borderWidth: 2, borderColor: colors.white,
+    shadowColor: colors.peachHover, shadowOpacity: 0.24, shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 }, elevation: 2,
+  },
 });

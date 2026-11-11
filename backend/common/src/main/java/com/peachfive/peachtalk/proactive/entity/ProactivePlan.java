@@ -14,6 +14,7 @@ import java.time.OffsetDateTime;
  * proactive_plans 테이블 (V14__create_proactive_plans.sql).
  * 캐릭터가 먼저 말을 걸 대화방과 시각. 배치 스캔 잡이 PLANNED로 만들고 발송 잡이 결과 상태로 바꾼다.
  * 같은 대화에 PLANNED는 하나만 (ux_proactive_plans_conversation_planned).
+ * 일정 기반(SCHEDULE) 계획은 같은 일정·버전으로 PLANNED·SENT가 하나만 (V18 ux_proactive_plans_schedule_active).
  */
 @Entity
 @Table(name = "proactive_plans")
@@ -37,12 +38,12 @@ public class ProactivePlan {
     @Column(name = "trigger_type", nullable = false, length = 20)
     private ProactiveTriggerType triggerType;
 
-    // 일정 기반(81번) 예비 칸. 지금은 항상 null
+    // 일정 기반(SCHEDULE) 계획일 때만 채운다 (321). 기억 모듈 일정의 event_id와 version_id. IDLE이면 null
     @Column(name = "schedule_id")
     private Long scheduleId;
 
     @Column(name = "schedule_version")
-    private Integer scheduleVersion;
+    private Long scheduleVersion;
 
     // SENT일 때 저장한 ASSISTANT 메시지 ID (발송 잡이 채운다)
     @Column(name = "sent_message_id")
@@ -58,7 +59,7 @@ public class ProactivePlan {
         // JPA가 사용하는 기본 생성자
     }
 
-    /** 스캔 잡이 만드는 새 계획. 상태는 PLANNED로 시작한다 */
+    /** 스캔 잡이 만드는 새 계획(IDLE). 상태는 PLANNED로 시작한다 */
     public ProactivePlan(Long conversationId, OffsetDateTime sendAt, ProactiveTriggerType triggerType) {
         this.conversationId = conversationId;
         this.sendAt = sendAt;
@@ -66,6 +67,14 @@ public class ProactivePlan {
         this.status = ProactivePlanStatus.PLANNED;
         this.replied = false;
         this.createdAt = OffsetDateTime.now();
+    }
+
+    /** 스캔 잡이 만드는 일정 기반 계획 (321). 발송 때 일정 ID·버전을 FastAPI에 넘겨 아직 유효한 일정인지 확인받는다 */
+    public static ProactivePlan forSchedule(Long conversationId, OffsetDateTime sendAt, long eventId, long versionId) {
+        ProactivePlan plan = new ProactivePlan(conversationId, sendAt, ProactiveTriggerType.SCHEDULE);
+        plan.scheduleId = eventId;
+        plan.scheduleVersion = versionId;
+        return plan;
     }
 
     /** 발송 잡: FastAPI가 준 메시지를 ASSISTANT로 저장한 뒤 */
@@ -81,7 +90,8 @@ public class ProactivePlan {
         this.status = ProactivePlanStatus.SKIPPED;
     }
 
-    /** 발송 잡: 잠금 실패(사용자가 대화 중)·FastAPI 오류·시간 초과. 다음 스캔이 이 send_at 기준으로 다시 계획한다 */
+    /** 발송 잡: 잠금 실패(사용자가 대화 중)·FastAPI 오류·시간 초과. 다음 스캔이 이 send_at 기준으로 다시 계획한다.
+     *  스캔 잡: 같은 대화에 일정 기반 계획을 넣으려고 잡혀 있던 IDLE 계획을 접을 때도 쓴다 (321) */
     public void cancel() {
         requirePlanned();
         this.status = ProactivePlanStatus.CANCELED;
@@ -118,7 +128,7 @@ public class ProactivePlan {
         return scheduleId;
     }
 
-    public Integer getScheduleVersion() {
+    public Long getScheduleVersion() {
         return scheduleVersion;
     }
 

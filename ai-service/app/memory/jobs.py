@@ -252,6 +252,7 @@ async def process_job(
             gate=report.gate.model_dump() if report.gate else None,
             presented_event_ids=report.presented_event_ids,
             rejected=[r.reason for r in report.rejected],
+            adjusted=report.adjusted,
             usage=[u.model_dump() for u in report.usage],
             applied=[],
             held=[],
