@@ -59,7 +59,7 @@ src/
 │   ├── AdminLayout.tsx   # 왼쪽 메뉴 + 위쪽 바 + 가운데 화면
 │   └── menu.tsx          # 메뉴 목록
 ├── format.ts             # 화면 표시용 변환 (시각을 한국 시간으로)
-└── pages/                # 화면. 캐릭터 목록·수정(Characters*, CharacterEdit*), 회원 목록·상세(Members*, MemberDetail*)
+└── pages/                # 화면. 캐릭터 목록·수정(Characters*, CharacterEdit*), 회원 목록·상세(Members*, MemberDetail*), 대화 보기(ConversationPage)
 ```
 
 기능별 API 호출은 `api/` 아래에 파일을 하나씩 둔다 (예: `api/characters.ts`).

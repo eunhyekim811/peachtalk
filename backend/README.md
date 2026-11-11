@@ -157,6 +157,8 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/members` | 회원 목록 (340). `keyword`(이메일·닉네임에 들어 있는 글자)·`status`·`page`(0부터)·`size`(1~100, 기본 20). 최근 가입 순. 응답 `{ items, page, size, totalElements }` |
 | `GET /api/admin/members/{id}` | 회원 상세. 프로필·상태·현재 플랜·알림 설정·탈퇴 정보. 비밀번호 해시는 주지 않는다 |
 | `PATCH /api/admin/members/{id}/status` | 이용 제한·해제. `{ "status": "SUSPENDED" \| "ACTIVE" }`. 아래 규칙 |
+| `GET /api/admin/members/{id}/conversations` | 회원의 대화방 목록 (341). 캐릭터·메시지 수·마지막 대화 시각. 최근에 대화한 방이 먼저 |
+| `GET /api/admin/conversations/{id}/messages` | 대화방의 메시지. `page`(0부터, 0이 가장 최근)·`size`(1~100, 기본 50). 최신 메시지가 먼저. 응답 `{ conversation, items, page, size, totalElements }` |
 
 캐릭터 수정 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterApiTest`)
 
@@ -174,7 +176,15 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - 이미 그 상태면 그대로 200이다.
 - 제한의 효과는 새로 만들지 않고 기존 장치가 맡는다: 로그인 차단(`AuthService`), 받아 둔 Access Token은 기능마다 403 `MEMBER_SUSPENDED`(`MemberAccessChecker`), 재발급 때 Refresh Token 삭제, 선제발화 스캔·자동 결제 대상 제외. 그래서 제한하면 다음 요청부터 바로 막힌다.
 - 제한 사유·제한한 관리자·시각은 저장하지 않는다 (`members`에 그런 컬럼이 없다). 제한 전에 이미 잡혀 있던 선제발화 계획(PLANNED)은 취소하지 않아 한 번은 나갈 수 있다.
-- 목록 검색은 `admin/repository/AdminMemberSearchRepository`(조건을 코드로 조립하는 Specification). 검색어의 `%`·`_`는 글자 그대로 찾는다. 회원 기능의 `MemberRepository`는 건드리지 않았다.
+- 회원 목록 검색은 `admin/repository/AdminMemberSearchRepository`(조건을 코드로 조립하는 Specification). 검색어의 `%`·`_`는 글자 그대로 찾는다. 회원 기능의 `MemberRepository`는 건드리지 않았다.
+
+대화 조회 규칙 (`AdminConversationService`, 테스트 `AdminConversationApiTest`)
+
+- **읽기 전용**이다. GET만 있고 메시지 수정·삭제 API는 만들지 않았다. 관리자가 읽어도 회원의 읽은 위치(`last_read_message_id`)는 바뀌지 않는다.
+- 앱 응답과 달리 **차단된 메시지(`status = BLOCKED`)도 본문과 함께** 내보낸다. 메시지 수에도 포함한다.
+- 메시지마다 `emotion`(캐릭터 답변의 표정)과 `proactive`(선제발화로 보낸 메시지인지. `proactive_plans.sent_message_id`로 판단)를 준다.
+- `public` 스키마의 대화 원문만 본다. 장기기억(`ai` 스키마)은 읽지 않는다.
+- 채팅 기능의 `MessageRepository`는 "차단 메시지 제외·커서 방식"이라 관리자 화면(전부 보기·쪽 번호)과 맞지 않아 `admin/repository/AdminConversationQueryRepository`를 따로 뒀다. 대화방별 메시지 수·마지막 시각은 대화방마다 따로 세지 않고 한 번에 센다.
 
 ## 비밀번호 재설정
 
