@@ -30,7 +30,7 @@ import { MessageBubble } from '../../components/common/MessageBubble';
 import { SlideDownNotice } from '../../components/common/SlideDownNotice';
 import { ChatInput } from '../../components/common/ChatInput';
 import { Icon } from '../../components/common/Icon';
-import { CinemaBgmButton } from '../../components/chat/CinemaBgmButton';
+import { CinemaBgmButton, useSavedVolume, VolumeSlider } from '../../components/chat/CinemaBgmButton';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
 import { showNotice } from '../../state/noticeStore';
@@ -477,6 +477,10 @@ const ChatRoomContent: React.FC = () => {
   // 음성 듣기 (S15P31C109-328). 버튼 → 음성 요청·준비 대기(chatService) → 재생. 같은 답변을 재생 중에 누르면 멈춘다
   // 재생기는 대화방에 하나만 두고, 다른 답변을 누르면 그 음성으로 바꾼다
   const voicePlayer = useAudioPlayer(null);
+  const voiceVolume = useSavedVolume('chat-voice-volume', 100);
+  useEffect(() => {
+    if (voiceVolume.volume !== null) voicePlayer.volume = voiceVolume.volume / 100;
+  }, [voicePlayer, voiceVolume.volume]);
   const voicePlayerStatus = useAudioPlayerStatus(voicePlayer);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const voiceRequests = useRef(new Map<string, AbortController>());   // 준비를 기다리는 답변들. 화면을 떠나면 모두 멈춘다
@@ -485,8 +489,9 @@ const ChatRoomContent: React.FC = () => {
     return () => { requests.forEach((controller) => controller.abort()); requests.clear(); };
   }, []);
   useEffect(() => {
-    if (voicePlayerStatus.didJustFinish) setPlayingVoiceId(null);
-  }, [voicePlayerStatus.didJustFinish]);
+    if (voicePlayerStatus.didJustFinish || voicePlayerStatus.error) setPlayingVoiceId(null);
+    if (voicePlayerStatus.error) showNotice('음성을 재생하지 못했어요. 다시 눌러 주세요.', { kind: 'error' });
+  }, [voicePlayerStatus.didJustFinish, voicePlayerStatus.error]);
 
   const handlePlayAudio = async (msg: ChatMessage) => {
     if (msg.id === playingVoiceId) {
@@ -503,6 +508,7 @@ const ChatRoomContent: React.FC = () => {
     voiceRequests.current.set(msg.id, controller);
     try {
       const result = await chatService.requestAudioUrl(character.id, msg.id, controller.signal);
+      if (controller.signal.aborted || !isMounted.current) return;
       setVoice(result.state);
       if (result.state === 'ready') {
         voicePlayer.replace(result.source);
@@ -513,6 +519,7 @@ const ChatRoomContent: React.FC = () => {
       }
     } catch (failure) {
       // 화면을 떠났거나 로그아웃한 경우는 알리지 않는다
+      if (controller.signal.aborted || !isMounted.current) return;
       if (failure instanceof ApiError && ['REQUEST_CANCELLED', 'SESSION_CHANGED'].includes(failure.code)) return;
       setVoice(msg.voiceState);
       showNotice(failure instanceof Error ? failure.message : '음성을 재생하지 못했습니다.', { kind: 'error' });
@@ -532,7 +539,11 @@ const ChatRoomContent: React.FC = () => {
         titleAccessory={isCinema ? (
           <CinemaBgmButton characterId={character.code || character.id} menuVisible={cinemaMenuTop !== null}
             menuTop={cinemaMenuTop ?? 0} onCloseMenu={() => setCinemaMenuTop(null)}
-            onOpenRoomSettings={openRoomSettings} />
+            onOpenRoomSettings={openRoomSettings}>
+            <VolumeSlider label="대사 음량" volume={voiceVolume.volume}
+              onChange={(next) => { voicePlayer.volume = next / 100; }}
+              onCommit={voiceVolume.saveVolume} />
+          </CinemaBgmButton>
         ) : undefined}
         textColor={colors.chatTitle}
         backgroundColor={colors.backgroundSecondary}
@@ -574,6 +585,7 @@ const ChatRoomContent: React.FC = () => {
           isLoading={isLoading}
           isReplyDelayed={isReplyDelayed}
           onPlayAudio={handlePlayAudio}
+          playingVoiceId={playingVoiceId}
           onLongPress={handleLongPressMessage}
           onRetry={handleRetry}
         />
