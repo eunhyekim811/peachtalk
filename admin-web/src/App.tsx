@@ -6,6 +6,7 @@ import { AuthProvider } from './auth/AuthProvider'
 import { RequireAdmin } from './auth/RequireAdmin'
 import { AdminLayout } from './layout/AdminLayout'
 import { MENU } from './layout/menu'
+import { CharacterCreatePage } from './pages/CharacterCreatePage'
 import { CharacterEditPage } from './pages/CharacterEditPage'
 import { CharactersPage } from './pages/CharactersPage'
 import { ConversationPage } from './pages/ConversationPage'
@@ -41,6 +42,7 @@ const router = createBrowserRouter(
               element: MENU_PAGES[entry.path] ?? <PreparingPage title={entry.label} />,
             })),
             // 메뉴에 없는 하위 화면
+            { path: '/characters/new', element: <CharacterCreatePage /> },
             { path: '/characters/:characterId', element: <CharacterEditPage /> },
             { path: '/members/:memberId', element: <MemberDetailPage /> },
             { path: '/conversations/:conversationId', element: <ConversationPage /> },

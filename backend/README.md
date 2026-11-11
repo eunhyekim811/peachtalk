@@ -154,6 +154,9 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/characters` | 캐릭터 목록. 긴 본문(상세 소개·페르소나)은 빼고 음성 ID·페르소나 버전·선제발화 간격을 준다 (339) |
 | `GET /api/admin/characters/{id}` | 캐릭터 상세. 앱용 조회와 달리 페르소나·음성 ID·선제발화 간격까지 준다 |
 | `PATCH /api/admin/characters/{id}` | 캐릭터 수정. 아래 규칙 |
+| `POST /api/admin/characters` | 캐릭터 신규 등록 (357). 201과 캐릭터 상세. 아래 규칙 |
+| `GET /api/admin/character-groups` | 캐릭터 그룹 목록 (357). 등록 화면에서 소속 그룹을 고르는 데 쓴다. `{ id, code, name, context }` |
+| `POST /api/admin/character-groups` | 캐릭터 그룹 등록. `{ code, name, context }` 모두 필수. 201 |
 | `GET /api/admin/members` | 회원 목록 (340). `keyword`(이메일·닉네임에 들어 있는 글자)·`status`·`page`(0부터)·`size`(1~100, 기본 20). 최근 가입 순. 응답 `{ items, page, size, totalElements }` |
 | `GET /api/admin/members/{id}` | 회원 상세. 프로필·상태·현재 플랜·알림 설정·탈퇴 정보. 비밀번호 해시는 주지 않는다 |
 | `PATCH /api/admin/members/{id}/status` | 이용 제한·해제. `{ "status": "SUSPENDED" \| "ACTIVE" }`. 아래 규칙 |
@@ -171,6 +174,15 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - 선제발화 간격은 1시간 이상, 최대 ≥ 최소. 하나만 보내도 저장된 나머지 값과 합쳐 확인한다 (어기면 400).
 - 바뀐 값은 다음 요청부터 쓰인다: 앱 조회, 대화 요청의 페르소나(요청마다 DB에서 읽음), 배치 스캔의 N~M. `initialMessage`는 새로 만들어지는 대화방부터 적용된다.
 - 두 관리자가 같은 캐릭터를 동시에 고치면 나중에 저장한 값이 남는다 (충돌 확인 없음).
+
+캐릭터·그룹 등록 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterCreateApiTest`)
+
+- 캐릭터 필수 값: `groupId`·`code`·`name`·`nameEn`·`shortBio`·`bio`·`initialMessage`·`themeColor`·`avatarBgColor`·`personaProfile`. 선택 값: `channelPreviewText`·`voiceId`(없거나 빈 문자열이면 NULL), `proactiveMinHours`·`proactiveMaxHours`(없으면 2·6시간). 길이·형식 제한은 수정과 같다.
+- `code`(캐릭터·그룹 모두)는 영문 소문자·숫자와 단어 사이 하이픈만 쓴다 (`lumi`, `star-light`). 이미 있는 코드면 409 `CODE_ALREADY_EXISTS`(무엇의 코드인지는 `message`). `code`와 소속 그룹은 등록 뒤 바꿀 수 없다.
+- 없는 `groupId`면 400 `VALIDATION_FAILED`. 다른 IP의 캐릭터는 그 IP의 그룹을 먼저 만들어 넣는다 (그룹 배경 `context`가 대화 요청마다 페르소나 앞에 붙으므로, 기존 그룹에 넣으면 배경이 섞인다). 솔로 캐릭터도 한 명짜리 그룹으로 만든다.
+- **등록하면 바로 노출된다**: 앱 캐릭터 목록(`GET /api/characters`)에 나오고 대화방을 열 수 있다. `persona_version`은 1에서 시작한다. 숨김(공개 전 준비 상태)·삭제는 없다. 잘못 등록하면 수정으로 고치거나 DB에서 직접 지운다.
+- 프로필 이미지는 받지 않는다 (`profileImageUrl`은 null). 앱은 지금 캐릭터 이미지를 앱 안에 넣어 두고 `code`로 고르므로, 새 캐릭터의 이미지는 앱 쪽 작업이 따로 필요하다.
+- 그룹 수정·삭제 API는 없다. 캐릭터 응답에는 `groupName`(목록·상세)과 `groupId`(상세)가 들어간다.
 
 회원 이용 제한 규칙 (`AdminMemberService`, 테스트 `AdminMemberApiTest`)
 

@@ -2,6 +2,8 @@ package com.peachfive.peachtalk.character.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -14,6 +16,7 @@ import jakarta.persistence.Table;
 public class CharacterGroup {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(name = "code", nullable = false, length = 50, unique = true)
@@ -27,6 +30,14 @@ public class CharacterGroup {
 
     protected CharacterGroup() {
         // JPA가 사용하는 기본 생성자
+    }
+
+    // 관리자 등록 (S15P31C109-357). 형식·중복 검사는 호출하는 쪽(AdminCharacterService)이 먼저 한다
+    // created_at·updated_at은 엔티티에 두지 않아 DB 기본값(now())이 들어간다
+    public CharacterGroup(String code, String name, String context) {
+        this.code = code;
+        this.name = name;
+        this.context = context;
     }
 
     public Long getId() {
