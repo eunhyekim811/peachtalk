@@ -3,6 +3,7 @@ pipeline {
     agent { label 'peachtalk-ci' }
     options {
         gitLabConnection('gitlab-peachtalk-status')
+        copyArtifactPermission('peachtalk-ec2-ci')
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
         skipStagesAfterUnstable()
@@ -10,12 +11,8 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))
     }
     parameters {
-        booleanParam(name: 'DEPLOY_ADMIN_WEB', defaultValue: false,
-            description: '수동 실행에서만 선택: 검사 성공 후 관리자 웹을 운영에 게시합니다.')
-        booleanParam(name: 'ADMIN_API_VERIFIED', defaultValue: false,
-            description: '이번 관리자 웹이 사용하는 API의 운영 반영 및 호환성을 확인한 경우에만 선택합니다.')
         booleanParam(name: 'BUILD_SERVICE_IMAGES', defaultValue: false,
-            description: 'Enable only after ticket 67 provides validated AI/BE Compose build definitions. No push or deployment.')
+            description: 'dev-ci only: optional service image build. Leave unchecked for ec2-ci artifact deployment.')
     }
     stages {
         stage('Checkout') {
@@ -31,15 +28,13 @@ pipeline {
                     if (env.gitlabAfter && env.gitlabAfter != actualSha) {
                         error('GitLab event SHA differs from checkout; do not report another revision.')
                     }
-                    // A webhook, Replay or upstream build must never publish the web.
-                    if (params.DEPLOY_ADMIN_WEB) {
+                    if (env.JOB_NAME == 'peachtalk-ec2-ci') {
                         def causes = currentBuild.getBuildCauses()
-                        boolean manualOnly = causes.size() > 0 && causes.every {
-                            it._class == 'hudson.model.Cause$UserIdCause'
+                        if (!causes || !causes.every { it._class == 'hudson.model.Cause$UserIdCause' }) {
+                            error('ec2-ci deployment requires a manual user build; no webhook/upstream/Replay.')
                         }
-                        if (!(env.JOB_NAME in ['peachtalk-dev-ci', 'peachtalk-ec2-ci']) ||
-                            !manualOnly || !params.ADMIN_API_VERIFIED) {
-                            error('Admin deployment requires a manual user build and ADMIN_API_VERIFIED=true.')
+                        if (params.BUILD_SERVICE_IMAGES) {
+                            error('ec2-ci reuses dev-ci artifacts. BUILD_SERVICE_IMAGES must be false.')
                         }
                     }
                     env.GITLAB_STATUS_SHA = actualSha
@@ -48,32 +43,68 @@ pipeline {
                     updateGitlabCommitStatus name: env.GITLAB_STATUS_CONTEXT, state: 'running'
                 }
                 script {
+                    if (env.JOB_NAME != 'peachtalk-ec2-ci') {
                     env.CI_PROJECT = sh(returnStdout: true, script: '''
                         printf '%s' "$JENKINS_URL:$JOB_NAME:$BUILD_NUMBER" | sha256sum | cut -c1-20
                     ''').trim()
                     env.CI_PROJECT = "peachtalk-ci-${env.CI_PROJECT}"
+                    }
                 }
                 sh 'mkdir -p .ci-state; git rev-parse HEAD > .ci-state/source-sha.txt'
             }
         }
         stage('Validate environment and Compose') {
+            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh preflight' }
         }
         stage('Start isolated test database') {
+            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh start' }
         }
         stage('Backend tests') {
+            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh backend' }
         }
         stage('AI tests') {
+            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh ai' }
         }
         stage('Service image build') {
-            when { expression { return params.BUILD_SERVICE_IMAGES } }
+            when { expression { return env.JOB_NAME != 'peachtalk-ec2-ci' && params.BUILD_SERVICE_IMAGES } }
             steps { sh 'bash infra/ci/run.sh images' }
         }
         stage('Admin web checks and build') {
+            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/admin_web.sh build' }
+        }
+        stage('Fetch successful dev-ci artifacts') {
+            when { expression { env.JOB_NAME == 'peachtalk-ec2-ci' } }
+            steps {
+                copyArtifacts projectName: 'peachtalk-dev-ci', selector: lastSuccessful(stable: true),
+                    filter: '.ci-state/admin-manifest.json,.ci-state/admin-dist.tar.gz',
+                    target: '.ci-state/incoming', fingerprintArtifacts: true,
+                    resultVariableSuffix: 'ADMIN_SOURCE', optional: false
+                script {
+                    env.ADMIN_SOURCE_BUILD = env.COPYARTIFACT_BUILD_NUMBER_ADMIN_SOURCE
+                    currentBuild.description = "Admin artifact: dev-ci #${env.ADMIN_SOURCE_BUILD}, ${env.GITLAB_STATUS_SHA.take(12)}"
+                    echo "Admin artifact source: peachtalk-dev-ci #${env.ADMIN_SOURCE_BUILD}"
+                }
+            }
+        }
+        stage('Verify and restore admin artifact') {
+            when { expression { env.JOB_NAME == 'peachtalk-ec2-ci' } }
+            steps { sh 'python3.11 infra/ci/deploy_admin.py restore' }
+        }
+        stage('Deploy and verify admin web') {
+            when { expression { env.JOB_NAME == 'peachtalk-ec2-ci' } }
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'gitlab-peachtalk-read',
+                    usernameVariable: 'ADMIN_GIT_USER', passwordVariable: 'ADMIN_GIT_PASSWORD')]) {
+                    withEnv(['ADMIN_DEPLOY_AUTHORIZATION=ec2-ci-success']) {
+                        sh 'bash infra/ci/admin_web.sh deploy'
+                    }
+                }
+            }
         }
     }
     post {
@@ -87,22 +118,12 @@ pipeline {
                     }
                 }
             }
-            junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
-            archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/api/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
-        }
-        success {
             script {
-                if (params.DEPLOY_ADMIN_WEB) {
-                    withCredentials([usernamePassword(credentialsId: 'gitlab-peachtalk-read',
-                        usernameVariable: 'ADMIN_GIT_USER', passwordVariable: 'ADMIN_GIT_PASSWORD')]) {
-                        withEnv(['ADMIN_DEPLOY_AUTHORIZATION=manual-api-verified']) {
-                            sh 'bash infra/ci/admin_web.sh deploy'
-                        }
-                    }
-                } else {
-                    echo 'Admin web checks/build completed; deployment not selected. Production is unchanged.'
+                if (env.JOB_NAME != 'peachtalk-ec2-ci') {
+                    junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
                 }
             }
+            archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/api/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
         }
         cleanup {
             archiveArtifacts artifacts: '.ci-state/admin-*.json,.ci-state/admin-dist.tar.gz', allowEmptyArchive: true
