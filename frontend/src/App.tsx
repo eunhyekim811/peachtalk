@@ -37,6 +37,7 @@ const screenTopBackgrounds: Record<string, string> = {
   ChatRoomSettings: colors.backgroundSecondary,
   ProfileEdit: colors.white,
   Notices: colors.membershipBackground,
+  PrivacyPolicy: colors.white,
 } satisfies Record<keyof RootStackParamList | keyof MainTabParamList | keyof CharacterStackParamList, string>;
 
 function AppContent() {
@@ -49,7 +50,7 @@ function AppContent() {
   useEffect(() => pushService.listenForNotificationOpens(), []);
   // 시작 화면은 로고 표시가 끝나고 자동 로그인 확인도 끝나야 넘어간다 (로그인 화면이 잠깐 보였다 사라지지 않게).
   const isStarting = !isSplashDone || isRestoringSession;
-  const showAuthBackground = isStarting || !isAuthenticated;
+  const showAuthBackground = isStarting || (!isAuthenticated && routeName !== 'PrivacyPolicy');
   const topBackgroundColor = showAuthBackground && routeName !== 'Register'
     ? 'transparent'
     : screenTopBackgrounds[routeName ?? ''] ?? colors.background;

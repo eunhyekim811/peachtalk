@@ -30,6 +30,7 @@ export type RootStackParamList = {
   PaymentHistory: undefined;
   Notices: undefined;
   CustomerSupport: undefined;
+  PrivacyPolicy: undefined;
 };
 
 declare global {
