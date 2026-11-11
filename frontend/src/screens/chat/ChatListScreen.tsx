@@ -69,7 +69,7 @@ export const ChatListScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <AppHeader title="채팅" />
+      <AppHeader title="채팅" style={styles.header} />
 
       <ScrollView
         style={styles.scrollView}
@@ -112,6 +112,11 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+  },
+  header: {
+    minHeight: 64,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
   },
   listContainer: {
     backgroundColor: colors.background,

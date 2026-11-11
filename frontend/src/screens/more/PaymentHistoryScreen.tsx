@@ -2,10 +2,10 @@
 // 내 결제 내역 목록(GET /payments, S15P31C109-291). 목록은 끝까지 내리면 다음 페이지를 이어 붙인다
 import { Text } from '../../components/common/AppText';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, FlatList, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { MySubscription, PaymentHistoryItem, PlanTier, SubscriptionPlan } from '../../types/subscription';
-import { formatServerDateTime, subscriptionService } from '../../services/subscriptionService';
+import { formatServerDate, formatServerDateTime, subscriptionService } from '../../services/subscriptionService';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -38,6 +38,7 @@ export const PaymentHistoryScreen: React.FC = () => {
   const [firstError, setFirstError] = useState<string | null>(null);
   const [isMoreLoading, setIsMoreLoading] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
+  const [expandedPaymentId, setExpandedPaymentId] = useState<string | null>(null);
   const nextPage = useRef(0);
   const loadingLock = useRef(false);
 
@@ -114,10 +115,12 @@ export const PaymentHistoryScreen: React.FC = () => {
     <>
       {loadError && <Text style={styles.errorText} accessibilityRole="alert">{loadError}</Text>}
       {subscription && (
-        <MySubscriptionCard subscription={subscription} planName={planName}
-          onChanged={applySubscription} onReload={refreshSubscription} />
+        <>
+          <Text style={styles.sectionLabel}>내 구독</Text>
+          <MySubscriptionCard subscription={subscription} planName={planName}
+            onChanged={applySubscription} onReload={refreshSubscription} />
+        </>
       )}
-      <Text style={styles.sectionLabel}>결제 내역</Text>
     </>
   );
 
@@ -126,7 +129,7 @@ export const PaymentHistoryScreen: React.FC = () => {
       <AppHeader
         title="결제 내역"
         onBack={() => navigation.goBack()}
-        backgroundColor={colors.backgroundSecondary}
+        backgroundColor={colors.white}
       />
 
       <FlatList
@@ -158,19 +161,25 @@ export const PaymentHistoryScreen: React.FC = () => {
         onEndReachedThreshold={0.5}
         renderItem={({ item }) => {
           const card = cardText(item.card);
+          const expanded = expandedPaymentId === item.paymentId;
           return (
-            <View style={styles.historyCard}>
-              <View style={styles.topRow}>
+            <View style={styles.historyEntry}>
+              <Text style={styles.dateText}>{formatServerDate(item.approvedAt)}</Text>
+              <View style={styles.historyRow}>
+                <Text style={styles.typeBadge}>결제</Text>
                 <Text style={styles.planName}>{item.orderName}</Text>
-                <Text style={[styles.typeBadge, item.type === 'RENEWAL' && styles.typeBadgeRenewal]}>
-                  {item.type === 'FIRST' ? '첫 결제' : '정기 결제'}
-                </Text>
+                <TouchableOpacity style={styles.detailsButton}
+                  onPress={() => setExpandedPaymentId(expanded ? null : item.paymentId)}
+                  accessibilityRole="button" accessibilityLabel={`${item.orderName} 결제 상세 보기`}
+                  accessibilityState={{ expanded }}>
+                  <Text style={styles.detailsButtonText}>{expanded ? '접기' : '자세히 보기'}</Text>
+                </TouchableOpacity>
               </View>
-              <View style={styles.bottomRow}>
-                <Text style={styles.dateText}>{formatServerDateTime(item.approvedAt)}</Text>
-                <Text style={styles.amountText}>{item.amount.toLocaleString('ko-KR')}원</Text>
-              </View>
-              {card && <Text style={styles.cardText}>{card}</Text>}
+              {expanded && <View style={styles.paymentDetails}>
+                <Text style={styles.detailText}>결제 금액 {item.amount.toLocaleString('ko-KR')}원</Text>
+                <Text style={styles.detailText}>결제 일시 {formatServerDateTime(item.approvedAt)}</Text>
+                {card && <Text style={styles.detailText}>결제 카드 {card}</Text>}
+              </View>}
             </View>
           );
         }}
@@ -182,10 +191,11 @@ export const PaymentHistoryScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.white,
   },
   listContent: {
     padding: spacing.lg,
+    paddingTop: spacing.sm,
     flexGrow: 1,
   },
   errorText: {
@@ -201,42 +211,42 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
     marginLeft: 2,
   },
-  historyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+  historyEntry: {
+    paddingVertical: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderLight,
   },
-  topRow: {
+  historyRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    marginBottom: spacing.sm,
+    gap: spacing.sm,
   },
   planName: {
+    flex: 1,
+    minWidth: 80,
     fontSize: fontSize.base,
+    lineHeight: 22,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
   },
   typeBadge: {
-    fontSize: 11,
-    color: colors.success,
-    fontWeight: fontWeight.bold,
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  typeBadgeRenewal: {
-    color: colors.peachPrimary,
-    backgroundColor: colors.peachLight,
-  },
-  cardText: {
     fontSize: fontSize.xs,
+    color: colors.textPrimary,
+    fontWeight: fontWeight.bold,
+    backgroundColor: colors.backgroundTertiary,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  detailsButton: { minHeight: 44, justifyContent: 'center', paddingLeft: spacing.xs },
+  detailsButtonText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textSecondary, textDecorationLine: 'underline' },
+  paymentDetails: { marginTop: spacing.sm, gap: spacing.xs },
+  detailText: {
+    fontSize: fontSize.sm,
+    lineHeight: 20,
     color: colors.textSecondary,
-    marginTop: spacing.xs,
   },
   footer: {
     paddingVertical: spacing.md,
@@ -247,19 +257,10 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginBottom: spacing.sm,
   },
-  bottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
   dateText: {
-    fontSize: fontSize.xs,
-    color: colors.textSecondary,
-  },
-  amountText: {
     fontSize: fontSize.base,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
+    color: colors.textSecondary,
+    marginBottom: spacing.sm,
   },
 });
 

@@ -34,6 +34,7 @@ import { CinemaBgmButton } from '../../components/chat/CinemaBgmButton';
 import { CinemaChatView } from '../../components/chat/CinemaChatView';
 import { ChatSearchModal } from '../../components/chat/ChatSearchModal';
 import { showNotice } from '../../state/noticeStore';
+import { CHAT_TEXT_SCALE } from '../../types/chatPreferences';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 
 // 차단 공지는 화면에서만 표시하며 서버의 실제 AI 답변과 구분한다.
@@ -48,7 +49,8 @@ export const ChatRoomScreen: React.FC = () => {
 };
 
 const ChatRoomContent: React.FC = () => {
-  const { characters, user, chatRoomSettings, reopenChatRoom, markCharacterRead } = useApp();
+  const { characters, user, chatRoomSettings, reopenChatRoom, markCharacterRead, chatPreferences } = useApp();
+  const textScale = CHAT_TEXT_SCALE[chatPreferences.textSize];
   const navigation = useNavigation();
   const route = useRoute<{ characterId: string }>();
 
@@ -564,6 +566,7 @@ const ChatRoomContent: React.FC = () => {
         <ErrorState message={historyError} onRetry={reloadHistory} />
       ) : isCinema ? (
         <CinemaChatView
+          textScale={textScale}
           key={`cinema-${character.id}`}
           character={character}
           user={user}
@@ -601,6 +604,7 @@ const ChatRoomContent: React.FC = () => {
             </View></View>
           )}
           <MessageBubble
+            textScale={textScale}
             message={item}
             character={character}
             onLongPress={handleLongPressMessage}
@@ -680,6 +684,8 @@ const ChatRoomContent: React.FC = () => {
       {sendError && <Text style={styles.sendError} accessibilityRole="alert">{sendError}</Text>}
       {/* 둥근 Capsule 형태의 입력창 */}
       <ChatInput
+        textScale={textScale}
+        enterToSend={chatPreferences.enterToSend}
         draftKey={`${user.id}:${character.id}`}
         onComposerActivity={handleComposerActivity}
         onSend={handleSendMessage}

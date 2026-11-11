@@ -49,7 +49,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         accessibilityLabel={`${character.name} 프로필 보기`}
       >
         <Avatar
-          size={60}
+          size={64}
           name={character.name}
           imageUrl={character.profileImageUrl}
           backgroundColor={colors.backgroundTertiary}
@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     color: colors.chatTitle,
   },
   timeText: {
-    fontSize: fontSize.xs,
+    fontSize: fontSize.sm,
     color: colors.textMuted,
   },
   bottomRow: {

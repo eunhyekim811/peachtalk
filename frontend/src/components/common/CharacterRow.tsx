@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   englishName: {
-    fontSize: fontSize.xs,
+    fontSize: fontSize.sm,
     color: colors.textSecondary,
     marginLeft: spacing.xs,
     fontWeight: fontWeight.medium,

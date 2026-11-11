@@ -339,6 +339,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: spacing.xxl,
     paddingVertical: spacing.xl,
+    paddingTop: spacing.sm,
   },
   introTitle: {
     fontSize: fontSize.heading,

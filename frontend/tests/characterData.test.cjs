@@ -381,6 +381,7 @@ test('Context creates settings for new IDs and ignores an older response after r
   const { React, render } = hooks();
   const pending = [];
   const provider = load('src/state/AppContext.tsx', {
+    './useChatPreferences': { useChatPreferences: () => ({ preferences: { textSize: '보통', enterToSend: false }, ready: true, updatePreferences() {} }) },
     react: React,
     '../services/authService': { authService: {} },
     '../services/characterService': { characterService: { getCharacters: () => new Promise((resolve) => pending.push(resolve)) } },

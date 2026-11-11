@@ -26,6 +26,7 @@ interface MessageBubbleProps {
   isHighlighted?: boolean;
   isPending?: boolean;
   isReplyDelayed?: boolean;
+  textScale?: number;
   showVoice?: boolean;        // AI 답변의 음성 버튼을 보일지 (차단 안내처럼 서버 답변이 아닌 말풍선은 false)
   isVoicePlaying?: boolean;   // 이 답변의 음성이 지금 재생 중인지 (재생기는 대화방 화면이 가진다)
 }
@@ -87,6 +88,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   isHighlighted = false,
   isPending = false,
   isReplyDelayed = false,
+  textScale = 1,
   showVoice = true,
   isVoicePlaying = false,
 }) => {
@@ -167,11 +169,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           >
             {isPending ? <ReplyPendingIndicator characterName={character.name} delayed={isReplyDelayed} /> : <Text
               preserveEmoji
-              textBreakStrategy="simple"
-              lineBreakStrategyIOS="none"
+              textBreakStrategy="highQuality"
+              lineBreakStrategyIOS="hangul-word"
               android_hyphenationFrequency="none"
               style={[
                 styles.messageText,
+                { fontSize: styles.messageText.fontSize * textScale, lineHeight: styles.messageText.lineHeight * textScale },
                 isAi ? styles.messageTextAi : styles.messageTextUser,
               ]}
             >
@@ -274,7 +277,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     borderWidth: 1,
     borderColor: 'transparent',
-    flexShrink: 1,
+    flexShrink: 0,
   },
   bubbleAi: {
     backgroundColor: colors.bubbleAiBg,

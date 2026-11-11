@@ -295,7 +295,7 @@ test('subscription wrappers use actual routes and require explicit billing autho
   });
   const sub = h.load('src/services/subscriptionService.ts').subscriptionService;
   const [plan] = await sub.getPlans();
-  assert.equal(plan.priceText, '9,900원 / 월');
+  assert.equal(plan.priceText, '9,900원');
   // 서버 한도 키 ttsDaily를 음성 한도로 표시하고, 모르는 키는 표시하지 않는다 (S15P31C109-293)
   assert.deepEqual(plan.benefits, ['하루 채팅 100회', '하루 음성 20회']);
   assert.equal('billingKey' in (await sub.getCards())[0], false);

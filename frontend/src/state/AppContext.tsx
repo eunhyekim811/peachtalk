@@ -11,6 +11,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 import { colors } from '../theme/colors';
 import { chatService } from '../services/chatService';
+import type { ChatPreferences } from '../types/chatPreferences';
+import { useChatPreferences } from './useChatPreferences';
 import { pushService } from '../services/pushService';
 
 const backgroundStorageKey = (memberId: string, characterId: CharacterId) => `chat-background-${memberId}-${characterId}`;
@@ -26,6 +28,9 @@ interface AppContextType {
   currentPlan: PlanTier;
   chatRoomSettings: ChatRoomSettingsMap;
   hiddenChatIds: CharacterId[];
+  chatPreferences: ChatPreferences;
+  chatPreferencesReady: boolean;
+  updateChatPreferences: (patch: Partial<ChatPreferences>) => void;
   login: (email: string, pass: string) => Promise<void>;
   register: (email: string, pass: string, name: string, details: RegistrationDetails) => Promise<void>;
   logout: () => Promise<void>;
@@ -50,11 +55,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [currentPlan, setCurrentPlan] = useState<PlanTier>('FREE');
   const [chatRoomSettings, setChatRoomSettings] = useState<ChatRoomSettingsMap>({});
   const [hiddenChatIds, setHiddenChatIds] = useState<CharacterId[]>([]);
+  const { preferences: chatPreferences, ready: chatPreferencesReady, updatePreferences: updateChatPreferences } = useChatPreferences(user.id);
   const charactersRequest = useRef(0);
 
   const applyCharacters = (list: Character[]) => {
     setChatRoomSettings((previous) => Object.fromEntries(list.map(({ id, name }) => [id, Object.prototype.hasOwnProperty.call(previous, id) ? previous[id] : {
-      roomName: `${name}와의 대화방`, nicknameEnabled: false, nickname: '',
+      roomName: `${name}와의 대화방`,
       backgroundColor: colors.chatBackground, backgroundImageUri: null,
     }])));
     setCharacters(list);
@@ -205,6 +211,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         currentPlan,
         chatRoomSettings,
         hiddenChatIds,
+        chatPreferences,
+        chatPreferencesReady,
+        updateChatPreferences,
         login,
         register,
         logout,

@@ -21,9 +21,10 @@ interface CinemaChatViewProps {
   onPlayAudio: (message: ChatMessage) => void;
   onLongPress: (message: ChatMessage) => void;
   onRetry: (message: ChatMessage) => void;
+  textScale?: number;
 }
 
-export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, isLoading, isReplyDelayed, onPlayAudio, onLongPress, onRetry }) => {
+export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, isLoading, isReplyDelayed, onPlayAudio, onLongPress, onRetry, textScale = 1 }) => {
   // Keep a message ID so returning to this view and newly arriving replies show the latest dialogue.
   const latestId = messages[messages.length - 1]?.id;
   const [activeId, setActiveId] = useState(latestId);
@@ -82,7 +83,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
             keyboardShouldPersistTaps="handled"
           >
             {isLoading ? <ReplyPendingIndicator characterName={character.name} delayed={isReplyDelayed} /> : <Pressable onLongPress={() => message && onLongPress(message)} delayLongPress={350} accessibilityLabel="시네마 대사">
-              <Text preserveEmoji style={styles.dialogueText} accessibilityLiveRegion="polite">
+              <Text preserveEmoji style={[styles.dialogueText, { fontSize: styles.dialogueText.fontSize * textScale, lineHeight: styles.dialogueText.lineHeight * textScale }]} accessibilityLiveRegion="polite">
                 {message?.text || '대화를 시작해 보세요.'}
               </Text>
             </Pressable>}

@@ -68,7 +68,7 @@ function MainTabs() {
   );
 }
 
-export function AppNavigator() {
+export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string | undefined) => void }) {
   const { isAuthenticated, characters } = useApp();
 
   // 알림을 눌러 연 채팅방으로 이동한다 (S15P31C109-280). 로그인 전이면 꺼내지 않고 남겨 두었다가 로그인 뒤 이동한다.
@@ -85,8 +85,10 @@ export function AppNavigator() {
     return setOpenChatListener(openPendingChat);
   }, [openPendingChat]);
 
+  const handleRouteChange = () => onRouteChange?.(navigationRef.getCurrentRoute()?.name);
+
   return (
-    <NavigationContainer ref={navigationRef} onReady={openPendingChat} theme={isAuthenticated ? navigationTheme : authNavigationTheme}>
+    <NavigationContainer ref={navigationRef} onReady={() => { openPendingChat(); handleRouteChange(); }} onStateChange={handleRouteChange} theme={isAuthenticated ? navigationTheme : authNavigationTheme}>
       <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: isAuthenticated ? colors.background : 'transparent' } }}>
         {isAuthenticated ? (
           <>

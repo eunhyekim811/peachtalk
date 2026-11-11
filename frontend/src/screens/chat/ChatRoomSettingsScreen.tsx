@@ -19,7 +19,8 @@ import { showNotice } from '../../state/noticeStore';
 import { BackgroundColorPicker } from '../../components/chat/BackgroundColorPicker';
 
 export const ChatRoomSettingsScreen: React.FC = () => {
-  const { characters, chatRoomSettings, updateChatRoomSettings, leaveChatRoom } = useApp();
+  const { characters, chatRoomSettings, updateChatRoomSettings, leaveChatRoom,
+    chatPreferences, chatPreferencesReady, updateChatPreferences } = useApp();
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
   const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
@@ -29,6 +30,11 @@ export const ChatRoomSettingsScreen: React.FC = () => {
   const [leaveVisible, setLeaveVisible] = useState(false);
   const [backgroundVisible, setBackgroundVisible] = useState(false);
   const [colorPickerVisible, setColorPickerVisible] = useState(false);
+
+  const changeTextSize = () => {
+    const current = chatPreferences.textSize;
+    updateChatPreferences({ textSize: current === '보통' ? '크게' : current === '크게' ? '작게' : '보통' });
+  };
 
   const saveName = () => {
     const value = roomName.trim() || defaultRoomName;
@@ -83,47 +89,26 @@ export const ChatRoomSettingsScreen: React.FC = () => {
           </View>
         </SectionCard>
 
+        <SectionCard title="채팅 화면" titleStyle={styles.sectionTitle} cardStyle={styles.settingsCard} bordered={false}>
+          <SettingsRow label="글자 크기"
+            style={styles.settingRow} labelStyle={styles.settingLabel} valueTextStyle={styles.settingValue}
+            valueText={chatPreferences.textSize} onPress={changeTextSize}
+            disabled={!chatPreferencesReady} borderBottom={false} />
+          <SettingsRow label="Enter 키로 전송"
+            style={styles.settingRow} labelStyle={styles.settingLabel}
+            subLabel={chatPreferences.enterToSend ? 'Enter 키로 메시지를 전송합니다' : 'Enter 키로 줄을 바꿉니다'}
+            hasSwitch switchValue={chatPreferences.enterToSend}
+            onSwitchChange={(enterToSend) => updateChatPreferences({ enterToSend })}
+            disabled={!chatPreferencesReady} borderBottom={false} />
+        </SectionCard>
+
         <SectionCard title="대화 설정" titleStyle={styles.sectionTitle} cardStyle={styles.settingsCard} bordered={false}>
-          <SettingsRow
-            label="애칭 설정"
-            style={styles.settingRow}
-            labelStyle={styles.settingLabel}
-            hasSwitch
-            borderBottom={false}
-            switchValue={settings.nicknameEnabled}
-            onSwitchChange={(value) => updateChatRoomSettings(character.id, { nicknameEnabled: value })}
-          />
-          {settings.nicknameEnabled && (
-            <View style={styles.nicknameSection}>
-              <View style={styles.nicknameField}>
-                <TextInput
-                  style={[styles.nicknameInput, !settings.nickname && styles.nicknamePlaceholder]}
-                  value={settings.nickname}
-                  onChangeText={(value) => updateChatRoomSettings(character.id, { nickname: value })}
-                  placeholder="애칭을 입력하세요"
-                  placeholderTextColor={colors.textMuted}
-                  maxLength={20}
-                  returnKeyType="done"
-                  onSubmitEditing={() => Keyboard.dismiss()}
-                  accessibilityLabel="애칭 입력"
-                />
-                {!!settings.nickname.length && <TouchableOpacity style={styles.clearInputButton}
-                  onPress={() => updateChatRoomSettings(character.id, { nickname: '' })}
-                  accessibilityRole="button" accessibilityLabel="애칭 지우기">
-                  <View style={styles.clearInputCircle}>
-                    <Icon name="close" size={12} color={colors.white} strokeWidth={2} />
-                  </View>
-                </TouchableOpacity>}
-              </View>
-            </View>
-          )}
-          <View style={styles.divider} />
           <SettingsRow label="배경 설정"
             showChevron={false}
             style={styles.settingRow}
             labelStyle={styles.settingLabel}
             valueTextStyle={styles.settingValue}
-            valueText={settings.backgroundImageUri ? '사진' : settings.backgroundColor === colors.white ? '기본 배경' : '색상'}
+            valueText={settings.backgroundImageUri ? '사진' : settings.backgroundColor === colors.chatBackground ? '기본 배경' : '색상'}
             borderBottom={false} onPress={() => {
               Keyboard.dismiss();
               setColorPickerVisible(false);
@@ -154,12 +139,12 @@ export const ChatRoomSettingsScreen: React.FC = () => {
             </View>
             <ScrollView contentContainerStyle={styles.backgroundContent} style={styles.backgroundScroll}>
               <TouchableOpacity style={styles.backgroundOption} onPress={() => {
-                updateChatRoomSettings(character.id, { backgroundColor: colors.white, backgroundImageUri: null });
+                updateChatRoomSettings(character.id, { backgroundColor: colors.chatBackground, backgroundImageUri: null });
                 setBackgroundVisible(false);
-              }} accessibilityRole="button" accessibilityLabel="기본 배경, 흰 배경 선택"
-                accessibilityState={{ selected: !settings.backgroundImageUri && settings.backgroundColor === colors.white }}>
-                <Text style={styles.optionText}>기본 배경 (흰배경)</Text>
-                {!settings.backgroundImageUri && settings.backgroundColor === colors.white &&
+              }} accessibilityRole="button" accessibilityLabel="기본 배경 선택"
+                accessibilityState={{ selected: !settings.backgroundImageUri && settings.backgroundColor === colors.chatBackground }}>
+                <Text style={styles.optionText}>기본 배경</Text>
+                {!settings.backgroundImageUri && settings.backgroundColor === colors.chatBackground &&
                   <Icon name="check" size={20} color={colors.peachPrimary} />}
               </TouchableOpacity>
               <View style={styles.photoRow}>
@@ -203,24 +188,18 @@ export const ChatRoomSettingsScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.backgroundSecondary },
-  content: { paddingVertical: spacing.lg, paddingBottom: spacing.xxl },
-  sectionTitle: { fontSize: fontSize.subtitle, color: '#777777', marginBottom: spacing.xs },
+  content: { paddingVertical: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
+  sectionTitle: { fontSize: fontSize.sm, color: '#777777', marginBottom: spacing.xs },
   settingsCard: { borderRadius: 24 },
   settingRow: { minHeight: 56, paddingVertical: spacing.xs, backgroundColor: 'transparent' },
-  settingLabel: { fontSize: fontSize.title, color: '#222222', fontWeight: fontWeight.regular },
-  settingValue: { fontSize: fontSize.base, color: '#777777' },
+  settingLabel: { fontSize: fontSize.base, color: '#222222', fontWeight: fontWeight.regular },
+  settingValue: { fontSize: fontSize.sm, color: '#777777' },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: '#ECECEC', marginHorizontal: spacing.lg },
   nameRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, gap: spacing.xs },
   nameField: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  nameInput: { flex: 1, minWidth: 0, minHeight: 44, padding: spacing.xs, color: '#222222', fontSize: fontSize.title },
+  nameInput: { flex: 1, minWidth: 0, minHeight: 44, padding: spacing.xs, color: '#222222', fontSize: fontSize.base },
   nameSave: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 44, justifyContent: 'center' },
-  nameSaveText: { color: colors.peachPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.title },
-  nicknameSection: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
-  nicknameField: { flexDirection: 'row', alignItems: 'center' },
-  nicknameInput: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: '#222222', fontSize: fontSize.title },
-  nicknamePlaceholder: { fontSize: fontSize.body },
-  clearInputButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  clearInputCircle: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
+  nameSaveText: { color: colors.peachPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.base },
   backgroundOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
   backgroundDialog: { width: '100%', maxWidth: 360, maxHeight: '80%', borderRadius: 20, backgroundColor: colors.card, overflow: 'hidden' },
   backgroundHeader: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.xs },

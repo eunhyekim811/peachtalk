@@ -1,4 +1,5 @@
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
+import { getSessionVersion } from './apiConfig';
 import { invalidResponse, record } from './apiValidation';
 
 /**
@@ -17,12 +18,24 @@ function parseSettings(value: unknown): NotificationSettings {
   return { pushEnabled: data.pushEnabled, proactiveEnabled: data.proactiveEnabled };
 }
 
+let pendingWrite: Promise<NotificationSettings> | null = null;
+
 export const notificationSettingsService = {
   async getSettings(): Promise<NotificationSettings> {
+    const session = getSessionVersion();
+    await pendingWrite?.catch(() => {});
+    if (getSessionVersion() !== session) throw new ApiError('SESSION_CHANGED', '로그인 상태가 변경되었습니다.');
     return parseSettings(await apiRequest('/members/me/notification-settings'));
   },
   /** 바꿀 값만 보낸다. 서버가 돌려준 전체 설정을 화면에 반영한다 */
-  async updateSettings(patch: Partial<NotificationSettings>): Promise<NotificationSettings> {
-    return parseSettings(await apiRequest('/members/me/notification-settings', { method: 'PATCH', json: patch }));
+  updateSettings(patch: Partial<NotificationSettings>): Promise<NotificationSettings> {
+    const session = getSessionVersion();
+    const request = Promise.resolve(pendingWrite).catch(() => {}).then(async () => {
+      if (getSessionVersion() !== session) throw new ApiError('SESSION_CHANGED', '로그인 상태가 변경되었습니다.');
+      return parseSettings(await apiRequest('/members/me/notification-settings', { method: 'PATCH', json: patch }));
+    });
+    pendingWrite = request;
+    void request.finally(() => { if (pendingWrite === request) pendingWrite = null; }).catch(() => {});
+    return request;
   },
 };

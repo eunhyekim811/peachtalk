@@ -1,4 +1,4 @@
-// 이 페이지는 API 연결 필수 — 현재 backend API가 없어 기존 목업 동작을 유지한다.
+// 이 페이지는 API 연결 필수 — FAQ는 앱 내부 데이터이며 문의 접수는 모의 동작이다.
 import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
 import React, { useState } from 'react';
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { MOCK_FAQS, FaqItem } from '../../mocks/notices';
 import { colors } from '../../theme/colors';
-import { spacing } from '../../theme/spacing';
+import { borderRadius, spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -21,12 +21,13 @@ import { showNotice } from '../../state/noticeStore';
 
 export const CustomerSupportScreen: React.FC = () => {
   const navigation = useNavigation();
-  const [expandedFaqId, setExpandedFaqId] = useState<string | null>('faq-1');
+  const [expandedFaqId, setExpandedFaqId] = useState<string | null>(null);
   const [inquiryText, setInquiryText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmitInquiry = () => {
-    if (!inquiryText.trim()) {
+    if (isSubmitting) return;
+    if (inquiryText.trim().length < 5) {
       showNotice('문의 내용을 5자 이상 입력해주세요.');
       return;
     }
@@ -34,7 +35,7 @@ export const CustomerSupportScreen: React.FC = () => {
     setTimeout(() => {
       setIsSubmitting(false);
       setInquiryText('');
-      showNotice('1:1 고객 문의가 접수되었습니다. 등록된 이메일로 24시간 내에 답변드립니다. (Mock 접수 완료)', { kind: 'success' });
+      showNotice('문의 접수가 완료되었습니다. (테스트 접수)', { kind: 'success' });
     }, 600);
   };
 
@@ -43,7 +44,7 @@ export const CustomerSupportScreen: React.FC = () => {
       <AppHeader
         title="피치톡 고객센터"
         onBack={() => navigation.goBack()}
-        backgroundColor={colors.backgroundSecondary}
+        backgroundColor={colors.membershipBackground}
       />
 
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
@@ -53,7 +54,7 @@ export const CustomerSupportScreen: React.FC = () => {
           {MOCK_FAQS.map((faq: FaqItem, idx) => {
             const isExpanded = expandedFaqId === faq.id;
             return (
-              <View key={faq.id} style={[styles.faqItem, idx > 0 && styles.faqBorderTop]}>
+              <View key={faq.id} style={[styles.faqItem, idx > 0 && styles.faqBorderTop, isExpanded && styles.faqItemExpanded]}>
                 <TouchableOpacity
                   style={styles.faqHeader}
                   onPress={() => setExpandedFaqId(isExpanded ? null : faq.id)}
@@ -77,7 +78,6 @@ export const CustomerSupportScreen: React.FC = () => {
           })}
         </View>
 
-        {/* 1:1 문의하기 카드 */}
         <Text style={styles.sectionTitle}>1:1 문의 접수</Text>
         <View style={styles.inquiryCard}>
           <Text style={styles.inquiryDesc}>
@@ -89,15 +89,18 @@ export const CustomerSupportScreen: React.FC = () => {
             placeholderTextColor={colors.textMuted}
             value={inquiryText}
             onChangeText={setInquiryText}
+            editable={!isSubmitting}
             multiline
             maxLength={500}
+            underlineColorAndroid="transparent"
           />
           <PrimaryButton
-            title="문의 접수하기"
+            title="문의하기"
+            variant="primary"
             onPress={handleSubmitInquiry}
             isLoading={isSubmitting}
             size="md"
-            style={{ marginTop: spacing.md }}
+            style={styles.inquirySubmit}
           />
         </View>
       </ScrollView>
@@ -108,13 +111,14 @@ export const CustomerSupportScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.membershipBackground,
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
   },
   sectionTitle: {
@@ -126,16 +130,13 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   faqCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
     marginBottom: spacing.lg,
-    overflow: 'hidden',
   },
   faqItem: {
-    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+  },
+  faqItemExpanded: {
+    backgroundColor: colors.white,
   },
   faqBorderTop: {
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -145,6 +146,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
   },
   faqCategory: {
     fontSize: fontSize.xs,
@@ -160,9 +162,8 @@ const styles = StyleSheet.create({
   },
   faqAnswerBox: {
     marginTop: spacing.sm,
-    backgroundColor: colors.backgroundSecondary,
-    padding: spacing.md,
-    borderRadius: 10,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
   faqAnswerText: {
     fontSize: fontSize.xs,
@@ -170,11 +171,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   inquiryCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
   },
   inquiryDesc: {
     fontSize: fontSize.xs,
@@ -183,13 +181,18 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   inquiryInput: {
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    borderRadius: borderRadius.md,
     padding: spacing.md,
     fontSize: fontSize.sm,
     color: colors.textPrimary,
     minHeight: 90,
     textAlignVertical: 'top',
+  },
+  inquirySubmit: {
+    marginTop: spacing.md,
   },
 });
 
