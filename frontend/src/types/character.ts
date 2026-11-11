@@ -1,5 +1,14 @@
 export type CharacterId = string;
 
+export interface CharacterGalleryImage {
+  id: string;
+  imageUrl: string;
+  label: string;
+  sortOrder: number;
+  width?: number;
+  height?: number;
+}
+
 export interface CharacterIntroductionSection {
   id: string;
   title: string;
@@ -28,6 +37,7 @@ export interface Character {
   introduction?: CharacterIntroduction; // 소개 페이지의 문구·태그·상세 항목
   themeColor: string;          // 캐릭터 대표 색상
   profileImageUrl?: string | null;
+  galleryImages?: CharacterGalleryImage[];
   miniImageUrl?: string | null;
   placeholderText: string;     // 이미지 부재 시 표시할 약칭
   unreadCount: number;         // 읽지 않은 메시지 수

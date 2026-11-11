@@ -1,4 +1,4 @@
-import type { Character, CharacterId, CharacterIntroduction, CharacterIntroductionSection } from '../types/character';
+import type { Character, CharacterGalleryImage, CharacterId, CharacterIntroduction, CharacterIntroductionSection } from '../types/character';
 import { apiRequest } from './apiClient';
 import { imageUrl } from './apiValidation';
 
@@ -6,6 +6,26 @@ export interface CharacterService {
   getCharacters(): Promise<Character[]>;
   getCharacterById(id: CharacterId): Promise<Character | null>;
 }
+
+const parseGalleryImages = (value: unknown): CharacterGalleryImage[] => {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>();
+  return value.flatMap((item: unknown): CharacterGalleryImage[] => {
+    if (!item || typeof item !== 'object') return [];
+    const data = item as Record<string, unknown>;
+    if (typeof data.id !== 'string' || !data.id.trim() || ids.has(data.id)
+      || typeof data.imageUrl !== 'string' || !/^https?:\/\//i.test(data.imageUrl)
+      || typeof data.label !== 'string' || !data.label.trim()
+      || typeof data.sortOrder !== 'number' || !Number.isSafeInteger(data.sortOrder) || data.sortOrder < 0) return [];
+    ids.add(data.id);
+    const hasSize = typeof data.width === 'number' && Number.isSafeInteger(data.width) && data.width > 0
+      && typeof data.height === 'number' && Number.isSafeInteger(data.height) && data.height > 0;
+    return [{
+      id: data.id, imageUrl: data.imageUrl, label: data.label, sortOrder: data.sortOrder,
+      ...(hasSize ? { width: data.width as number, height: data.height as number } : {}),
+    }];
+  }).sort((first, second) => first.sortOrder - second.sortOrder);
+};
 
 const parseFacts = (value: unknown): CharacterIntroduction['details'] => Array.isArray(value)
   ? value.filter((detail): detail is CharacterIntroduction['details'][number] =>
@@ -67,6 +87,7 @@ const parseCharacter = (value: unknown): Character => {
     introduction: parseIntroduction(data.introduction),
     themeColor: data.themeColor as string,
     profileImageUrl: imageUrl(data.profileImageUrl),
+    galleryImages: parseGalleryImages(data.galleryImages),
     miniImageUrl: imageUrl(data.miniImageUrl),
     placeholderText: typeof data.placeholderText === 'string' ? data.placeholderText : data.name as string,
     unreadCount: typeof data.unreadCount === 'number' && Number.isFinite(data.unreadCount) ? Math.max(0, data.unreadCount) : 0,

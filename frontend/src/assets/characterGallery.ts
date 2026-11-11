@@ -7,14 +7,27 @@ export interface CharacterGalleryPhoto {
   source: ImageSourcePropType;
 }
 
-// API 연결 시 삭제 필요: 시작 — 서버 갤러리 연동 전까지 기존 로컬 사진을 재사용한다.
-import { characterImages } from './characterImages';
+// API 연결 필수 — 서버 갤러리 사진이 없을 때 사용하는 소개 페이지 목업 사진이다.
+// 캐릭터 API의 code로 선택하며, 서버 galleryImages가 있으면 화면에서 서버 사진을 우선한다.
+const mockCharacterGalleries: Partial<Record<CharacterId, CharacterGalleryPhoto[]>> = {
+  ayaa: [
+    { id: 'profile', label: '대표', source: require('../../assets/characters/gallery/ayaa/profile.png') },
+    { id: 'stage', label: '무대', source: require('../../assets/characters/gallery/ayaa/stage.png') },
+    { id: 'cafe', label: '카페', source: require('../../assets/characters/gallery/ayaa/cafe.png') },
+  ],
+  komi: [
+    { id: 'profile', label: '대표', source: require('../../assets/characters/gallery/komi/profile.png') },
+    { id: 'stage', label: '무대', source: require('../../assets/characters/gallery/komi/stage.png') },
+    { id: 'cafe', label: '카페', source: require('../../assets/characters/gallery/komi/cafe.png') },
+  ],
+  niah: [
+    { id: 'profile', label: '대표', source: require('../../assets/characters/gallery/niah/profile.png') },
+    { id: 'stage', label: '무대', source: require('../../assets/characters/gallery/niah/stage.png') },
+    { id: 'cafe', label: '카페', source: require('../../assets/characters/gallery/niah/cafe.png') },
+  ],
+};
 
 export function getCharacterGallery(characterId: CharacterId): CharacterGalleryPhoto[] {
-  const photos: CharacterGalleryPhoto[] = [];
-  const representative = Object.prototype.hasOwnProperty.call(characterImages, characterId) ? characterImages[characterId] : undefined;
-  if (representative) photos.push({ id: 'profile', label: '대표', source: representative });
-  // 소개 페이지에는 대표 사진만 노출한다. 표정 이미지는 시네마 화면에서 사용한다.
-  return photos;
+  const photos = Object.prototype.hasOwnProperty.call(mockCharacterGalleries, characterId) ? mockCharacterGalleries[characterId] : undefined;
+  return photos?.map(photo => ({ ...photo })) || [];
 }
-// API 연결 시 삭제 필요: 끝

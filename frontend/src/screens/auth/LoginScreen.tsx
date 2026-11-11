@@ -204,7 +204,13 @@ export const LoginScreen: React.FC = () => {
           </View>
         </View>
 
-        <View style={styles.footer}><AuthCopyright /></View>
+        <View style={styles.footer}>
+          <TouchableOpacity style={styles.privacyLink} onPress={() => navigation.navigate('PrivacyPolicy')}
+            accessibilityRole="button" accessibilityLabel="개인정보처리방침 보기">
+            <Text style={styles.linkText}>개인정보처리방침</Text>
+          </TouchableOpacity>
+          <AuthCopyright />
+        </View>
       </ScrollView>
     </KeyboardScreen>
   );
@@ -271,6 +277,7 @@ const styles = StyleSheet.create({
   signupLinkText: { color: colors.authAccent, fontSize: fontSize.sm, fontWeight: fontWeight.bold },
   previewButton: { minHeight: 44, marginTop: spacing.sm },
   footer: { paddingTop: spacing.xxxl },
+  privacyLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
 });
 
 export default LoginScreen;

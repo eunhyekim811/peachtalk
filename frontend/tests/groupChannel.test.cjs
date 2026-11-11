@@ -22,7 +22,7 @@ function groupChannel(width = 390, fontScale = 1, characters = [
   };
   const native = {
     Image: 'Image', ImageBackground: 'Banner', ScrollView: 'ScrollView', TouchableOpacity: 'Button', View: 'View',
-    TextInput: 'TextInput', Keyboard: keyboard,
+    TextInput: 'TextInput', Keyboard: keyboard, Modal: 'Modal',
     StyleSheet: { create: styles => styles, absoluteFill: {} },
     Linking: { openURL: async url => { links.push(url); } },
     useWindowDimensions: () => ({ width, height: 844, fontScale }),
@@ -35,6 +35,7 @@ function groupChannel(width = 390, fontScale = 1, characters = [
   new Function('require', 'module', 'exports', code)(name => {
     if (name === 'react') return React;
     if (name === 'react-native') return native;
+    if (name === 'react-native-safe-area-context') return { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) };
     if (name === 'react-native-svg') return { __esModule: true, default: 'Svg', Circle: 'Circle', Path: 'Path', Rect: 'Rect' };
     if (name === 'lucide-react-native') return { Heart: 'Heart' };
     if (name === '@react-navigation/native') return { useNavigation: () => ({
@@ -264,7 +265,7 @@ test('welcome post shows official profile and photo, toggles a bookmark heart an
   assert.equal(photo.props.resizeMode, 'contain');
   assert.equal(photo.props.style.width, '100%');
   assert.equal(photo.props.style.height, '100%');
-  const photoFrame = screen.find(node => node.type === 'View' && node.children.some(child => child?.props?.accessibilityLabel === '피치걸스 단체사진'));
+  const photoFrame = screen.find(node => node.props.accessibilityLabel === '게시글 이미지 확대 보기');
   assert.equal(photoFrame.props.style.flexShrink, 0);
   const imageData = fs.readFileSync(path.join(__dirname, '../assets/group/peachtalk-welcome.png'));
   assert.equal(photoFrame.props.style.aspectRatio, imageData.readUInt32BE(16) / imageData.readUInt32BE(20));
@@ -296,4 +297,27 @@ test('welcome post shows official profile and photo, toggles a bookmark heart an
   assert.ok(screen.find(node => node.children[0] === '댓글 ' && node.children[1] === 1));
   assert.equal(input().props.value, '');
   assert.equal(screen.keyboard.dismissed, 1);
+});
+
+test('post image opens an uncropped full-screen preview and closes through the button or Android back', () => {
+  const screen = groupChannel();
+  screen.tab('Media').props.onPress();
+  const openImage = () => screen.find(node => node.props.accessibilityLabel === '게시글 이미지 확대 보기').props.onPress();
+  const modal = () => screen.find(node => node.type === 'Modal');
+  assert.equal(modal(), undefined);
+  openImage();
+  assert.equal(screen.keyboard.dismissed, 1);
+  assert.equal(modal().props.visible, true);
+  const image = screen.find(node => node.props.accessibilityLabel === '확대한 피치걸스 단체사진');
+  assert.equal(image.props.source, 'welcome-photo');
+  assert.equal(image.props.resizeMode, 'contain');
+  assert.equal(image.props.style.flex, 1);
+  assert.equal(image.props.style.width, '100%');
+  const viewer = screen.find(node => node.props.accessibilityViewIsModal);
+  assert.deepEqual(viewer.props.style[1], { paddingTop: 24, paddingBottom: 20 });
+  screen.find(node => node.props.accessibilityLabel === '확대 이미지 닫기').props.onPress();
+  assert.equal(modal(), undefined);
+  openImage();
+  modal().props.onRequestClose();
+  assert.equal(modal(), undefined);
 });

@@ -27,6 +27,7 @@ import { NotificationSettingsScreen } from '../screens/settings/NotificationSett
 import { PaymentHistoryScreen } from '../screens/more/PaymentHistoryScreen';
 import { NoticesScreen } from '../screens/more/NoticesScreen';
 import { CustomerSupportScreen } from '../screens/more/CustomerSupportScreen';
+import { PrivacyPolicyScreen } from '../screens/more/PrivacyPolicyScreen';
 import { setOpenChatListener, takePendingChat } from '../services/pushService';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -117,6 +118,7 @@ export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string 
             <Stack.Screen name="PasswordResetConfirm" component={PasswordResetConfirmScreen} />
           </>
         )}
+        <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

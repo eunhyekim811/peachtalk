@@ -113,9 +113,33 @@ test('character detail uses its own endpoint', async () => {
   assert.deepEqual(urls, ['https://api.example.test/api/characters/' + character.id]);
 });
 
+test('gallery images preserve the proposed fields and sort without changing the response', async () => {
+  const first = { id: '101', imageUrl: 'https://api.example.test/api/images/characters/42/a.webp', label: 'First', sortOrder: 0, width: 600, height: 800 };
+  const second = { id: '102', imageUrl: 'https://images.example.test/b.webp', label: 'Second', sortOrder: 1 };
+  const galleryImages = [second, first];
+  const { api } = service(async () => response({ ...character, galleryImages }));
+  assert.deepEqual((await api.getCharacterById(character.id)).galleryImages, [first, second]);
+  assert.deepEqual(galleryImages, [second, first]);
+});
+
+test('old responses and malformed gallery entries keep the character usable', async () => {
+  const valid = { id: '101', imageUrl: 'https://images.example.test/a.webp', label: 'Photo', sortOrder: 0 };
+  const { api } = service(async () => response([{ ...character, galleryImages: [
+    null, {}, { ...valid, imageUrl: 'file:///private.png' }, { ...valid, id: 101 },
+    { ...valid, label: ' ' }, { ...valid, sortOrder: -1 }, { ...valid, sortOrder: 0.5 },
+    { ...valid, width: 0, height: 800 }, { ...valid, label: 'Duplicate' },
+  ] }]));
+  assert.deepEqual((await api.getCharacters())[0].galleryImages, [valid]);
+  for (const galleryImages of [undefined, null, [], 'invalid']) {
+    global.fetch = async () => response([{ ...character, galleryImages }]);
+    assert.deepEqual((await api.getCharacters())[0].galleryImages, []);
+  }
+});
+
 // Lightweight hook harness, matching the existing chatSend regression test.
-function hooks() {
+function hooks({ effects = false } = {}) {
   let slots = [], cursor = 0;
+  const pendingEffects = [];
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     createContext: () => ({ Provider: 'Provider' }),
@@ -125,9 +149,25 @@ function hooks() {
       return [slots[i], (next) => { slots[i] = typeof next === 'function' ? next(slots[i]) : next; }];
     },
     useRef: (value) => { const i = cursor++; return slots[i] ||= { current: value }; },
-    useEffect: () => {},
+    useEffect: (effect, dependencies) => {
+      if (!effects) return;
+      const i = cursor++;
+      const previous = slots[i];
+      if (previous && dependencies.every((value, index) => Object.is(value, previous.dependencies[index]))) return;
+      const current = { dependencies };
+      slots[i] = current;
+      pendingEffects.push(() => {
+        previous?.cleanup?.();
+        current.cleanup = effect();
+      });
+    },
   };
-  return { React, render: (component, props) => { cursor = 0; return component(props); } };
+  return {
+    React, render: (component, props) => { cursor = 0; return component(props); },
+    flushEffects: () => { pendingEffects.splice(0).forEach(effect => effect()); },
+    unmount: () => { slots.forEach(slot => slot?.cleanup?.()); },
+    reset: () => { slots = []; cursor = 0; },
+  };
 }
 const native = { Image: 'Image', View: 'View', Text: 'Text', StyleSheet: { create: (s) => s, absoluteFill: {} } };
 const colors = { backgroundTertiary: '#FFFFFF', textPrimary: '#111111' };
@@ -413,6 +453,10 @@ test('numeric server IDs retain local introduction content through the character
   ] };
   const screen = load('src/screens/characters/CharacterChannelScreen.tsx', {
     react: React,
+    'expo-image': expoImage,
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    '../../state/useAuthImageSource': authImageHook().module,
+    '../../services/characterService': { characterService: {} },
     'react-native': { ...native, Image: { resolveAssetSource: () => ({ width: 300, height: 400 }) },
       useWindowDimensions: () => ({ width: 400, fontScale: 1 }) },
     'lucide-react-native': { Megaphone: 'Megaphone' },
@@ -430,4 +474,189 @@ test('numeric server IDs retain local introduction content through the character
   assert.ok(JSON.stringify(tree).includes(localIntro.headline));
   assert.ok(JSON.stringify(tree).includes('기존 상세 소개 본문'));
   assert.deepEqual(lookedUp, ['external-code']);
+});
+
+function channelHarness(getCharacterById) {
+  const h = hooks({ effects: true });
+  const state = { characterId: '42', characters: [{ ...character, id: '42', code: 'external-code' }], localPhotos: [] };
+  let token = 'first-token';
+  const sourceCache = new Map();
+  const useAuthImageSource = (uri) => {
+    if (!uri) return undefined;
+    const key = `${uri}:${token}`;
+    if (!sourceCache.has(key)) sourceCache.set(key, { uri, headers: { Authorization: `Bearer ${token}` } });
+    return sourceCache.get(key);
+  };
+  const NativeImage = Object.assign(() => null, { resolveAssetSource: source => typeof source === 'number' ? { width: 300, height: 400 } : source });
+  const screen = load('src/screens/characters/CharacterChannelScreen.tsx', {
+    react: h.React,
+    'react-native': { ...native, Image: NativeImage, ScrollView: 'ScrollView', TouchableOpacity: 'Button', Modal: 'Modal', FlatList: 'FlatList',
+      useWindowDimensions: () => ({ width: 400, fontScale: 1 }) },
+    'expo-image': expoImage,
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    'lucide-react-native': { Megaphone: 'Megaphone' },
+    'react-native-svg': { default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop' },
+    '../../components/common/AppText': { Text: 'Text' },
+    '../../components/common/CharacterImage': { CharacterImage: 'CharacterImage' },
+    '../../components/common/Icon': { Icon: 'Icon' },
+    '../../navigation/NavigationContext': { useNavigation: () => ({}), useRoute: () => ({ params: { characterId: state.characterId } }) },
+    '../../state/AppContext': { useApp: () => ({ characters: state.characters }) },
+    '../../state/useAuthImageSource': { useAuthImageSource },
+    '../../services/characterService': { characterService: { getCharacterById } },
+    '../../theme/colors': { colors },
+    '../../mocks/characterIntroductions': { MOCK_CHARACTER_INTRODUCTIONS: {} },
+    '../../assets/characterGallery': { getCharacterGallery: () => state.localPhotos },
+  }).CharacterChannelScreen;
+  const render = () => h.render(screen, {});
+  const gallery = tree => findAll(tree, 'View').find(node => Array.isArray(node.props.style)
+    && node.props.style.some(style => style?.aspectRatio));
+  const main = tree => gallery(tree).children[0].children[0];
+  return { ...h, state, render, renderChild: h.render, gallery, main, setToken: value => { token = value; } };
+}
+
+const galleryImages = [
+  { id: '101', imageUrl: 'https://api.example.test/api/images/characters/42/a.webp', label: 'First', sortOrder: 0, width: 600, height: 800 },
+  { id: '102', imageUrl: 'https://api.example.test/api/images/characters/42/b.webp', label: 'Second', sortOrder: 1, width: 800, height: 600 },
+];
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('channel fetches its detail, prioritizes server photos and switches the main photo from a thumbnail', async () => {
+  const calls = [];
+  const h = channelHarness(async id => { calls.push(id); return { ...character, id, galleryImages }; });
+  h.state.localPhotos = [{ id: 'local', label: 'Local', source: 101 }];
+  h.render();
+  h.flushEffects();
+  await settle();
+  let tree = h.render();
+  assert.deepEqual(calls, ['42']);
+  assert.equal(h.main(tree).props.photo.source.uri, galleryImages[0].imageUrl);
+  assert.equal(h.gallery(tree).props.style[1].aspectRatio, 3 / 4);
+  const thumbnails = findAll(tree, 'Button').filter(node => node.props.accessibilityLabel?.endsWith('사진 보기'));
+  assert.equal(thumbnails.length, 2);
+  thumbnails[1].props.onPress();
+  tree = h.render();
+  assert.equal(h.main(tree).props.photo.source.uri, galleryImages[1].imageUrl);
+  assert.equal(h.gallery(tree).props.style[1].aspectRatio, 3 / 4);
+  h.flushEffects();
+  assert.deepEqual(calls, ['42']);
+});
+
+test('detail responses for an older character and an unmounted screen cannot replace current data', async () => {
+  const pending = [];
+  const h = channelHarness(id => new Promise(resolve => pending.push({ id, resolve })));
+  h.state.characters.push({ ...character, id: '43', profileImageUrl: 'https://images.example.test/43.png' });
+  h.render();
+  h.flushEffects();
+  h.state.characterId = '43';
+  h.render();
+  h.flushEffects();
+  pending[1].resolve({ ...character, id: '43', galleryImages: [{ ...galleryImages[1], label: 'Latest' }] });
+  await settle();
+  pending[0].resolve({ ...character, id: '42', galleryImages: [galleryImages[0]] });
+  await settle();
+  assert.equal(h.main(h.render()).props.photo.label, 'Latest');
+  h.state.characterId = '42';
+  h.render();
+  h.flushEffects();
+  h.unmount();
+  pending[2].resolve({ ...character, id: '42', galleryImages });
+  await settle();
+  assert.equal(h.main(h.render()).props.photo.source.uri, character.profileImageUrl);
+});
+
+test('missing server gallery keeps mock photos, falls back to a profile and reports detail failures', async () => {
+  const h = channelHarness(async id => ({ ...character, id, profileImageUrl: null, galleryImages: [] }));
+  assert.equal(h.main(h.render()).props.photo.source.uri, character.profileImageUrl);
+  h.state.localPhotos = [{ id: 'local', label: 'Local', source: 101 }];
+  assert.equal(h.main(h.render()).props.photo.source, 101);
+  h.flushEffects();
+  await settle();
+  assert.equal(h.main(h.render()).props.photo.source, 101);
+  const failed = channelHarness(async () => { throw new Error('Unavailable'); });
+  failed.render();
+  failed.flushEffects();
+  await settle();
+  assert.ok(JSON.stringify(failed.render()).includes('사진 정보를 불러오지 못했습니다.'));
+  assert.equal(failed.main(failed.render()).props.photo.source.uri, character.profileImageUrl);
+});
+
+test('gallery photos use expo-image with authentication and retry after token or URL changes', () => {
+  const h = channelHarness(async () => null);
+  h.state.characters[0].galleryImages = galleryImages;
+  const main = h.main(h.render());
+  h.reset();
+  // The gallery component keeps its own hook state, separate from its parent screen.
+  const renderImage = props => h.renderChild(main.type, props);
+  let tree = renderImage(main.props);
+  assert.equal(tree.type, 'RemoteImage');
+  assert.equal(tree.props.source.headers.Authorization, 'Bearer first-token');
+  tree.props.onError();
+  assert.equal(renderImage(main.props).type, 'CharacterImage');
+  h.setToken('second-token');
+  tree = renderImage(main.props);
+  assert.equal(tree.type, 'RemoteImage');
+  assert.equal(tree.props.source.headers.Authorization, 'Bearer second-token');
+  tree.props.onError();
+  const changed = { ...main.props, photo: { ...main.props.photo, source: { uri: galleryImages[1].imageUrl } } };
+  assert.equal(renderImage(changed).props.source.uri, galleryImages[1].imageUrl);
+});
+
+test('all preview photos keep the same height and opening, selecting and closing the viewer stays in sync', () => {
+  const h = channelHarness(async () => null);
+  const third = { ...galleryImages[0], id: '103', label: 'Third', width: 1000, height: 1000 };
+  h.state.characters[0].galleryImages = [...galleryImages, third];
+  const viewer = tree => tree.children.find(node => node?.type?.name === 'GalleryViewer');
+  assert.equal(viewer(h.render()), undefined);
+  for (let index = 0; index < 3; index++) {
+    let tree = h.render();
+    const thumbnails = findAll(tree, 'Button').filter(node => node.props.accessibilityLabel?.endsWith('사진 보기'));
+    thumbnails[index].props.onPress();
+    tree = h.render();
+    assert.equal(h.gallery(tree).props.style[1].aspectRatio, 3 / 4);
+    assert.equal(h.main(tree).props.contentFit, 'cover');
+  }
+  h.gallery(h.render()).children[0].props.onPress();
+  let opened = viewer(h.render());
+  assert.equal(opened.props.selectedPhotoId, third.id);
+  assert.equal(opened.props.photos.length, 3);
+  opened.props.onSelect(galleryImages[0].id);
+  assert.equal(h.main(h.render()).props.photo.id, galleryImages[0].id);
+  opened = viewer(h.render());
+  opened.props.onClose();
+  assert.equal(viewer(h.render()), undefined);
+});
+
+test('fullscreen viewer uses the page background, fits entire images, swipes and jumps from thumbnails', () => {
+  const h = channelHarness(async () => null);
+  h.state.characters[0].galleryImages = galleryImages;
+  h.gallery(h.render()).children[0].props.onPress();
+  const viewer = h.render().children.find(node => node?.type?.name === 'GalleryViewer');
+  const selections = [], offsets = [];
+  let closed = 0;
+  const props = { ...viewer.props, selectedPhotoId: galleryImages[1].id,
+    onSelect: id => selections.push(id), onClose: () => { closed++; } };
+  h.reset();
+  const tree = h.renderChild(viewer.type, props);
+  assert.equal(find(tree, 'SafeAreaView').props.style.backgroundColor, colors.background);
+  const modal = find(tree, 'Modal');
+  assert.equal(modal.props.presentationStyle, 'fullScreen');
+  modal.props.onRequestClose();
+  findAll(tree, 'Button').find(node => node.props.accessibilityLabel === '전체화면 사진 닫기').props.onPress();
+  assert.equal(closed, 2);
+  const pages = find(tree, 'FlatList');
+  assert.equal(pages.props.horizontal, true);
+  assert.equal(pages.props.pagingEnabled, true);
+  assert.equal(pages.props.initialScrollIndex, 1);
+  assert.deepEqual(pages.props.getItemLayout(null, 1), { length: 400, offset: 400, index: 1 });
+  const page = pages.props.renderItem({ item: pages.props.data[0] });
+  assert.equal(page.children[0].props.contentFit, 'contain');
+  pages.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 0 } } });
+  pages.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 400 } } });
+  assert.deepEqual(selections, galleryImages.map(photo => photo.id));
+  pages.props.ref.current = { scrollToOffset: options => offsets.push(options) };
+  const thumbnails = findAll(tree, 'Button').filter(node => node.props.accessibilityLabel?.endsWith('전체 사진 보기'));
+  assert.deepEqual(thumbnails.map(node => node.props.accessibilityState.selected), [false, true]);
+  thumbnails[0].props.onPress();
+  assert.deepEqual(offsets, [{ offset: 0, animated: true }]);
+  assert.equal(selections.at(-1), galleryImages[0].id);
 });

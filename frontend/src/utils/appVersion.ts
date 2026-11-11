@@ -2,7 +2,7 @@ import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
 import appConfig from '../../app.json';
 
 export function getAppVersion(): string {
-  if (isRunningInExpoGo()) return `${appConfig.expo.version} (개발)`;
+  if (isRunningInExpoGo()) return appConfig.expo.version;
   const application = requireOptionalNativeModule<{
     nativeApplicationVersion?: string;
     nativeBuildVersion?: string;
