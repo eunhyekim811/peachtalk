@@ -231,10 +231,10 @@ def test_expired_lease_is_recovered_and_finished_by_the_next_run(db_session: Ses
 
 
 def test_registered_job_left_behind_is_requeued_after_timeout(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "memory_job_registered_timeout_seconds", 600)
+    monkeypatch.setattr(get_settings(), "memory_job_registered_timeout_seconds", 60)
     stuck = jobs.register_job(db_session, _given(101))
     fresh = jobs.register_job(db_session, _given(102))
-    stuck.created_at = NOW - timedelta(seconds=601)
+    stuck.created_at = NOW - timedelta(seconds=61)
     fresh.created_at = NOW - timedelta(seconds=10)
     db_session.commit()
 
@@ -242,6 +242,38 @@ def test_registered_job_left_behind_is_requeued_after_timeout(db_session: Sessio
 
     assert counts == {"registered": 1, "running": 0}
     assert _job(db_session, stuck.id).status == "queued" and _job(db_session, fresh.id).status == "registered"
+
+
+def test_registered_timeout_default_sits_between_chat_limit_and_delay_budget() -> None:
+    # -356: 답변이 아직 만들어지는 중에 회수하면 안 되고(/chat 전체 제한 25초), 20턴이 지나가기 전에는 회수해야 한다(240초).
+    from app.core.config import Settings
+    from app.persona.runtime import PersonaRuntime
+
+    default = Settings.model_fields["memory_job_registered_timeout_seconds"].default
+    chat_limit = PersonaRuntime.model_fields["chat_timeout_seconds"].default
+
+    assert default == 60
+    assert chat_limit * 2 <= default < 240
+
+
+def test_failed_reply_job_frees_later_jobs_after_timeout(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    # -356: 답변 생성이 실패하면 그 작업은 registered에 남는다. 회수 전에는 같은 대화의 뒤 작업도 못 집고, 회수 뒤에는 순서대로 풀린다.
+    monkeypatch.setattr(get_settings(), "memory_job_registered_timeout_seconds", 60)
+    stuck = jobs.register_job(db_session, _given(101))  # 답변 실패: queued 전환 없음
+    later = jobs.register_job(db_session, _given(102))
+    jobs.mark_queued(db_session, later.id)  # 다음 메시지는 답변이 나가 queued
+    stuck.created_at = NOW - timedelta(seconds=50)
+    db_session.commit()
+
+    # 50초: 아직 회수 전이라 앞 작업이 막고 있어 뒤 작업도 못 집는다
+    assert jobs.recover_stale(db_session, NOW) == {"registered": 0, "running": 0}
+    assert jobs.claim_next(db_session, NOW) is None
+
+    after = NOW + timedelta(seconds=11)  # 61초: 회수되어 앞 작업부터 집힌다
+    assert jobs.recover_stale(db_session, after) == {"registered": 1, "running": 0}
+    first = jobs.claim_next(db_session, after)
+    assert first is not None and first.id == stuck.id
+    assert _job(db_session, later.id).status == "queued"  # 뒤 작업은 앞 작업이 끝날 때까지 그대로
 
 
 def test_already_processed_message_is_closed_without_extraction(db_session: Session) -> None:
