@@ -192,7 +192,7 @@ export const CharacterChannelScreen: React.FC = () => {
           {section.id === sections[0].id && !!introduction?.quote && (
             <View style={styles.quoteBox}>
               <Text style={styles.quoteMark} accessible={false}>“</Text>
-              <Text style={styles.quote}>{introduction.quote}</Text>
+              <Text style={styles.quote}>{introduction.quote.replace(/([.!?。！？])\s+/g, '$1\n')}</Text>
               <Text style={styles.quoteMark} accessible={false}>”</Text>
             </View>
           )}
@@ -205,7 +205,9 @@ export const CharacterChannelScreen: React.FC = () => {
               ))}
             </View>
           )}
-          {section.paragraphs.map((paragraph, index) => <Text key={index} style={styles.paragraph}>{paragraph}</Text>)}
+          {section.paragraphs.length > 0 && (
+            <Text style={styles.paragraph}>{section.paragraphs.join(' ')}</Text>
+          )}
           {!!section.facts.length && (
             <View style={styles.facts}>
               {section.facts.map(({ label, value }, index) => (
@@ -270,7 +272,7 @@ const styles = StyleSheet.create({
   sectionTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   sectionTag: { maxWidth: '100%', borderRadius: 9, backgroundColor: colors.peachLight, paddingHorizontal: 8, paddingVertical: 4 },
   sectionTagText: { color: colors.textPrimary, fontSize: 14, lineHeight: 21 },
-  quoteBox: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.peachLight, borderRadius: 16, padding: 18, marginBottom: 12 },
+  quoteBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 16, padding: 18, marginBottom: 12 },
   quoteMark: { width: 24, textAlign: 'center', color: colors.peachPrimary, fontSize: 34, lineHeight: 34, fontWeight: '700' },
   quote: { flex: 1, textAlign: 'center', color: colors.textPrimary, fontSize: 17, lineHeight: 27, fontWeight: '600' },
   paragraph: { color: colors.textPrimary, fontSize: 15, lineHeight: 25, marginBottom: 10 },
