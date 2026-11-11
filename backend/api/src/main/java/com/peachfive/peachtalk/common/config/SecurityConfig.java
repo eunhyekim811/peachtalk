@@ -32,7 +32,9 @@ public class SecurityConfig {
     private static final String[] PUBLIC_POST_PATHS = {
             "/auth/signup",
             "/auth/login",
-            "/auth/reissue"
+            "/auth/reissue",
+            "/auth/password-reset/request",  // 비밀번호 재설정 코드 요청 (S15P31C109-112)
+            "/auth/password-reset/confirm"   // 비밀번호 재설정 (S15P31C109-112)
     };
 
     // 관리자 API (context-path 포함 /api/admin/**). 이 경로로 시작하는 컨트롤러는 자동으로 관리자 전용이 된다 (S15P31C109-329)

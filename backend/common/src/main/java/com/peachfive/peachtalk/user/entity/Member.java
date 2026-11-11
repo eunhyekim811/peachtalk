@@ -145,6 +145,12 @@ public class Member {
         this.withdrawalReason = blankToNull(reason);
     }
 
+    // 비밀번호 변경 (비밀번호 재설정 S15P31C109-112). 해시는 호출하는 쪽(api)이 만든다
+    // 본인 확인(인증 코드)과 토큰 정리는 호출하는 쪽(PasswordResetService)이 맡는다
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     // 알림 설정 수정. null인 값은 바꾸지 않는다 (PATCH)
     public void changeNotificationSettings(Boolean pushEnabled, Boolean proactiveEnabled) {
         if (pushEnabled != null) {
