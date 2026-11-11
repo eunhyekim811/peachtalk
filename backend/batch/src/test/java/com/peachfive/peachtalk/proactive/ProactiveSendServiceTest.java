@@ -19,7 +19,7 @@ import com.peachfive.peachtalk.chat.entity.MessageEmotion;
 import com.peachfive.peachtalk.chat.entity.MessageRole;
 import com.peachfive.peachtalk.chat.repository.ConversationRepository;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
-import com.peachfive.peachtalk.chat.service.ChatReplyLock;
+import static org.mockito.ArgumentMatchers.anyString;
 import com.peachfive.peachtalk.proactive.ProactiveSendService.Outcome;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlanStatus;
@@ -44,9 +44,9 @@ class ProactiveSendServiceTest {
 
     private static final long PLAN_ID = 7L;
     private static final long CONVERSATION_ID = 42L;
-    private static final String HOLDER = "proactive:7";
 
-    private final ChatReplyLock lock = mock(ChatReplyLock.class);
+
+    private final BatchReplyLock lock = mock(BatchReplyLock.class);
     private final ConversationRepository conversationRepository = mock(ConversationRepository.class);
     private final CharacterRepository characterRepository = mock(CharacterRepository.class);
     private final CharacterGroupRepository groupRepository = mock(CharacterGroupRepository.class);
@@ -99,12 +99,38 @@ class ProactiveSendServiceTest {
             ReflectionTestUtils.setField(saved, "id", 501L);
             return saved;
         });
-        when(lock.tryLock(CONVERSATION_ID, HOLDER)).thenReturn(true);
+        when(lock.acquire(eq(CONVERSATION_ID), anyString())).thenReturn(BatchReplyLock.State.ACQUIRED);
+    }
+
+    @Test
+    void stale_batch_lock_preserves_plan_for_retry() {
+        when(lock.acquire(eq(CONVERSATION_ID), anyString())).thenReturn(BatchReplyLock.State.BATCH_BUSY);
+        assertThat(service.send(plan)).isEqualTo(Outcome.DEFERRED);
+        assertThat(plan.getStatus()).isEqualTo(ProactivePlanStatus.PLANNED);
+        verify(planRepository, never()).save(any());
+        verify(aiClient, never()).generate(any());
+        verify(lock, never()).unlock(anyLong(), any());
+    }
+
+    @Test
+    void release_waits_for_transaction_completion() {
+        when(aiClient.generate(any())).thenReturn(new ProactiveResponse("SKIP", null, "local test", null));
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.send(plan);
+            verify(lock, never()).unlock(anyLong(), any());
+            var synchronizations = org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
+            assertThat(synchronizations).hasSize(1);
+            synchronizations.getFirst().afterCompletion(0);
+            verify(lock).unlock(eq(CONVERSATION_ID), anyString());
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
     void 잠금을_못_잡으면_취소하고_FastAPI를_부르지_않는다() {
-        when(lock.tryLock(CONVERSATION_ID, HOLDER)).thenReturn(false);
+        when(lock.acquire(eq(CONVERSATION_ID), anyString())).thenReturn(BatchReplyLock.State.USER_BUSY);
 
         Outcome outcome = service.send(plan);
 
@@ -132,7 +158,7 @@ class ProactiveSendServiceTest {
         assertThat(plan.getSentMessageId()).isEqualTo(501L);
         // 푸시는 저장한 메시지로 커밋 뒤 발송을 예약한다 (280). 설정·토큰 확인은 ProactivePushService가 한다
         verify(pushService).sendAfterCommit(member, character, captor.getValue());
-        verify(lock).unlock(CONVERSATION_ID, HOLDER);
+        verify(lock).unlock(eq(CONVERSATION_ID), anyString());
     }
 
     @Test
@@ -178,7 +204,7 @@ class ProactiveSendServiceTest {
         assertThat(outcome).isEqualTo(Outcome.SKIPPED);
         assertThat(schedulePlan.getStatus()).isEqualTo(ProactivePlanStatus.SKIPPED);
         verify(messageRepository, never()).save(any());
-        verify(lock).unlock(CONVERSATION_ID, HOLDER);
+        verify(lock).unlock(eq(CONVERSATION_ID), anyString());
     }
 
     private ProactivePlan schedulePlan() {
@@ -198,7 +224,7 @@ class ProactiveSendServiceTest {
         assertThat(plan.getStatus()).isEqualTo(ProactivePlanStatus.SKIPPED);
         verify(messageRepository, never()).save(any());
         verify(pushService, never()).sendAfterCommit(any(), any(), any());
-        verify(lock).unlock(CONVERSATION_ID, HOLDER);
+        verify(lock).unlock(eq(CONVERSATION_ID), anyString());
     }
 
     @Test
@@ -222,6 +248,6 @@ class ProactiveSendServiceTest {
         assertThat(plan.getStatus()).isEqualTo(ProactivePlanStatus.CANCELED);
         verify(messageRepository, never()).save(any());
         verify(pushService, never()).sendAfterCommit(any(), any(), any());
-        verify(lock).unlock(CONVERSATION_ID, HOLDER);
+        verify(lock).unlock(eq(CONVERSATION_ID), anyString());
     }
 }

@@ -6,6 +6,20 @@ from app.persona.chat_emotion import parse_chat_answer
 from app.persona.output_style import clean_persona_text
 
 
+@pytest.mark.parametrize('tail', ['", "emotion":"happy"}', '",\n "emotion" : "neutral"}', '", "emotion":'])
+def test_missing_opening_envelope_never_becomes_dialogue(tail):
+    raw = '발표 응원할게!' + tail
+    with pytest.raises(ValueError):
+        parse_chat_answer(raw)
+    with pytest.raises(ValueError):
+        parse_chat_answer(json.dumps({'text': raw, 'emotion': 'happy'}))
+
+
+def test_plain_dialogue_quotes_remain_valid():
+    raw = '발표 전에 “천천히 해도 괜찮아”라고 생각해 봐.'
+    assert parse_chat_answer(raw).text == raw
+
+
 @pytest.mark.parametrize('tail', ['\n{"oops":""}', '\n{ "opps" : "" }', '\n{"oops":""}\n{"oops":""}'])
 def test_screenshot_trailing_empty_artifact_is_removed(tail):
     text = '오늘은 감자랑 반숙 취향이 같다는 걸 알았네.'

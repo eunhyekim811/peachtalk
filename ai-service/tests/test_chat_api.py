@@ -481,6 +481,8 @@ def test_duplicate_dialogue_and_json_is_unwrapped_before_output_inspection(body,
     assert state.output_text == text
 
 @pytest.mark.parametrize('raw', [
+    '발표 응원할게!", "emotion":"happy"}',
+    '{"text":"발표 응원할게!\\\", \\\"emotion\\\":\\\"happy\\\"}","emotion":"happy"}',
     '반가워\n{"text":"다른 대사","emotion":"happy"}',
     '반가워\n{"text":"반가워","emotion":',
     '{"text":"{\\"text\\":\\"반가워\\",\\"emotion\\":\\"happy\\"}","emotion":"happy"}',
