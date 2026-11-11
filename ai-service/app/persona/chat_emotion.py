@@ -7,6 +7,9 @@ from app.persona.output_style import strip_output_artifact_tail
 
 EMOTIONS = frozenset({'neutral', 'happy', 'shy', 'worried', 'surprised'})
 
+# A missing opening text field must not turn the remaining metadata into dialogue.
+_ORPHAN_EMOTION = re.compile(r'"\s*,\s*"emotion"\s*:')
+
 CHAT_OUTPUT_RULES = """[이 API 호출의 최종 출력 형식]
 대화 내용·말투는 앞선 캐릭터 규칙을 그대로 따른다. 다만 이 API에서는 대사와 표정 정보를 분리해야 하므로
 최종 응답의 포장 형식은 아래 JSON 객체 하나로 한다. 코드 블록·앞뒤 설명은 붙이지 않는다.
@@ -60,9 +63,11 @@ def parse_chat_answer(raw: str) -> Answer:
     if payload is not None:
         if not isinstance(payload, dict) or not isinstance(payload.get('text'), str):
             raise ValueError('invalid_chat_envelope')
-        if re.search(r'\{\s*"(?:text|emotion)"\s*:', payload['text']):
+        if re.search(r'\{\s*"(?:text|emotion)"\s*:', payload['text']) or _ORPHAN_EMOTION.search(payload['text']):
             raise ValueError('nested_chat_envelope')
         emotion = payload.get('emotion')
         emotion = emotion if isinstance(emotion, str) and emotion in EMOTIONS else 'neutral'
         return Answer(text=payload['text'], emotion=emotion)
+    if _ORPHAN_EMOTION.search(text):
+        raise ValueError('incomplete_chat_envelope')
     return Answer(text=text, emotion='neutral')
