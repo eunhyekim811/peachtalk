@@ -1,6 +1,4 @@
-html,
-body,
-#root {
-  height: 100%;
+/* 화면 높이는 각 화면이 100vh(브라우저 창 높이)로 직접 잡는다 (AdminLayout, LoginPage) */
+body {
   margin: 0;
 }

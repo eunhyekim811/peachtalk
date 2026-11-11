@@ -58,8 +58,11 @@ src/
 ├── layout/
 │   ├── AdminLayout.tsx   # 왼쪽 메뉴 + 위쪽 바 + 가운데 화면
 │   └── menu.tsx          # 메뉴 목록
-└── pages/                # 화면
+├── format.ts             # 화면 표시용 변환 (시각을 한국 시간으로)
+└── pages/                # 화면. 캐릭터 목록(CharactersPage)·수정(CharacterEditPage)
 ```
+
+기능별 API 호출은 `api/` 아래에 파일을 하나씩 둔다 (예: `api/characters.ts`).
 
 화면을 추가할 때: `pages/`에 페이지를 만들고 → `App.tsx`에서 해당 경로의 `PreparingPage`를 바꾼다 (새 메뉴면 `layout/menu.tsx`에도 한 줄). API는 `api/client.ts`의 `api()`로 부른다.
 

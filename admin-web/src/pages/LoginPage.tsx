@@ -32,7 +32,7 @@ export function LoginPage() {
   }
 
   return (
-    <div style={{ minHeight: '100%', display: 'grid', placeItems: 'center', background: '#f5f5f5' }}>
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f5f5f5' }}>
       <Card style={{ width: 360 }}>
         <Typography.Title level={3} style={{ textAlign: 'center', marginTop: 0 }}>
           피치톡 관리자
