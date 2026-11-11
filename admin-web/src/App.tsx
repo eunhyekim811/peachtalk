@@ -8,6 +8,7 @@ import { AdminLayout } from './layout/AdminLayout'
 import { MENU } from './layout/menu'
 import { CharacterEditPage } from './pages/CharacterEditPage'
 import { CharactersPage } from './pages/CharactersPage'
+import { ConversationPage } from './pages/ConversationPage'
 import { LoginPage } from './pages/LoginPage'
 import { MemberDetailPage } from './pages/MemberDetailPage'
 import { MembersPage } from './pages/MembersPage'
@@ -38,6 +39,7 @@ const router = createBrowserRouter(
             // 메뉴에 없는 하위 화면
             { path: '/characters/:characterId', element: <CharacterEditPage /> },
             { path: '/members/:memberId', element: <MemberDetailPage /> },
+            { path: '/conversations/:conversationId', element: <ConversationPage /> },
           ],
         },
       ],

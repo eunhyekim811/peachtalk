@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { changeMemberStatus, getMember } from '../api/members'
 import type { MemberDetail } from '../api/members'
 import { formatDateTime } from '../format'
+import { MemberConversations } from './MemberConversations'
 import { MemberStatusTag } from './MemberStatusTag'
 
 export function MemberDetailPage() {
@@ -76,6 +77,8 @@ export function MemberDetailPage() {
           )}
         </Descriptions>
       </Card>
+
+      <MemberConversations memberId={member.id} />
 
       <Card title="이용 제한">
         {member.status === 'WITHDRAWN' ? (
