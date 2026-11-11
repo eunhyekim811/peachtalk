@@ -91,8 +91,11 @@ GROUP BY 1,2 ORDER BY waiting_since;
 
 \echo '=== 12) 큐 지표 한 줄 (S15P31C109-318): 밀린 작업 수, 가장 오래 기다린 작업의 나이(초), 경보 여부 ==='
 -- 밀린 작업 = registered·queued·retry·running. failed는 사람이 풀 때까지 멈춰 있는 것이라 따로 센다(11번에서 본다).
--- 경보 기준(제안): 밀린 작업 50건 이상 또는 가장 오래된 것이 600초(10분) 이상. 근거는 eval/results/worker-throughput-2026-11-10.md.
--- 50건은 워커 1개(시간당 약 1,200건)가 2.5분 걸려 비우는 양이다. 기준을 넘으면 워커가 멈췄거나 들어오는 양이 처리량을 넘은 것.
+-- 경보 기준(제안): 밀린 작업 50건 이상 또는 가장 오래된 것이 240초(4분) 이상.
+-- 240초는 "대화 20턴이 지나가는 시간"이다(-353, eval/results/memory-delay-budget-2026-11-11.md). 답변은 최근 20턴을 보므로
+-- 저장이 이보다 늦으면 그 말이 이력에서도 기억에서도 빠진 순간이 생긴다. -318의 처음 기준은 600초였다.
+-- 50건은 워커 1개(시간당 약 1,200건)가 2.5분 걸려 비우는 양이다(eval/results/worker-throughput-2026-11-10.md).
+-- 기준을 넘으면 워커가 멈췄거나, 들어오는 양이 처리량을 넘었거나, 답변 생성 실패로 registered에 멈춘 작업이 있는 것(회수 600초).
 SELECT count(*) FILTER (WHERE status <> 'failed') AS backlog,
        count(*) FILTER (WHERE status = 'registered') AS registered,
        count(*) FILTER (WHERE status = 'queued') AS queued,
@@ -101,7 +104,7 @@ SELECT count(*) FILTER (WHERE status <> 'failed') AS backlog,
        count(*) FILTER (WHERE status = 'failed') AS failed,
        coalesce(round(max(extract(epoch FROM now() - created_at)) FILTER (WHERE status <> 'failed')), 0) AS oldest_wait_s,
        CASE WHEN count(*) FILTER (WHERE status <> 'failed') >= 50
-              OR coalesce(max(extract(epoch FROM now() - created_at)) FILTER (WHERE status <> 'failed'), 0) >= 600
+              OR coalesce(max(extract(epoch FROM now() - created_at)) FILTER (WHERE status <> 'failed'), 0) >= 240
             THEN 'ALERT' ELSE 'ok' END AS alert
 FROM ai.memory_jobs WHERE status <> 'done';
 
@@ -113,3 +116,12 @@ SELECT date_trunc('hour', created_at) AS hour, count(*) AS jobs,
              FILTER (WHERE status = 'done')::numeric, 1) AS median_s,
        round(max(extract(epoch FROM updated_at - created_at)) FILTER (WHERE status = 'done')::numeric, 1) AS max_s
 FROM ai.memory_jobs WHERE created_at > now() - interval '24 hours' GROUP BY 1 ORDER BY 1 DESC;
+
+\echo '=== 12c) 최근 7일 날짜별 저장 지연 (S15P31C109-353): 등록→완료가 한도 240초를 넘은 작업 수 ==='
+-- over_240s가 0이 아니면 그 날 "20턴 안에 저장"을 못 지켰을 수 있다. max_s가 600 근처면 답변 생성 실패로 registered에
+-- 멈췄다가 회수된 것이다. 실제로 20턴이 먼저 지나갔는지는 eval/sql/turn-pace-check.sql E번으로 본다.
+SELECT (created_at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS done_jobs,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM updated_at - created_at))::numeric, 1) AS median_s,
+       round(max(extract(epoch FROM updated_at - created_at))::numeric, 1) AS max_s,
+       count(*) FILTER (WHERE updated_at - created_at > interval '240 seconds') AS over_240s
+FROM ai.memory_jobs WHERE status = 'done' AND created_at > now() - interval '7 days' GROUP BY 1 ORDER BY 1 DESC;
