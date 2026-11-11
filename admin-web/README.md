@@ -73,4 +73,4 @@ src/
 
 - 기준 경로는 `/admin/` (`vite.config.ts`의 `base`). 빌드 결과는 `dist/`.
 - 화면 주소(`/admin/members` 등)는 브라우저 안에서만 바뀌므로, 서버는 `/admin/` 아래에서 파일이 없는 주소를 `index.html`로 돌려줘야 새로고침해도 열린다.
-- 인프라 전달 자료는 S15P31C109-338에서 정리한다.
+- 서버에 올릴 때 필요한 것(빌드·nginx 요구·정상 판정)은 [배포 인수 자료](docs/deploy-handoff.md)에 있다.
