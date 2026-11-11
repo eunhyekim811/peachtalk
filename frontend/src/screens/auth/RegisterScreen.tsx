@@ -8,9 +8,7 @@ import {
   TouchableOpacity,
   ScrollView,
   Linking,
-  Platform,
 } from 'react-native';
-import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { colors } from '../../theme/colors';
@@ -20,12 +18,11 @@ import { Icon } from '../../components/common/Icon';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { FieldError } from '../../components/common/FieldError';
 import { AppHeader } from '../../components/common/AppHeader';
+import { BirthdayPickerDialog } from '../../components/common/BirthdayPickerDialog';
 import { REGISTRATION_TERMS } from '../../services/apiConfig';
 import { ApiError } from '../../services/apiClient';
 import {
   AUTH_LIMITS,
-  BIRTHDAY_MIN_DATE,
-  toDateString,
   validateAgreements,
   validateBirthday,
   validateEmail,
@@ -33,15 +30,7 @@ import {
   validatePasswordConfirm,
   validateSignupPassword,
 } from '../../utils/authValidation';
-
-// 달력이 돌려주는 Date는 기기 시간대 기준이므로 연·월·일도 기기 시간대로 꺼낸다 (toDateString도 같음).
-const fromDateString = (value: string) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
-};
-
-const BIRTHDAY_MIN = fromDateString(BIRTHDAY_MIN_DATE)!;
-const BIRTHDAY_DEFAULT = new Date(2000, 0, 1);
+import { parseDate } from '../../utils/birthdayCalendar';
 
 // 칸 아래 오류는 그 칸에 한 번이라도 입력한 뒤부터 보여 준다 (S15P31C109-300)
 type Field = 'name' | 'email' | 'password' | 'passwordConfirm';
@@ -54,6 +43,9 @@ export const RegisterScreen: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  // 비밀번호 보기/숨기기는 두 칸을 따로 켜고 끈다 (S15P31C109-352)
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
   const [birthday, setBirthday] = useState('');
   const [showBirthdayPicker, setShowBirthdayPicker] = useState(false);
   const [agreements, setAgreements] = useState([false, false]);
@@ -109,15 +101,12 @@ export const RegisterScreen: React.FC = () => {
     passwordConfirm: touched.passwordConfirm ? errors.passwordConfirm : '',
   };
 
-  // 생일은 오늘 이전 날짜만 고를 수 있다 (서버 규칙과 같음).
-  const now = new Date();
-  const birthdayMax = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const selectedBirthday = fromDateString(birthday);
+  // 생일은 앱 테마의 생일 고르기 창으로 고른다 (S15P31C109-352). 범위(1900-01-01 ~ 어제)는 창이 서버 규칙대로 막는다
+  const selectedBirthday = parseDate(birthday);
 
-  const handleBirthdayChange = (event: DateTimePickerEvent, date?: Date) => {
-    // Android 달력은 날짜를 고르거나 닫으면 바로 사라지는 대화상자라 상태도 함께 닫는다.
-    if (Platform.OS === 'android') setShowBirthdayPicker(false);
-    if (event.type === 'set' && date) setBirthday(toDateString(date));
+  const handleBirthdaySelect = (value: string) => {
+    setBirthday(value);
+    setShowBirthdayPicker(false);
   };
 
   const toggleAgreement = (index: number) =>
@@ -217,10 +206,21 @@ export const RegisterScreen: React.FC = () => {
               placeholderTextColor={colors.textMuted}
               value={password}
               onChangeText={handlePasswordChange}
-              secureTextEntry
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
               maxLength={AUTH_LIMITS.passwordMax}
               accessibilityLabel="비밀번호 입력"
             />
+            <TouchableOpacity
+              onPress={() => setShowPassword((previous) => !previous)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+              disabled={isLoading}
+            >
+              <Icon name={showPassword ? 'eye-off' : 'eye'} size={22} color={colors.textMuted} />
+            </TouchableOpacity>
           </View>
           <FieldError message={shown.password} />
 
@@ -233,10 +233,21 @@ export const RegisterScreen: React.FC = () => {
               placeholderTextColor={colors.textMuted}
               value={passwordConfirm}
               onChangeText={handlePasswordConfirmChange}
-              secureTextEntry
+              secureTextEntry={!showPasswordConfirm}
+              autoCapitalize="none"
+              autoCorrect={false}
               maxLength={AUTH_LIMITS.passwordMax}
               accessibilityLabel="비밀번호 확인 입력"
             />
+            <TouchableOpacity
+              onPress={() => setShowPasswordConfirm((previous) => !previous)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPasswordConfirm ? '비밀번호 확인 숨기기' : '비밀번호 확인 보기'}
+              disabled={isLoading}
+            >
+              <Icon name={showPasswordConfirm ? 'eye-off' : 'eye'} size={22} color={colors.textMuted} />
+            </TouchableOpacity>
           </View>
           <FieldError message={shown.passwordConfirm} />
 
@@ -246,35 +257,22 @@ export const RegisterScreen: React.FC = () => {
             accessibilityRole="button"
             accessibilityLabel={selectedBirthday ? `생일 ${birthday}, 눌러서 변경` : '생일 선택'}
             disabled={isLoading}
-            onPress={() => setShowBirthdayPicker((open) => Platform.OS === 'ios' ? !open : true)}
+            onPress={() => setShowBirthdayPicker(true)}
           >
             <Icon name="calendar" size={18} color={colors.textSecondary} />
             <Text style={[styles.dateText, !selectedBirthday && styles.datePlaceholder]}>
               {selectedBirthday
-                ? `${selectedBirthday.getFullYear()}년 ${selectedBirthday.getMonth() + 1}월 ${selectedBirthday.getDate()}일`
+                ? `${selectedBirthday.year}년 ${selectedBirthday.month}월 ${selectedBirthday.day}일`
                 : '생일을 선택해주세요'}
             </Text>
             <Icon name="chevron-down" size={18} color={colors.textMuted} />
           </TouchableOpacity>
-          {showBirthdayPicker && (
-            <View style={Platform.OS === 'ios' ? styles.iosPickerContainer : undefined}>
-              <DateTimePicker
-                mode="date"
-                display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
-                value={selectedBirthday ?? BIRTHDAY_DEFAULT}
-                minimumDate={BIRTHDAY_MIN}
-                maximumDate={birthdayMax}
-                locale="ko-KR"
-                accentColor={colors.peachPrimary}
-                onChange={handleBirthdayChange}
-              />
-              {Platform.OS === 'ios' && (
-                <TouchableOpacity style={styles.iosPickerDone} onPress={() => setShowBirthdayPicker(false)}>
-                  <Text style={styles.termsLink}>완료</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
+          <BirthdayPickerDialog
+            visible={showBirthdayPicker}
+            value={birthday}
+            onSelect={handleBirthdaySelect}
+            onCancel={() => setShowBirthdayPicker(false)}
+          />
 
           <Text style={styles.inputLabel}>약관 동의</Text>
           {REGISTRATION_TERMS.map((term, index) => {
@@ -381,6 +379,14 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginLeft: spacing.sm,
   },
+  // 눈 아이콘은 누르기 쉽게 44×44로 두고, 칸 오른쪽 여백만큼 당겨 끝에 맞춘다 (로그인 화면과 같은 크기)
+  eyeButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -spacing.sm,
+  },
   dateText: {
     flex: 1,
     fontSize: fontSize.base,
@@ -389,19 +395,6 @@ const styles = StyleSheet.create({
   },
   datePlaceholder: {
     color: colors.textMuted,
-  },
-  iosPickerContainer: {
-    marginTop: spacing.sm,
-    backgroundColor: colors.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    paddingBottom: spacing.sm,
-  },
-  iosPickerDone: {
-    alignSelf: 'flex-end',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
   },
   termsRow: {
     flexDirection: 'row',
