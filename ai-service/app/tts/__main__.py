@@ -2,24 +2,28 @@
 
 import argparse
 import asyncio
-import os
 from pathlib import Path
 
 import httpx
 
+from app.core.config import get_settings
+from app.tts.config import get_tts_settings
 from app.tts.pipeline import TtsError, synthesize
 
 
 async def _run(args):
+    # 서버(/tts)와 같은 설정을 읽는다: .env 또는 프로세스 환경변수(환경변수가 우선)
+    settings = get_tts_settings()
+    gms_key = get_settings().gms_api_key
     async with httpx.AsyncClient() as client:
         wav = await synthesize(
             args.text, args.voice_id,
-            gms_url=os.getenv("TTS_GMS_URL", ""),
-            gms_key=os.getenv("GMS_API_KEY", ""),
-            gms_model=os.getenv("TTS_GMS_MODEL", ""),
-            gms_voice=os.getenv("TTS_GMS_VOICE", ""),
-            runpod_url=os.getenv("TTS_RUNPOD_URL", ""),
-            runpod_token=os.getenv("TTS_RUNPOD_TOKEN", ""),
+            gms_url=settings.tts_gms_url,
+            gms_key=gms_key.get_secret_value() if gms_key else "",
+            gms_model=settings.tts_gms_model,
+            gms_voice=settings.tts_gms_voice,
+            runpod_url=settings.tts_runpod_url,
+            runpod_token=settings.runpod_token,
             client=client,
             emotion=args.emotion,
         )
