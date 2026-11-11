@@ -1,5 +1,7 @@
 import json
 import io
+import os
+import stat
 import tarfile
 from pathlib import Path
 import tempfile
@@ -138,6 +140,27 @@ class AdminDeploymentTest(unittest.TestCase):
         self.assertEqual(build, '42')
         deploy.restore_artifact(copied / build / '.ci-state', destination, self.sha, build)
         self.assertEqual(deploy.inventory(destination), self.manifest['files'])
+
+    def test_restored_artifact_publishes_with_nginx_readable_permissions(self):
+        incoming, destination = self.artifact()
+        previous_umask = os.umask(0o077)
+        try:
+            manifest = deploy.restore_artifact(incoming, destination, self.sha, '42')
+            self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o700)
+
+            def check_permissions(*_):
+                release = (self.web / 'admin').resolve()
+                for path in [release, *release.rglob('*')]:
+                    if path.name == 'deployment.json':
+                        continue  # Internal deployment metadata is not a web asset.
+                    expected = 0o755 if path.is_dir() else 0o644
+                    self.assertEqual(stat.S_IMODE(path.stat().st_mode), expected, str(path))
+
+            with patch.object(deploy, 'DIST', destination):
+                result = deploy.publish(manifest, self.web, lambda: self.sha, check_permissions)
+            self.assertEqual(result['result'], 'DEPLOY_PASSED')
+        finally:
+            os.umask(previous_umask)
 
     def test_copy_build_directory_rejects_ambiguous_or_invalid_source(self):
         for names in [[], ['42', '43'], ['null'], ['../invalid'], ['0']]:

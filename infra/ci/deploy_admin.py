@@ -241,8 +241,10 @@ def publish(manifest, root, current_head, check):
         journal.unlink()
         previous = rollback
     release = Path(tempfile.mkdtemp(prefix='admin-' + sha[:12] + '-', dir=releases))
-    release.chmod(0o755)
     shutil.copytree(DIST, release, dirs_exist_ok=True)
+    # copytree copies the source directory mode too (restored artifacts may be 0700).
+    # Normalize after copying so nginx can traverse the release root.
+    release.chmod(0o755)
     # Keep old hashed assets for browsers still running the preceding HTML.
     for old in (previous / 'assets').rglob('*'):
         if old.is_symlink():
