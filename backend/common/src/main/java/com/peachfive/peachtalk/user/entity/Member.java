@@ -161,6 +161,26 @@ public class Member {
         }
     }
 
+    // 관리자의 이용 제한·해제 (S15P31C109-340). 탈퇴 회원은 상태를 바꿀 수 없다
+    // 누구를 제한할 수 있는지(관리자 계정 제외 등)는 호출하는 쪽(AdminMemberService)이 먼저 확인한다
+    // 제한하면 로그인이 막히고(AuthService), 이미 받은 토큰도 기능마다 403으로 막힌다(MemberAccessChecker)
+    public void suspend() {
+        requireNotWithdrawn();
+        this.status = MemberStatus.SUSPENDED;
+    }
+
+    public void liftSuspension() {
+        requireNotWithdrawn();
+        this.status = MemberStatus.ACTIVE;
+    }
+
+    private void requireNotWithdrawn() {
+        if (isWithdrawn()) {
+            // 서비스가 탈퇴 회원을 먼저 409로 걸러 내므로 여기까지 오면 코드 오류다
+            throw new IllegalStateException("탈퇴한 회원의 상태는 바꿀 수 없습니다. memberId=" + id);
+        }
+    }
+
     public boolean isSuspended() {
         return status == MemberStatus.SUSPENDED;
     }
