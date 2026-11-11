@@ -1,16 +1,15 @@
 import { Text } from '../../components/common/AppText';
 import { KeyboardScreen } from '../../components/common/KeyboardScreen';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   TextInput,
   StyleSheet,
   TouchableOpacity,
-  Modal,
   ScrollView,
 } from 'react-native';
 import { useApp } from '../../state/AppContext';
-import { useNavigation } from '../../navigation/NavigationContext';
+import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -23,6 +22,7 @@ import { AUTH_LIMITS, validateEmail, validateLoginPassword } from '../../utils/a
 export const LoginScreen: React.FC = () => {
   const { login } = useApp();
   const navigation = useNavigation();
+  const route = useRoute<{ email?: string } | undefined>();
   const passwordInput = useRef<TextInput>(null);
   const isSubmitting = useRef(false);
 
@@ -32,9 +32,24 @@ export const LoginScreen: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   // 로그인 실패(401 등) 같은 서버 오류는 칸이 아니라 버튼 위에 보여 준다
   const [errorMessage, setErrorMessage] = useState('');
-  const [showPasswordHelp, setShowPasswordHelp] = useState(false);
   // 칸 아래 오류는 그 칸에 한 번이라도 입력한 뒤부터 보여 준다 (S15P31C109-300)
   const [touched, setTouched] = useState({ email: false, password: false });
+
+  // 비밀번호 재설정을 마치고 돌아오면 그 이메일을 채우고 비밀번호 칸은 비운다 (S15P31C109-344)
+  const returnedEmail = route.params?.email;
+  useEffect(() => {
+    if (!returnedEmail) return;
+    setEmail(returnedEmail);
+    setPassword('');
+    setErrorMessage('');
+    setTouched({ email: true, password: false });
+  }, [returnedEmail]);
+
+  // 비밀번호 찾기: 입력해 둔 이메일을 넘겨 재설정 화면을 연다 (S15P31C109-344)
+  const openPasswordReset = () => {
+    const typed = email.trim();
+    navigation.navigate('PasswordResetRequest', typed ? { email: typed } : undefined);
+  };
 
   // 이메일은 가입과 같은 규칙, 비밀번호는 비어 있는지만 본다 (서버 LoginRequest와 같음)
   const errors = { email: validateEmail(email), password: validateLoginPassword(password) };
@@ -151,7 +166,7 @@ export const LoginScreen: React.FC = () => {
 
             <TouchableOpacity
               style={styles.forgotPassword}
-              onPress={() => setShowPasswordHelp(true)}
+              onPress={openPasswordReset}
               accessibilityRole="button"
               disabled={isLoading}
             >
@@ -197,21 +212,6 @@ export const LoginScreen: React.FC = () => {
           <AuthCopyright />
         </View>
       </ScrollView>
-
-      <Modal
-        visible={showPasswordHelp}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowPasswordHelp(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.helpCard} accessibilityViewIsModal>
-            <Text style={styles.helpTitle} accessibilityRole="header">비밀번호 찾기</Text>
-            <Text style={styles.helpMessage}>비밀번호 재설정은 준비 중이에요.</Text>
-            <PrimaryButton title="확인" onPress={() => setShowPasswordHelp(false)} />
-          </View>
-        </View>
-      </Modal>
     </KeyboardScreen>
   );
 };
@@ -278,10 +278,6 @@ const styles = StyleSheet.create({
   previewButton: { minHeight: 44, marginTop: spacing.sm },
   footer: { paddingTop: spacing.xxxl },
   privacyLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
-  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xxl, backgroundColor: 'rgba(16, 36, 64, 0.3)' },
-  helpCard: { width: '100%', maxWidth: 340, backgroundColor: colors.background, borderRadius: 20, padding: spacing.xxl },
-  helpTitle: { color: colors.textPrimary, fontSize: fontSize.title, fontWeight: fontWeight.bold, marginBottom: spacing.md },
-  helpMessage: { color: colors.textSecondary, fontSize: fontSize.base, lineHeight: 24, marginBottom: spacing.xl },
 });
 
 export default LoginScreen;

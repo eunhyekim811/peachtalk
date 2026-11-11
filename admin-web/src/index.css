@@ -1,6 +1,20 @@
-html,
-body,
-#root {
-  height: 100%;
+/* 화면 높이는 각 화면이 100vh(브라우저 창 높이)로 직접 잡는다 (AdminLayout, LoginPage) */
+body {
   margin: 0;
+}
+
+/* 가로 막대 그래프 (HorizontalBars): 마우스를 올리거나 키보드로 고른 줄의 막대를 살짝 밝게 해 반응을 보여 준다 */
+.hbar-row {
+  border-radius: 4px;
+  outline: none;
+}
+
+.hbar-row:hover .hbar-bar,
+.hbar-row:focus-visible .hbar-bar {
+  filter: brightness(1.15);
+}
+
+.hbar-row:focus-visible {
+  outline: 2px solid #86b6ef;
+  outline-offset: 2px;
 }

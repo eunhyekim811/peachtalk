@@ -15,7 +15,9 @@ export function AdminLayout() {
   const selected = MENU.find((entry) => location.pathname.startsWith(entry.path))
 
   return (
-    <Layout style={{ minHeight: '100%' }}>
+    // 100vh = 브라우저 창 높이. '100%'는 바깥 요소 높이를 따라가는데,
+    // Ant Design의 App이 중간에 높이 없는 요소를 하나 끼워 넣어 화면이 내용 높이까지만 그려졌다 (339)
+    <Layout style={{ minHeight: '100vh' }}>
       <Sider breakpoint="lg" collapsedWidth={0}>
         <div style={{ padding: '16px 24px' }}>
           <Typography.Text strong style={{ color: '#fff', fontSize: 16 }}>

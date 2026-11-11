@@ -19,6 +19,9 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 const screenTopBackgrounds: Record<string, string> = {
   Login: 'transparent',
   Register: colors.background,
+  // 비밀번호 재설정 (S15P31C109-344). 회원가입 화면과 같은 배경
+  PasswordResetRequest: colors.background,
+  PasswordResetConfirm: colors.background,
   MainTabs: colors.background,
   CharactersTab: colors.background,
   CharacterList: colors.background,

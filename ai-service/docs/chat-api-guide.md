@@ -138,3 +138,17 @@ API 테스트는 가짜 검사기·기억 호출과 httpx.MockTransport를 쓴�
 추가 대조·수정과 현재 검증 범위는 [chat-contract-review.md](chat-contract-review.md)에 기록했다.
 
 이후 캐릭터 답변 감정과 시네마 표정 연결을 추가했다. 최신 검사 결과는 [chat-emotion-handoff.md](chat-emotion-handoff.md)에 별도로 남겼다.
+
+## 선제발화 생성 정책 · 305번
+
+팀 합의에 따라 FastAPI POST /proactive는 장기기억이나 대화 이력이 없어도 캐릭터에 맞는 일상 질문을 생성한다.
+할 말이 없다는 이유로 SKIP을 반환하지 않는다. 모델이 SKIP을 생성하면 MESSAGE를 한 번 더 요청하고,
+다시 SKIP이면 기존 502 PERSONA_UPSTREAM_ERROR 계약으로 처리한다.
+
+기억이 처리 중이거나 조회할 수 없으면 기억과 이력을 비워 일상 대화를 만든다.
+SCHEDULE의 대상 일정이 취소되었거나 확인되지 않으면 일정 언급 없이 일상 대화를 만든다.
+사용자의 과거 사실과 근황은 추측하지 않는다. 출력 검사에서 차단되면 기존 BLOCKED 응답을 반환한다.
+생성한 선제발화를 memory_jobs에 등록하지 않는다.
+
+기존 기억 모듈 계약과 배치 문서에 남아 있는 SKIP 처리 설명은 이 생성 정책과 차이가 있다.
+기억 모듈의 조회 결과 형식과 배치의 기존 SKIP 수신 호환성은 그대로 사용한다.

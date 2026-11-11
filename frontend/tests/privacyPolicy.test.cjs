@@ -31,12 +31,12 @@ function load(relative, overrides = {}) {
     '../../services/apiConfig': { REGISTRATION_TERMS: [] },
     '../../services/apiClient': services.load('src/services/apiClient.ts'),
     '../../utils/authValidation': services.load('src/utils/authValidation.ts'),
-    '@react-native-community/datetimepicker': { default: 'DateTimePicker' },
+    '../../utils/birthdayCalendar': services.load('src/utils/birthdayCalendar.ts'),
   };
   for (const theme of ['colors', 'spacing', 'typography']) {
     imports['../../theme/' + theme] = services.load('src/theme/' + theme + '.ts');
   }
-  for (const component of ['AppHeader', 'KeyboardScreen', 'Icon', 'PrimaryButton', 'FieldError']) {
+  for (const component of ['AppHeader', 'KeyboardScreen', 'Icon', 'PrimaryButton', 'FieldError', 'BirthdayPickerDialog']) {
     imports['../../components/common/' + component] = { [component]: component };
   }
   imports['../../components/common/AppText'] = { Text: 'Text' };
@@ -119,7 +119,7 @@ test('contents scroll to measured topics and external link failures show a notic
 
 function registration(privacyUrl, privacyVersion) {
   let index = 0;
-  const values = ['사용자', 'member@example.test', 'Password1', 'Password1', '2000-01-01', false, [true, true]];
+  const values = ['사용자', 'member@example.test', 'Password1', 'Password1', false, false, '2000-01-01', false, [true, true]];
   const navigated = [], opened = [];
   let registered = 0;
   const { RegisterScreen } = load('src/screens/auth/RegisterScreen.tsx', {

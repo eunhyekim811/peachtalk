@@ -1,0 +1,47 @@
+package com.peachfive.peachtalk.admin.controller;
+
+import com.peachfive.peachtalk.admin.dto.AdminCharacterDetailResponse;
+import com.peachfive.peachtalk.admin.dto.AdminCharacterSummaryResponse;
+import com.peachfive.peachtalk.admin.dto.AdminCharacterUpdateRequest;
+import com.peachfive.peachtalk.admin.service.AdminCharacterService;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 관리자 캐릭터 관리 (S15P31C109-339). /api/admin/characters (context-path /api)
+ * /admin/ 으로 시작하는 경로라 자동으로 관리자 전용이다 (SecurityConfig.ADMIN_PATH_PATTERN, 329).
+ * 앱이 쓰는 공개 조회는 CharacterController(/api/characters)에 그대로 있다.
+ * 신규 등록·삭제·이미지 업로드는 아직 없다.
+ */
+@RestController
+@RequestMapping("/admin/characters")
+public class AdminCharacterController {
+
+    private final AdminCharacterService adminCharacterService;
+
+    public AdminCharacterController(AdminCharacterService adminCharacterService) {
+        this.adminCharacterService = adminCharacterService;
+    }
+
+    @GetMapping
+    public List<AdminCharacterSummaryResponse> getCharacters() {
+        return adminCharacterService.getCharacters();
+    }
+
+    @GetMapping("/{characterId}")
+    public AdminCharacterDetailResponse getCharacter(@PathVariable Long characterId) {
+        return adminCharacterService.getCharacter(characterId);
+    }
+
+    @PatchMapping("/{characterId}")
+    public AdminCharacterDetailResponse updateCharacter(@PathVariable Long characterId,
+                                                        @Valid @RequestBody AdminCharacterUpdateRequest request) {
+        return adminCharacterService.update(characterId, request);
+    }
+}

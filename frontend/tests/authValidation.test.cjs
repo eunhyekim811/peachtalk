@@ -187,3 +187,25 @@ test('글자 수 제한 값은 서버와 같다', () => {
   });
   assert.equal(v.BIRTHDAY_MIN_DATE, '1900-01-01');
 });
+
+test('비밀번호 재설정 인증 코드: 앞뒤 공백을 지우고 숫자 6자리 (S15P31C109-344)', () => {
+  const empty = '인증 코드를 입력해 주세요.';
+  const format = '인증 코드는 숫자 6자리로 입력해 주세요.';
+  assert.equal(v.validateResetCode(''), empty);
+  assert.equal(v.validateResetCode('   '), empty);
+  assert.equal(v.validateResetCode('123456'), '');
+  assert.equal(v.validateResetCode('012345'), '');      // 0으로 시작해도 된다
+  assert.equal(v.validateResetCode(' 123456 '), '');    // 앞뒤 공백은 지우고 보낸다
+  assert.equal(v.validateResetCode('12345'), format);
+  assert.equal(v.validateResetCode('1234567'), format);
+  assert.equal(v.validateResetCode('12a456'), format);
+  assert.equal(v.validateResetCode('123 456'), format);
+  assert.equal(v.validateResetCode('１２３４５６'), format); // 전각 숫자: 서버 \d도 통과하지 않는다
+  assert.equal(v.RESET_CODE_LENGTH, 6);
+});
+
+test('재설정 새 비밀번호는 가입과 같은 규칙을 쓴다', () => {
+  assert.equal(v.validateSignupPassword('onlyletters'), '비밀번호는 영문과 숫자를 포함해 8자 이상으로 입력해 주세요.');
+  assert.equal(v.validateSignupPassword('peach5678'), '');
+  assert.equal(v.validatePasswordConfirm('peach5678', 'peach5679'), '비밀번호가 일치하지 않습니다.');
+});

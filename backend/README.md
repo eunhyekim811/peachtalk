@@ -1,6 +1,6 @@
 # 피치톡 메인 API 서버 (backend)
 
-Spring Boot 메인 API 서버. 회원·인증, 채팅, 구독·결제를 담당하고(관리자 API는 예정) PostgreSQL `public` 스키마를 읽고 쓴다.
+Spring Boot 메인 API 서버. 회원·인증, 채팅, 구독·결제, 관리자 API(캐릭터 관리부터. 나머지는 에픽 S15P31C109-335에서 추가)를 담당하고 PostgreSQL `public` 스키마를 읽고 쓴다.
 선제발화 배치 서버(`batch/`)도 이 폴더에 있다 (아래 "배치 서버").
 전체 구성은 [docs/architecture/architecture_latest.md](../docs/architecture/architecture_latest.md) 참고.
 
@@ -103,7 +103,7 @@ com.peachfive.peachtalk
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
 ├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
-└── admin/           관리자 API (오양호, 예정). 주소는 /admin/...로 시작 (아래 "관리자 API")   ...
+└── admin/           관리자 API (오양호). 주소는 /admin/...로 시작 (아래 "관리자 API"). 엔티티·저장소는 각 기능 패키지 것을 쓰고 여기에는 controller·service·dto와 관리자 전용 조회 저장소(repository)만 둔다
 ```
 
 각 기능 패키지 안은 아래 다섯 하위 패키지로 나누고, 처음엔 필요한 것만 만들고 파일이 생길 때 추가한다. 기능 전용 설정·예외가 필요하면 `config`·`exception`을 더 둔다 (`subscription/` 참고).
@@ -146,6 +146,75 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 ```
 
 바꾼 뒤에는 **다시 로그인**해야 한다. 이미 받은 토큰에는 MEMBER가 남아 있어 관리자 API가 403이다. 권한을 회수할 때는 `role = 'MEMBER'`로 바꾸면 기존 토큰으로도 바로 막힌다.
+
+**만든 API** (화면은 `admin-web/`. 응답 ID는 숫자다. 앱용 API처럼 문자열로 바꾸지 않는다)
+
+| API | 설명 |
+| --- | --- |
+| `GET /api/admin/characters` | 캐릭터 목록. 긴 본문(상세 소개·페르소나)은 빼고 음성 ID·페르소나 버전·선제발화 간격을 준다 (339) |
+| `GET /api/admin/characters/{id}` | 캐릭터 상세. 앱용 조회와 달리 페르소나·음성 ID·선제발화 간격까지 준다 |
+| `PATCH /api/admin/characters/{id}` | 캐릭터 수정. 아래 규칙 |
+| `GET /api/admin/members` | 회원 목록 (340). `keyword`(이메일·닉네임에 들어 있는 글자)·`status`·`page`(0부터)·`size`(1~100, 기본 20). 최근 가입 순. 응답 `{ items, page, size, totalElements }` |
+| `GET /api/admin/members/{id}` | 회원 상세. 프로필·상태·현재 플랜·알림 설정·탈퇴 정보. 비밀번호 해시는 주지 않는다 |
+| `PATCH /api/admin/members/{id}/status` | 이용 제한·해제. `{ "status": "SUSPENDED" \| "ACTIVE" }`. 아래 규칙 |
+| `GET /api/admin/members/{id}/conversations` | 회원의 대화방 목록 (341). 캐릭터·메시지 수·마지막 대화 시각. 최근에 대화한 방이 먼저 |
+| `GET /api/admin/conversations/{id}/messages` | 대화방의 메시지. `page`(0부터, 0이 가장 최근)·`size`(1~100, 기본 50). 최신 메시지가 먼저. 응답 `{ conversation, items, page, size, totalElements }` |
+| `GET /api/admin/subscriptions` | 유료 구독 계약 목록 (342). `status`(없으면 이용 중인 계약만: `ACTIVE` + `CANCEL_SCHEDULED`. `ENDED`로 끝난 계약도 조회)·`page`·`size`(1~100, 기본 20). 최근 시작 순. 응답 `{ items, page, size, totalElements }` |
+| `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`) 포함 |
+| `GET /api/admin/dashboard` | 서비스 이용 현황 숫자 (343). 회원·구독·매출·오늘 대화·캐릭터별·선제발화·음성. 아래 규칙 |
+
+캐릭터 수정 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterApiTest`)
+
+- **보낸 값만 바꾼다** (JSON에 없거나 null이면 그대로). 고칠 수 있는 값: `name`·`nameEn`·`shortBio`·`bio`·`initialMessage`·`channelPreviewText`·`themeColor`·`avatarBgColor`·`personaProfile`·`voiceId`·`proactiveMinHours`·`proactiveMaxHours`. `code`·그룹·프로필 이미지는 고치지 않는다.
+- `channelPreviewText`·`voiceId`는 **빈 문자열을 보내면 지운다**(NULL). 나머지 글자 값은 빈 문자열·공백만 보내면 400 `VALIDATION_FAILED`.
+- `personaProfile`의 **내용이 실제로 바뀔 때만** `persona_version`을 1 올린다. 수정 화면이 폼 전체를 보내 같은 본문이 다시 와도 버전은 그대로다.
+- 선제발화 간격은 1시간 이상, 최대 ≥ 최소. 하나만 보내도 저장된 나머지 값과 합쳐 확인한다 (어기면 400).
+- 바뀐 값은 다음 요청부터 쓰인다: 앱 조회, 대화 요청의 페르소나(요청마다 DB에서 읽음), 배치 스캔의 N~M. `initialMessage`는 새로 만들어지는 대화방부터 적용된다.
+- 두 관리자가 같은 캐릭터를 동시에 고치면 나중에 저장한 값이 남는다 (충돌 확인 없음).
+
+회원 이용 제한 규칙 (`AdminMemberService`, 테스트 `AdminMemberApiTest`)
+
+- 관리자가 고를 수 있는 상태는 `ACTIVE`(해제)·`SUSPENDED`(이용 제한)뿐이다. `WITHDRAWN`을 보내면 400 `VALIDATION_FAILED` (탈퇴는 회원 본인만 한다).
+- 탈퇴한 회원은 상태를 바꿀 수 없고, 관리자 계정(자기 자신 포함)은 이용 제한할 수 없다 → 409 `MEMBER_STATUS_NOT_CHANGEABLE` (이유는 `message`). 관리자를 제한하려면 먼저 `role`을 `MEMBER`로 되돌린다.
+- 이미 그 상태면 그대로 200이다.
+- 제한의 효과는 새로 만들지 않고 기존 장치가 맡는다: 로그인 차단(`AuthService`), 받아 둔 Access Token은 기능마다 403 `MEMBER_SUSPENDED`(`MemberAccessChecker`), 재발급 때 Refresh Token 삭제, 선제발화 스캔·자동 결제 대상 제외. 그래서 제한하면 다음 요청부터 바로 막힌다.
+- 제한 사유·제한한 관리자·시각은 저장하지 않는다 (`members`에 그런 컬럼이 없다). 제한 전에 이미 잡혀 있던 선제발화 계획(PLANNED)은 취소하지 않아 한 번은 나갈 수 있다.
+- 회원 목록 검색은 `admin/repository/AdminMemberSearchRepository`(조건을 코드로 조립하는 Specification). 검색어의 `%`·`_`는 글자 그대로 찾는다. 회원 기능의 `MemberRepository`는 건드리지 않았다.
+
+대화 조회 규칙 (`AdminConversationService`, 테스트 `AdminConversationApiTest`)
+
+- **읽기 전용**이다. GET만 있고 메시지 수정·삭제 API는 만들지 않았다. 관리자가 읽어도 회원의 읽은 위치(`last_read_message_id`)는 바뀌지 않는다.
+- 앱 응답과 달리 **차단된 메시지(`status = BLOCKED`)도 본문과 함께** 내보낸다. 메시지 수에도 포함한다.
+- 메시지마다 `emotion`(캐릭터 답변의 표정)과 `proactive`(선제발화로 보낸 메시지인지. `proactive_plans.sent_message_id`로 판단)를 준다.
+- `public` 스키마의 대화 원문만 본다. 장기기억(`ai` 스키마)은 읽지 않는다.
+- 채팅 기능의 `MessageRepository`는 "차단 메시지 제외·커서 방식"이라 관리자 화면(전부 보기·쪽 번호)과 맞지 않아 `admin/repository/AdminConversationQueryRepository`를 따로 뒀다. 대화방별 메시지 수·마지막 시각은 대화방마다 따로 세지 않고 한 번에 센다.
+
+구독·결제 현황 규칙 (`AdminSubscriptionService`, 테스트 `AdminSubscriptionApiTest`)
+
+- **읽기 전용**이다. GET만 있고 환불·해지·플랜 변경 API는 만들지 않았다.
+- "유료 구독" 한 건 = 자동 갱신 계약(`auto_renewals`) 한 행이다. `currentPeriodEnd`는 다음 결제 시각(해지 예약이면 이용이 끝나는 시각), `endType`은 끝난 이유다.
+- 결제는 승인된 것만이 아니라 주문만 만든 것(`READY`)·실패·취소까지 보여 준다 (앱의 내 결제 내역은 승인된 결제만).
+- **빌링키와 그 ID, PG 거래 키(`providerPaymentKey`), 카드 정보(카드사·가린 번호)는 응답에 넣지 않는다.**
+- 회원 이메일·닉네임은 그 쪽에 나온 회원을 한 번에 읽어 붙인다 (행마다 따로 읽지 않는다).
+- 구독·결제 기능의 저장소는 건드리지 않고 `admin/repository/AdminSubscriptionQueryRepository`·`AdminPaymentQueryRepository`를 따로 뒀다.
+
+대시보드 집계 규칙 (`AdminDashboardService`·`AdminDashboardQuery`, 테스트 `AdminDashboardApiTest`)
+
+- **요청이 올 때마다 DB에서 바로 센다.** 통계 테이블·집계 배치는 없다 (아키텍처 v10). 조회 8번으로 끝나고 저장하는 것은 없다.
+- "오늘"·"이번 달"·"최근 7일"은 **한국 시간** 기준이다 (`ClockConfig.KST`). 최근 7일은 오늘을 포함한 7일이다.
+
+| 묶음 | 값 | 세는 기준 |
+| --- | --- | --- |
+| `members` | `total`·`active`·`suspended`·`withdrawn`·`joinedToday` | `total`은 탈퇴를 뺀 회원. `joinedToday`는 오늘 가입한 회원(지금 상태와 상관없이) |
+| `subscriptions.plans` | 플랜별 이용 회원 수 | 유료 = 살아 있는 자동 갱신 계약 수(자동 갱신 중 + 해지 예약, 구독 목록의 "이용 중"과 같은 기준). 무료 = 탈퇴하지 않은 회원 − 유료. 플랜 목록은 `plans` 테이블에서 읽는다 |
+| `subscriptions.revenueThisMonth` | 이번 달 결제 금액 | 이번 달에 승인된(`APPROVED`) 결제의 금액 합계 |
+| `chat` | 오늘 회원 메시지·캐릭터 답변·차단된 메시지·대화한 회원 수 | 오늘 만들어진 메시지. 회원 메시지 수에는 차단된 것도 포함 |
+| `characters` | 캐릭터마다 대화방 수·최근 7일 메시지 수 | 대화가 없는 캐릭터도 0으로 나온다 |
+| `proactive` | 최근 7일 보냄·답장 받음·건너뜀·취소, `replyRate` | 보낼 차례(`send_at`)가 최근 7일인 계획. `replyRate` = 답장 받은 수 ÷ 보낸 수, 보낸 게 없으면 null |
+| `voice.ttsToday` | 오늘 음성 듣기 횟수 | `daily_usages`의 오늘 `TTS` 합계 (실패해 돌려준 횟수는 빠진 값) |
+
+- 여러 테이블을 세는 일이라 JPA 대신 SQL을 직접 쓴다 (`NamedParameterJdbcTemplate`). 한 테이블을 조건별로 셀 때는 `count(*) FILTER (WHERE ...)`로 한 번만 읽는다.
+- 한계: `messages.created_at`에 인덱스가 없어 메시지가 많아지면 "오늘 메시지"·"최근 7일 메시지" 집계가 느려진다. 그때는 인덱스를 추가하거나 배치가 날짜별로 집계해 둔 테이블로 바꾼다. 날짜별 추이·기간 선택은 없다.
 
 ## 비밀번호 재설정
 
