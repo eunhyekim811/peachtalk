@@ -165,6 +165,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/subscriptions` | 유료 구독 계약 목록 (342). `status`(없으면 이용 중인 계약만: `ACTIVE` + `CANCEL_SCHEDULED`. `ENDED`로 끝난 계약도 조회)·`page`·`size`(1~100, 기본 20). 최근 시작 순. 응답 `{ items, page, size, totalElements }` |
 | `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`) 포함 |
 | `GET /api/admin/dashboard` | 서비스 이용 현황 숫자 (343). 회원·구독·매출·오늘 대화·캐릭터별·선제발화·음성. 아래 규칙 |
+| `GET /api/admin/proactive-plans` | 선제발화 계획·발송 내역 (362). `status`(없으면 보낼 예정 `PLANNED`. `SENT`·`SKIPPED`·`CANCELED`)·`page`·`size`(1~100, 기본 20). 아래 규칙 |
 
 캐릭터 수정 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterApiTest`)
 
@@ -192,6 +193,14 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - 제한의 효과는 새로 만들지 않고 기존 장치가 맡는다: 로그인 차단(`AuthService`), 받아 둔 Access Token은 기능마다 403 `MEMBER_SUSPENDED`(`MemberAccessChecker`), 재발급 때 Refresh Token 삭제, 선제발화 스캔·자동 결제 대상 제외. 그래서 제한하면 다음 요청부터 바로 막힌다.
 - 제한 사유·제한한 관리자·시각은 저장하지 않는다 (`members`에 그런 컬럼이 없다). 제한 전에 이미 잡혀 있던 선제발화 계획(PLANNED)은 취소하지 않아 한 번은 나갈 수 있다.
 - 회원 목록 검색은 `admin/repository/AdminMemberSearchRepository`(조건을 코드로 조립하는 Specification). 검색어의 `%`·`_`는 글자 그대로 찾는다. 회원 기능의 `MemberRepository`는 건드리지 않았다.
+
+선제발화 계획 조회 규칙 (`AdminProactivePlanService`, 테스트 `AdminProactivePlanApiTest`)
+
+- **읽기 전용**이다. 계획을 만들고 상태를 바꾸는 것은 배치 서버뿐이다. 계획 취소·즉시 발송 API는 없다.
+- 정렬: `PLANNED`는 보낼 시각(`sendAt`)이 빠른 순, 나머지는 최근 순.
+- 계획마다 회원(이메일·닉네임)·캐릭터·이유(`triggerType`: `IDLE` 대화 끊김 / `SCHEDULE` 일정)를 붙여 준다. `SENT`면 실제 보낸 시각(`sentAt` = 저장된 메시지의 시각)·메시지 앞 100자(`messagePreview`)·답장 여부(`replied`)도 준다.
+- 건너뜀·취소의 이유는 내보내지 못한다 (`proactive_plans`에 이유 컬럼이 없다). 일정 기반 계획은 보낼 시각 2시간 전에야 생기므로 그보다 먼 예정은 목록에 없다.
+- 테이블 5개를 붙여 읽어서 `admin/repository/AdminProactivePlanQuery`가 SQL을 직접 쓴다 (대시보드와 같은 방식).
 
 대화 조회 규칙 (`AdminConversationService`, 테스트 `AdminConversationApiTest`)
 
