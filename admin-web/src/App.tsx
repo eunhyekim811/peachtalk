@@ -9,6 +9,7 @@ import { MENU } from './layout/menu'
 import { CharacterEditPage } from './pages/CharacterEditPage'
 import { CharactersPage } from './pages/CharactersPage'
 import { ConversationPage } from './pages/ConversationPage'
+import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
 import { MemberDetailPage } from './pages/MemberDetailPage'
 import { MembersPage } from './pages/MembersPage'
@@ -17,6 +18,7 @@ import { SubscriptionsPage } from './pages/SubscriptionsPage'
 
 // 메뉴 경로별 화면. 여기 없는 메뉴는 "준비 중" 화면이 나온다
 const MENU_PAGES: Record<string, ReactNode> = {
+  '/dashboard': <DashboardPage />,
   '/characters': <CharactersPage />,
   '/members': <MembersPage />,
   '/subscriptions': <SubscriptionsPage />,
