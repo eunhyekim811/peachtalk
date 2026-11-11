@@ -9,6 +9,8 @@ import { navigationRef } from './NavigationContext';
 import { BottomTabBar } from './BottomTabBar';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
+import { PasswordResetRequestScreen } from '../screens/auth/PasswordResetRequestScreen';
+import { PasswordResetConfirmScreen } from '../screens/auth/PasswordResetConfirmScreen';
 import { CharacterListScreen } from '../screens/characters/CharacterListScreen';
 import { PeachGirlsScreen } from '../screens/group/PeachGirlsScreen';
 import { CharacterProfileScreen } from '../screens/characters/CharacterProfileScreen';
@@ -110,6 +112,9 @@ export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string 
           <>
             <Stack.Screen name="Login" component={LoginScreen} />
             <Stack.Screen name="Register" component={RegisterScreen} />
+            {/* 비밀번호 재설정 (S15P31C109-344). 로그인 없이 들어온다 */}
+            <Stack.Screen name="PasswordResetRequest" component={PasswordResetRequestScreen} />
+            <Stack.Screen name="PasswordResetConfirm" component={PasswordResetConfirmScreen} />
           </>
         )}
       </Stack.Navigator>
