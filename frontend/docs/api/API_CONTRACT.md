@@ -49,7 +49,34 @@ profileImageUrl·backgroundImageUrl은 이미지 조회 API `GET /images/{키}` 
 
 현재 응답 필드: id, code, name, englishName, shortBio, bio, initialMessage, channelPreviewText, themeColor, avatarBg, profileImageUrl.
 role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면 역할 문구·미니 사진·소개를 임의로 만들지 않는다. 대표 이미지 URL은 화면에서 사용하고 이미지가 없거나 실패하면 이름 첫 글자를 표시한다.
-시네마 이미지·표정·애니메이션과 디자인 상수는 로컬에 유지하며 서버 code로 연결한다. 상세 소개 본문·갤러리·미니 이미지는 대응 API가 없어 기존 로컬 콘텐츠를 유지하며 코드에 API 연결 필수 주석을 남긴다. 숫자 id 대신 code로 해당 로컬 콘텐츠를 선택한다.
+시네마 이미지·표정·애니메이션과 디자인 상수는 로컬에 유지하며 서버 code로 연결한다. 상세 소개 본문·미니 이미지는 대응 API가 없어 기존 로컬 콘텐츠를 유지하며 코드에 API 연결 필수 주석을 남긴다. 숫자 id 대신 code로 해당 로컬 콘텐츠를 선택한다.
+
+### 소개 페이지 갤러리 연결 준비 (2026-11-11)
+
+아래는 프론트가 수신하도록 준비한 제안 형식이다. 현재 백엔드 DTO에는 `galleryImages`가 없으며 백엔드와 계약 확정·구현이 필요하다.
+
+```json
+{
+  "galleryImages": [
+    {
+      "id": "101",
+      "imageUrl": "https://example.com/api/images/characters/42/gallery/photo-unique.webp",
+      "label": "무대",
+      "sortOrder": 0,
+      "width": 1024,
+      "height": 1536
+    }
+  ]
+}
+```
+
+- 소개 페이지는 진입 시 `GET /characters/{characterId}`를 조회한다. 캐릭터가 바뀌거나 화면을 떠난 뒤 도착한 응답은 반영하지 않는다. 조회 실패 시 화면에 안내하고 기존 캐릭터 정보와 사진을 유지한다.
+- `galleryImages`는 선택 필드이며 누락·null·빈 배열은 기존 서버와 호환된다. 사진의 id·imageUrl·label은 비어 있지 않은 문자열, sortOrder는 0 이상의 정수다. URL은 HTTP(S)를 사용한다. 잘못된 사진 항목과 중복 ID는 제외하고 sortOrder 오름차순으로 표시한다.
+- width·height는 선택 사항이다. 둘 다 양의 정수이면 메타데이터로 보존한다. 소개 페이지 상단은 모든 사진에 동일한 3:4 영역을 사용하고 사진을 영역에 맞춰 채운다.
+- 큰 사진을 누르면 페이지와 같은 연한 분홍색 배경의 전체화면 뷰어를 연다. 전체 사진은 잘리지 않도록 표시하며 좌우 스와이프와 하단 썸네일로 이동한다. 닫기 버튼·Android 뒤로가기로 닫고, 마지막으로 본 사진은 소개 페이지에도 반영한다.
+- 표시 우선순위는 서버 갤러리 → 캐릭터 code에 해당하는 로컬 목업 갤러리 → profileImageUrl → 이름 첫 글자다. 서버 갤러리 로딩에 실패하면 로컬 대표 사진 또는 이름 첫 글자를 표시한다.
+- 로컬 목업은 `assets/characters/gallery/{code}/`의 대표·무대·카페 사진 각 3장이다. `src/assets/characterGallery.ts`에서 연결하며 시네마 자산과 독립적으로 사용한다.
+- 서버 사진은 `useAuthImageSource`와 `expo-image`로 표시한다. 앱의 API 이미지 경로에만 토큰을 붙인다. 다른 출처 URL에는 토큰을 보내지 않는다. 토큰이나 사진 URL이 바뀌면 실패했던 이미지도 다시 표시를 시도한다.
 
 ## 채팅·검색·주변 대화
 

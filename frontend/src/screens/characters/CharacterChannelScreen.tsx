@@ -1,32 +1,134 @@
-// 이 페이지는 API 연결 필수 — 기본 정보는 캐릭터 API, 상세 소개·갤러리는 기존 로컬 콘텐츠를 유지한다.
+// 상세 소개는 대응 API가 마련될 때까지 로컬 콘텐츠를 유지한다. 갤러리는 서버 사진을 우선하고, 없으면 목업 사진을 사용한다.
 import { Text } from '../../components/common/AppText';
-import React, { useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { FlatList, Image, Modal, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions, type ImageStyle, type StyleProp } from 'react-native';
+import { Image as RemoteImage } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Megaphone } from 'lucide-react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { CharacterImage } from '../../components/common/CharacterImage';
 import { Icon } from '../../components/common/Icon';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
 import { useApp } from '../../state/AppContext';
-import type { CharacterId, CharacterIntroductionSection } from '../../types/character';
+import { useAuthImageSource } from '../../state/useAuthImageSource';
+import { characterService } from '../../services/characterService';
+import type { Character, CharacterId, CharacterIntroductionSection } from '../../types/character';
 import { colors } from '../../theme/colors';
 import { MOCK_CHARACTER_INTRODUCTIONS } from '../../mocks/characterIntroductions';
-import { getCharacterGallery } from '../../assets/characterGallery';
+import { getCharacterGallery, type CharacterGalleryPhoto } from '../../assets/characterGallery';
+
+const GalleryPhotoImage: React.FC<{
+  photo: CharacterGalleryPhoto;
+  style: StyleProp<ImageStyle>;
+  contentFit: 'contain' | 'cover';
+  accessibilityLabel?: string;
+  fallback?: React.ReactNode;
+}> = ({ photo, style, contentFit, accessibilityLabel, fallback }) => {
+  const uri = typeof photo.source === 'object' && 'uri' in photo.source ? photo.source.uri : undefined;
+  const remoteSource = useAuthImageSource(uri);
+  const source = remoteSource || photo.source;
+  const [failedSource, setFailedSource] = useState<typeof source | null>(null);
+  if (source === failedSource) return fallback ?? <Icon name="image" size={24} color={colors.textMuted} />;
+  if (remoteSource) {
+    return <RemoteImage source={remoteSource} style={style} contentFit={contentFit} transition={120}
+      accessible={!!accessibilityLabel} accessibilityLabel={accessibilityLabel} onError={() => setFailedSource(source)} />;
+  }
+  return <Image source={photo.source} style={style} resizeMode={contentFit} fadeDuration={120}
+    accessible={!!accessibilityLabel} accessibilityLabel={accessibilityLabel} onError={() => setFailedSource(source)} />;
+};
+
+const GalleryViewer: React.FC<{
+  photos: CharacterGalleryPhoto[];
+  selectedPhotoId: string;
+  characterName: string;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+}> = ({ photos, selectedPhotoId, characterName, onSelect, onClose }) => {
+  const { width } = useWindowDimensions();
+  const pages = useRef<FlatList<CharacterGalleryPhoto>>(null);
+  const selectedIndex = Math.max(0, photos.findIndex(photo => photo.id === selectedPhotoId));
+  return (
+    <Modal visible animationType="fade" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={onClose}>
+      <SafeAreaView style={styles.viewer} edges={['top', 'bottom']}>
+        <View style={styles.viewerHeader}>
+          <TouchableOpacity style={styles.viewerClose} onPress={onClose} accessibilityRole="button" accessibilityLabel="전체화면 사진 닫기">
+            <Icon name="close" size={28} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Text style={styles.viewerTitle} numberOfLines={1} accessibilityRole="header">{characterName}</Text>
+        </View>
+        <FlatList
+          key={width}
+          ref={pages}
+          data={photos}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          style={styles.viewerPages}
+          initialScrollIndex={selectedIndex}
+          keyExtractor={item => item.id}
+          getItemLayout={(_data, index) => ({ length: width, offset: width * index, index })}
+          onMomentumScrollEnd={({ nativeEvent }) => {
+            const index = Math.max(0, Math.min(photos.length - 1, Math.round(nativeEvent.contentOffset.x / width)));
+            onSelect(photos[index].id);
+          }}
+          renderItem={({ item }) => (
+            <View style={[styles.viewerPage, { width }]}>
+              <GalleryPhotoImage photo={item} style={styles.viewerPhoto} contentFit="contain"
+                accessibilityLabel={`${characterName} ${item.label} 전체 사진`} />
+            </View>
+          )}
+        />
+        <View style={styles.viewerFooter}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.viewerThumbnails} accessibilityLabel="전체화면 사진 선택">
+            {photos.map((item, index) => (
+              <TouchableOpacity key={item.id} style={[styles.viewerThumbnail, item.id === selectedPhotoId && styles.viewerThumbnailSelected]}
+                accessibilityRole="button" accessibilityLabel={`${characterName} ${item.label} 전체 사진 보기`}
+                accessibilityState={{ selected: item.id === selectedPhotoId }}
+                onPress={() => {
+                  pages.current?.scrollToOffset({ offset: index * width, animated: true });
+                  onSelect(item.id);
+                }}>
+                <GalleryPhotoImage photo={item} style={styles.viewerThumbnailPhoto} contentFit="cover" />
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      </SafeAreaView>
+    </Modal>
+  );
+};
 
 export const CharacterChannelScreen: React.FC = () => {
   const { characters } = useApp();
   const { width, fontScale } = useWindowDimensions();
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
-  const character = characters.find((item) => item.id === route.params?.characterId);
+  const characterId = route.params?.characterId;
+  const [detail, setDetail] = useState<Character | null>(null);
+  const [detailError, setDetailError] = useState(false);
+  const character = detail?.id === characterId ? detail : characters.find((item) => item.id === characterId);
   const [photoChoice, setPhotoChoice] = useState({ characterId: '', id: '' });
+  const [viewerCharacterId, setViewerCharacterId] = useState<string | null>(null);
   const [sectionChoice, setSectionChoice] = useState({ characterId: '', id: '' });
-  const [failedPhotos, setFailedPhotos] = useState<string[]>([]);
   const [scrollHeight, setScrollHeight] = useState(0);
   const [tabBarHeight, setTabBarHeight] = useState(0);
   const scroll = useRef<ScrollView>(null);
   const tabsTop = useRef(0);
   const compact = width < 350 || fontScale > 1.3;
+
+  useEffect(() => {
+    let active = true;
+    setDetail(null);
+    setDetailError(false);
+    setViewerCharacterId(null);
+    if (characterId) {
+      characterService.getCharacterById(characterId).then((result) => {
+        if (!result || result.id !== characterId) throw new Error('캐릭터 상세 응답의 ID를 확인해주세요.');
+        if (active) setDetail(result);
+      }).catch(() => { if (active) setDetailError(true); });
+    }
+    return () => { active = false; };
+  }, [characterId]);
 
   if (!character) {
     return (
@@ -34,7 +136,8 @@ export const CharacterChannelScreen: React.FC = () => {
         <TouchableOpacity style={styles.emptyBack} onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="돌아가기">
           <Icon name="back" size={26} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.emptyText}>캐릭터 정보를 찾을 수 없습니다.</Text>
+        <Text style={styles.emptyText}>{detailError ? '캐릭터 정보를 불러오지 못했습니다.'
+          : characterId ? '캐릭터 정보를 불러오는 중입니다.' : '캐릭터 정보를 찾을 수 없습니다.'}</Text>
       </View>
     );
   }
@@ -44,12 +147,12 @@ export const CharacterChannelScreen: React.FC = () => {
     ? MOCK_CHARACTER_INTRODUCTIONS[contentCode] : undefined;
   const introduction = character.introduction || localIntroduction;
   const localPhotos = getCharacterGallery(contentCode);
-  const photos = localPhotos.length ? localPhotos
+  const photos: CharacterGalleryPhoto[] = character.galleryImages?.length ? character.galleryImages.map((image) => ({
+    id: image.id, label: image.label, source: { uri: image.imageUrl, width: image.width, height: image.height },
+  })) : localPhotos.length ? localPhotos
     : character.profileImageUrl ? [{ id: 'profile', label: '대표', source: { uri: character.profileImageUrl } }] : [];
   const photo = photos.find((item) => photoChoice.characterId === character.id && item.id === photoChoice.id) || photos[0];
   const photoKey = photo ? `${character.id}:${photo.id}` : '';
-  const photoSize = photo ? Image.resolveAssetSource(photo.source) : undefined;
-  const photoAspectRatio = photoSize && photoSize.width > 0 && photoSize.height > 0 ? photoSize.width / photoSize.height : 3 / 4;
   const sections: CharacterIntroductionSection[] = introduction?.sections?.length ? introduction.sections : [
     {
       id: 'introduction', title: '소개',
@@ -66,7 +169,6 @@ export const CharacterChannelScreen: React.FC = () => {
     },
   ];
   const section = sections.find((item) => sectionChoice.characterId === character.id && item.id === sectionChoice.id) || sections[0];
-  const markPhotoFailed = (key: string) => setFailedPhotos((previous) => previous.includes(key) ? previous : [...previous, key]);
   const openOfficialChannel = () => navigation.navigate('MainTabs', {
     screen: 'CharactersTab',
     params: { screen: 'PeachGirls', initial: false },
@@ -81,17 +183,19 @@ export const CharacterChannelScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
         stickyHeaderIndices={[2]}
       >
-        <View style={[styles.gallery, { aspectRatio: photoAspectRatio }]}>
-          {photo && !failedPhotos.includes(photoKey) ? (
-            <Image
-              key={photoKey}
-              source={photo.source}
-              style={styles.mainPhoto}
-              resizeMode="contain"
-              fadeDuration={120}
-              onError={() => markPhotoFailed(photoKey)}
-              accessibilityLabel={`${character.name} ${photo.label} 사진`}
-            />
+        <View style={[styles.gallery, { aspectRatio: 3 / 4 }]}>
+          {photo ? (
+            <TouchableOpacity style={styles.mainPhoto} activeOpacity={0.95} onPress={() => setViewerCharacterId(character.id)}
+              accessibilityRole="button" accessibilityLabel={`${character.name} ${photo.label} 사진 전체화면 보기`}>
+              <GalleryPhotoImage
+                key={photoKey}
+                photo={photo}
+                style={styles.mainPhoto}
+                contentFit="cover"
+                fallback={<CharacterImage character={{ ...character, profileImageUrl: null }} fallbackSource={localPhotos[0]?.source}
+                  style={styles.mainPhoto} resizeMode="cover" accessibilityLabel={`${character.name} 대표 사진`} />}
+              />
+            </TouchableOpacity>
           ) : (
             <CharacterImage character={character} style={styles.mainPhoto} resizeMode="contain" accessibilityLabel={`${character.name} 대표 사진`} />
           )}
@@ -121,7 +225,6 @@ export const CharacterChannelScreen: React.FC = () => {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbnailTrack} accessibilityLabel="캐릭터 사진 선택">
                 {photos.map((item) => {
                   const selected = item.id === photo?.id;
-                  const key = `${character.id}:${item.id}`;
                   return (
                     <TouchableOpacity
                       key={item.id}
@@ -133,11 +236,7 @@ export const CharacterChannelScreen: React.FC = () => {
                       accessibilityState={{ selected }}
                     >
                       <View style={[styles.thumbnailFrame, selected && styles.thumbnailSelected]}>
-                        {failedPhotos.includes(key) ? (
-                          <Icon name="image" size={24} color={colors.textMuted} />
-                        ) : (
-                          <Image source={item.source} style={styles.thumbnailImage} resizeMode="cover" accessible={false} onError={() => markPhotoFailed(key)} />
-                        )}
+                        <GalleryPhotoImage photo={item} style={styles.thumbnailImage} contentFit="cover" />
                       </View>
                     </TouchableOpacity>
                   );
@@ -148,6 +247,7 @@ export const CharacterChannelScreen: React.FC = () => {
         </View>
 
         <View style={styles.identity}>
+          {detailError && <Text style={styles.photoError} accessibilityRole="alert">사진 정보를 불러오지 못했습니다.</Text>}
           <View style={styles.nameRow}>
             <Text style={styles.name} accessibilityRole="header">{character.name}</Text>
             <Text style={styles.englishName}>{character.englishName}</Text>
@@ -192,7 +292,11 @@ export const CharacterChannelScreen: React.FC = () => {
           {section.id === sections[0].id && !!introduction?.quote && (
             <View style={styles.quoteBox}>
               <Text style={styles.quoteMark} accessible={false}>“</Text>
-              <Text style={styles.quote}>{introduction.quote.replace(/([.!?。！？])\s+/g, '$1\n')}</Text>
+              <View style={styles.quoteLines}>
+                {introduction.quote.replace(/([.!?。！？…]+)\s*/g, '$1\n').trim().split('\n').map((line, index) => (
+                  <Text key={index} style={styles.quote}>{line}</Text>
+                ))}
+              </View>
               <Text style={styles.quoteMark} accessible={false}>”</Text>
             </View>
           )}
@@ -205,9 +309,9 @@ export const CharacterChannelScreen: React.FC = () => {
               ))}
             </View>
           )}
-          {section.paragraphs.length > 0 && (
-            <Text style={styles.paragraph}>{section.paragraphs.join(' ')}</Text>
-          )}
+          {section.paragraphs.map((paragraph, index) => (
+            <Text key={index} style={styles.paragraph}>{paragraph}</Text>
+          ))}
           {!!section.facts.length && (
             <View style={styles.facts}>
               {section.facts.map(({ label, value }, index) => (
@@ -237,6 +341,10 @@ export const CharacterChannelScreen: React.FC = () => {
           <Text style={styles.chatButtonText}>대화 시작하기</Text>
         </TouchableOpacity>
       </View>
+      {viewerCharacterId === character.id && photo && (
+        <GalleryViewer key={character.id} photos={photos} selectedPhotoId={photo.id} characterName={character.name}
+          onSelect={id => setPhotoChoice({ characterId: character.id, id })} onClose={() => setViewerCharacterId(null)} />
+      )}
     </View>
   );
 };
@@ -255,7 +363,20 @@ const styles = StyleSheet.create({
   thumbnailFrame: { width: 44, height: 52, borderRadius: 7, borderWidth: 1.5, borderColor: colors.borderLight, overflow: 'hidden', backgroundColor: colors.backgroundSecondary, alignItems: 'center', justifyContent: 'center' },
   thumbnailSelected: { borderColor: colors.peachPrimary },
   thumbnailImage: { width: '100%', height: '100%', borderRadius: 5 },
+  viewer: { flex: 1, backgroundColor: colors.background },
+  viewerHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
+  viewerClose: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  viewerTitle: { flex: 1, marginRight: 48, textAlign: 'center', color: colors.textPrimary, fontSize: 18, fontWeight: '700' },
+  viewerPages: { flex: 1 },
+  viewerPage: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  viewerPhoto: { width: '100%', height: '100%' },
+  viewerFooter: { height: 110, justifyContent: 'center', paddingVertical: 14 },
+  viewerThumbnails: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 20 },
+  viewerThumbnail: { width: 58, height: 78, borderRadius: 8, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent', opacity: 0.55, alignItems: 'center', justifyContent: 'center' },
+  viewerThumbnailSelected: { borderColor: colors.peachPrimary, opacity: 1 },
+  viewerThumbnailPhoto: { width: '100%', height: '100%' },
   identity: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 20 },
+  photoError: { color: colors.textSecondary, fontSize: 13, marginBottom: 12 },
   nameRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 12, rowGap: 4 },
   name: { color: colors.textPrimary, fontSize: 30, fontWeight: '800' },
   englishName: { color: colors.textSecondary, fontSize: 15, fontWeight: '600', letterSpacing: 1.5 },
@@ -274,7 +395,8 @@ const styles = StyleSheet.create({
   sectionTagText: { color: colors.textPrimary, fontSize: 14, lineHeight: 21 },
   quoteBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 16, padding: 18, marginBottom: 12 },
   quoteMark: { width: 24, textAlign: 'center', color: colors.peachPrimary, fontSize: 34, lineHeight: 34, fontWeight: '700' },
-  quote: { flex: 1, textAlign: 'center', color: colors.textPrimary, fontSize: 17, lineHeight: 27, fontWeight: '600' },
+  quoteLines: { flex: 1 },
+  quote: { textAlign: 'center', color: colors.textPrimary, fontSize: 17, lineHeight: 27, fontWeight: '600' },
   paragraph: { color: colors.textPrimary, fontSize: 15, lineHeight: 25, marginBottom: 10 },
   facts: { marginTop: 0 },
   factRow: { flexDirection: 'row', alignItems: 'flex-start', columnGap: 16, rowGap: 6, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderLight },

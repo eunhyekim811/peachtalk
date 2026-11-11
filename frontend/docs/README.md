@@ -39,7 +39,7 @@ npx.cmd expo start --tunnel
 | UI | lucide-react-native, react-native-svg, react-native-safe-area-context |
 | 개발·접속 | Node.js, npm, Metro, Expo Go, @expo/ngrok |
 
-인증·프로필·캐릭터·채팅·구독·카드에는 실제 API 호출을 연결했습니다. API가 없는 개인 상세 소개·갤러리·공지·FAQ·문의·게시글·결제 내역·알림 화면은 기존 목업을 유지하며 코드에 `이 페이지는 API 연결 필수` 주석을 남깁니다. 디자인 상수와 로컬 시네마 자산은 유지합니다. 실제 서버·GMS·결제 호출 검증 결과를 뜻하지 않습니다.
+인증·프로필·캐릭터·채팅·구독·카드에는 실제 API 호출을 연결했습니다. 개인 갤러리는 캐릭터 상세 API의 선택 필드 `galleryImages`를 받을 수 있도록 준비했으며, 현재 백엔드 지원 전까지 캐릭터별 대표·무대·카페 사진 목업을 사용합니다. 제안 형식은 `api/API_CONTRACT.md`에 기록했습니다. API가 없는 개인 상세 소개·공지·FAQ·문의·게시글·결제 내역·알림 화면은 기존 목업을 유지하며 코드에 `이 페이지는 API 연결 필수` 주석을 남깁니다. 디자인 상수와 로컬 시네마 자산은 유지합니다. 실제 서버·GMS·결제 호출 검증 결과를 뜻하지 않습니다.
 
 실행 전에 `frontend/.env.example`을 참고해 `.env`에 `EXPO_PUBLIC_API_BASE_URL`을 지정하세요. `/api`를 포함한 실제 주소가 필요합니다. 회원가입의 약관 URL·버전도 실제 게시된 값으로 지정합니다. 새 카드로 구독 결제를 하려면 `EXPO_PUBLIC_TOSS_CLIENT_KEY`(토스 API 개별 연동 키 `test_ck_...`)도 지정합니다. 로그인하면 Refresh Token을 기기 암호화 저장소에 저장해, 앱을 다시 켜도 자동으로 로그인됩니다(최대 14일, 웹 제외).
 
