@@ -1,12 +1,20 @@
-import { ConfigProvider } from 'antd'
+import { App as AntdApp, ConfigProvider } from 'antd'
 import koKR from 'antd/locale/ko_KR'
+import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { RequireAdmin } from './auth/RequireAdmin'
 import { AdminLayout } from './layout/AdminLayout'
 import { MENU } from './layout/menu'
+import { CharacterEditPage } from './pages/CharacterEditPage'
+import { CharactersPage } from './pages/CharactersPage'
 import { LoginPage } from './pages/LoginPage'
 import { PreparingPage } from './pages/PreparingPage'
+
+// 메뉴 경로별 화면. 여기 없는 메뉴는 "준비 중" 화면이 나온다
+const MENU_PAGES: Record<string, ReactNode> = {
+  '/characters': <CharactersPage />,
+}
 
 // 주소 구조: /admin/login 과, 로그인한 관리자만 볼 수 있는 /admin/{메뉴}
 // basename은 vite.config.ts의 base(/admin/)에서 가져온다. 경로를 바꿀 때는 그 한 곳만 고친다
@@ -20,7 +28,12 @@ const router = createBrowserRouter(
           element: <AdminLayout />,
           children: [
             { index: true, element: <Navigate to={MENU[0].path} replace /> },
-            ...MENU.map((entry) => ({ path: entry.path, element: <PreparingPage title={entry.label} /> })),
+            ...MENU.map((entry) => ({
+              path: entry.path,
+              element: MENU_PAGES[entry.path] ?? <PreparingPage title={entry.label} />,
+            })),
+            // 메뉴에 없는 하위 화면
+            { path: '/characters/:characterId', element: <CharacterEditPage /> },
           ],
         },
       ],
@@ -30,12 +43,15 @@ const router = createBrowserRouter(
   { basename: import.meta.env.BASE_URL.replace(/\/$/, '') },
 )
 
+// AntdApp: 화면 위에 잠깐 뜨는 알림(message)을 쓰기 위한 Ant Design의 감싸는 부품
 export default function App() {
   return (
     <ConfigProvider locale={koKR}>
-      <AuthProvider>
-        <RouterProvider router={router} />
-      </AuthProvider>
+      <AntdApp>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </AntdApp>
     </ConfigProvider>
   )
 }

@@ -1,6 +1,6 @@
 # 피치톡 메인 API 서버 (backend)
 
-Spring Boot 메인 API 서버. 회원·인증, 채팅, 구독·결제를 담당하고(관리자 API는 예정) PostgreSQL `public` 스키마를 읽고 쓴다.
+Spring Boot 메인 API 서버. 회원·인증, 채팅, 구독·결제, 관리자 API(캐릭터 관리부터. 나머지는 에픽 S15P31C109-335에서 추가)를 담당하고 PostgreSQL `public` 스키마를 읽고 쓴다.
 선제발화 배치 서버(`batch/`)도 이 폴더에 있다 (아래 "배치 서버").
 전체 구성은 [docs/architecture/architecture_latest.md](../docs/architecture/architecture_latest.md) 참고.
 
@@ -103,7 +103,7 @@ com.peachfive.peachtalk
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
 ├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
-└── admin/           관리자 API (오양호, 예정). 주소는 /admin/...로 시작 (아래 "관리자 API")   ...
+└── admin/           관리자 API (오양호). 주소는 /admin/...로 시작 (아래 "관리자 API"). 엔티티·저장소는 각 기능 패키지 것을 쓰고 여기에는 controller·service·dto만 둔다
 ```
 
 각 기능 패키지 안은 아래 다섯 하위 패키지로 나누고, 처음엔 필요한 것만 만들고 파일이 생길 때 추가한다. 기능 전용 설정·예외가 필요하면 `config`·`exception`을 더 둔다 (`subscription/` 참고).
@@ -146,6 +146,23 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 ```
 
 바꾼 뒤에는 **다시 로그인**해야 한다. 이미 받은 토큰에는 MEMBER가 남아 있어 관리자 API가 403이다. 권한을 회수할 때는 `role = 'MEMBER'`로 바꾸면 기존 토큰으로도 바로 막힌다.
+
+**만든 API** (화면은 `admin-web/`. 응답 ID는 숫자다. 앱용 API처럼 문자열로 바꾸지 않는다)
+
+| API | 설명 |
+| --- | --- |
+| `GET /api/admin/characters` | 캐릭터 목록. 긴 본문(상세 소개·페르소나)은 빼고 음성 ID·페르소나 버전·선제발화 간격을 준다 (339) |
+| `GET /api/admin/characters/{id}` | 캐릭터 상세. 앱용 조회와 달리 페르소나·음성 ID·선제발화 간격까지 준다 |
+| `PATCH /api/admin/characters/{id}` | 캐릭터 수정. 아래 규칙 |
+
+캐릭터 수정 규칙 (`AdminCharacterService`, 테스트 `AdminCharacterApiTest`)
+
+- **보낸 값만 바꾼다** (JSON에 없거나 null이면 그대로). 고칠 수 있는 값: `name`·`nameEn`·`shortBio`·`bio`·`initialMessage`·`channelPreviewText`·`themeColor`·`avatarBgColor`·`personaProfile`·`voiceId`·`proactiveMinHours`·`proactiveMaxHours`. `code`·그룹·프로필 이미지는 고치지 않는다.
+- `channelPreviewText`·`voiceId`는 **빈 문자열을 보내면 지운다**(NULL). 나머지 글자 값은 빈 문자열·공백만 보내면 400 `VALIDATION_FAILED`.
+- `personaProfile`의 **내용이 실제로 바뀔 때만** `persona_version`을 1 올린다. 수정 화면이 폼 전체를 보내 같은 본문이 다시 와도 버전은 그대로다.
+- 선제발화 간격은 1시간 이상, 최대 ≥ 최소. 하나만 보내도 저장된 나머지 값과 합쳐 확인한다 (어기면 400).
+- 바뀐 값은 다음 요청부터 쓰인다: 앱 조회, 대화 요청의 페르소나(요청마다 DB에서 읽음), 배치 스캔의 N~M. `initialMessage`는 새로 만들어지는 대화방부터 적용된다.
+- 두 관리자가 같은 캐릭터를 동시에 고치면 나중에 저장한 값이 남는다 (충돌 확인 없음).
 
 ## 이미지 저장소
 
