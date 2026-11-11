@@ -93,7 +93,7 @@ com.peachfive.peachtalk
 ├── common/          공용. config(설정 클래스) · controller(여러 기능이 같이 쓰는 API. 이미지 조회) · exception(공통 오류 처리) · response(공통 응답 규격) · security(JWT 인증) · storage(이미지 저장소 fake/S3) · mail(메일 발송 fake/SMTP)
 ├── user/            회원·인증 (김은혜)                      ...
 ├── subscription/    플랜·구독·결제·저장 카드 (김은혜). config(빌링키 암호화)·exception을 추가로 둠
-├── character/       캐릭터·페르소나 조회 (관리자가 등록, 채팅이 읽음)   ...
+├── character/       캐릭터·페르소나 조회 (관리자가 등록, 채팅이 읽음)   ... 캐릭터 사진(character_images) 엔티티·저장소는 배치가 안 써서 api에만 둠 (S15P31C109-359)
 ├── chat/            대화·메시지 저장·이력·FastAPI 연계 (오양호)
 │   ├── controller/ChatController.java
 │   ├── service/ChatService.java
@@ -182,7 +182,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - `code`(캐릭터·그룹 모두)는 영문 소문자·숫자와 단어 사이 하이픈만 쓴다 (`lumi`, `star-light`). 이미 있는 코드면 409 `CODE_ALREADY_EXISTS`(무엇의 코드인지는 `message`). `code`와 소속 그룹은 등록 뒤 바꿀 수 없다.
 - 없는 `groupId`면 400 `VALIDATION_FAILED`. 다른 IP의 캐릭터는 그 IP의 그룹을 먼저 만들어 넣는다 (그룹 배경 `context`가 대화 요청마다 페르소나 앞에 붙으므로, 기존 그룹에 넣으면 배경이 섞인다). 솔로 캐릭터도 한 명짜리 그룹으로 만든다.
 - **등록하면 바로 노출된다**: 앱 캐릭터 목록(`GET /api/characters`)에 나오고 대화방을 열 수 있다. `persona_version`은 1에서 시작한다. 숨김(공개 전 준비 상태)·삭제는 없다. 잘못 등록하면 수정으로 고치거나 DB에서 직접 지운다.
-- 프로필 이미지는 받지 않는다 (`profileImageUrl`은 null). 앱은 지금 캐릭터 이미지를 앱 안에 넣어 두고 `code`로 고르므로, 새 캐릭터의 이미지는 앱 쪽 작업이 따로 필요하다.
+- 사진은 여기서 받지 않는다. 캐릭터 사진(갤러리·배경)은 `character_images`에 따로 저장하고 앱 응답의 `profileImageUrl`은 갤러리 1순위 사진이다 (아래 "이미지 저장소"의 캐릭터 사진, S15P31C109-359). 사진 등록 관리자 API는 예정이라, 그 전까지 새 캐릭터는 사진 없이(`profileImageUrl` null) 나온다.
 - 그룹 수정·삭제 API는 없다. 캐릭터 응답에는 `groupName`(목록·상세)과 `groupId`(상세)가 들어간다.
 
 회원 이용 제한 규칙 (`AdminMemberService`, 테스트 `AdminMemberApiTest`)
@@ -278,7 +278,10 @@ Gmail은 구글 계정에 2단계 인증을 켜고 [앱 비밀번호](https://my
 S3 버킷은 비공개다. DB에는 키(예: `members/1/profile-ab12cd34.png`)만 저장하고, 앱에 내보내는 주소는 `STORAGE_BASE_URL` + 키 = 이미지 조회 API `GET /api/images/{키}`다 (S15P31C109-207). 앱은 이 주소를 로그인 토큰과 함께 불러야 이미지를 받는다.
 
 - 조회 API(`common/controller/ImageController`)는 키 앞부분을 보고 맞는 `ImageAccessPolicy`에 볼 권한을 묻는다. 맞는 규칙이 없거나 권한이 없으면 404다 (남의 이미지가 있는지도 알려 주지 않음).
-- 지금 규칙은 `members/`(본인 프로필·배경만, `user/service/MemberImageAccessPolicy`) 하나다. 다른 비공개 이미지를 추가할 때는 Spring에 그 경로의 S3 권한을 받고, `ImageAccessPolicy` 구현체를 하나 만들고, DB에 키를 저장하면 된다.
+- 지금 규칙은 두 개다. 다른 비공개 이미지를 추가할 때는 Spring에 그 경로의 S3 권한을 받고, `ImageAccessPolicy` 구현체를 하나 만들고, DB에 키를 저장하면 된다.
+  - `members/`: 본인의 지금 프로필·배경만 (`user/service/MemberImageAccessPolicy`)
+  - `characters/{캐릭터ID}/gallery/`·`characters/{캐릭터ID}/background/`: 로그인한 이용 가능 회원 누구나. 단, 지금 `character_images`에 있는 키만 (지운 사진·교체 전 배경은 404) (`character/service/CharacterImageAccessPolicy`, S15P31C109-359). 포토카드처럼 회원마다 볼 수 있는 사진이 다른 종류는 경로를 따로 두고 규칙을 하나 더 만든다
+- 캐릭터 사진 (S15P31C109-359): `character_images`(V19)에 `image_type`이 `GALLERY`(상세 화면 갤러리, `sort_order` 순서, 같으면 `id` 순)와 `BACKGROUND`(프로필 화면 배경, 캐릭터당 1장)로 저장한다. 캐릭터 목록·상세 응답(`CharacterService`)에 같은 값으로 `galleryImages: [{ id, imageUrl, sortOrder }]`·`backgroundImageUrl`·`profileImageUrl`(= 갤러리 1순위 사진, `characters.profile_image_url` 칸은 안 씀)을 넣는다. 앱이 목록 데이터로 상세·프로필 화면을 먼저 그리기 때문에 목록에도 넣고, 목록은 모든 캐릭터의 사진을 쿼리 한 번으로 읽는다. 사진 등록·삭제·순서 변경 관리자 API는 예정이다. 서버의 Spring에는 `characters/*` 권한이 필요하다
 - 키는 이미지를 바꿀 때마다 새로 만들어 내용이 바뀌지 않으므로 응답은 `Cache-Control: private, max-age=31536000, immutable`이다.
 - AI 답변 음성 WAV(`chat-audio/{characterId}/{messageId}.wav`)도 같은 저장소(`ImageStorage`)에 있다. FastAPI가 저장하고, Spring은 이미지 조회 API가 아니라 음성 API(`GET /api/chats/{characterId}/messages/{messageId}/voice/audio`, `voice/`)로 읽어 전달한다 (S15P31C109-315). 서버의 Spring에는 `chat-audio/*` 읽기 권한이 필요하다.
 
