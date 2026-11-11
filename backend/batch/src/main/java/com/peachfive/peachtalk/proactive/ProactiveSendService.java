@@ -13,7 +13,6 @@ import com.peachfive.peachtalk.chat.entity.MessageRole;
 import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.ConversationRepository;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
-import com.peachfive.peachtalk.chat.service.ChatReplyLock;
 import com.peachfive.peachtalk.proactive.ProactiveRequest.Trigger;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlan;
 import com.peachfive.peachtalk.proactive.entity.ProactiveTriggerType;
@@ -24,6 +23,9 @@ import com.peachfive.peachtalk.user.repository.MemberRepository;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Limit;
@@ -45,9 +47,9 @@ public class ProactiveSendService {
     private static final Logger log = LoggerFactory.getLogger(ProactiveSendService.class);
     private static final int HISTORY_LIMIT = 40;   // /chat과 같은 최근 20턴
 
-    public enum Outcome { SENT, SKIPPED, CANCELED }
+    public enum Outcome { SENT, SKIPPED, CANCELED, DEFERRED }
 
-    private final ChatReplyLock chatReplyLock;
+    private final BatchReplyLock chatReplyLock;
     private final ConversationRepository conversationRepository;
     private final CharacterRepository characterRepository;
     private final CharacterGroupRepository characterGroupRepository;
@@ -57,7 +59,7 @@ public class ProactiveSendService {
     private final ProactiveAiClient aiClient;
     private final ProactivePushService pushService;
 
-    public ProactiveSendService(ChatReplyLock chatReplyLock, ConversationRepository conversationRepository,
+    public ProactiveSendService(BatchReplyLock chatReplyLock, ConversationRepository conversationRepository,
                                 CharacterRepository characterRepository,
                                 CharacterGroupRepository characterGroupRepository,
                                 MemberRepository memberRepository, MessageRepository messageRepository,
@@ -75,17 +77,31 @@ public class ProactiveSendService {
     }
 
     public Outcome send(ProactivePlan plan) {
-        String holder = ChatReplyLock.proactiveHolder(plan.getId());
-        if (!chatReplyLock.tryLock(plan.getConversationId(), holder)) {
+        String holder = "proactive:" + plan.getId() + ":" + UUID.randomUUID();
+        BatchReplyLock.State state = chatReplyLock.acquire(plan.getConversationId(), holder);
+        if (state == BatchReplyLock.State.BATCH_BUSY) {
+            log.info("선제발화 보류(Batch 잠금): plan={}", plan.getId());
+            return Outcome.DEFERRED;
+        }
+        if (state == BatchReplyLock.State.USER_BUSY) {
             // 사용자가 지금 대화 중(답변 생성 중). 끼어들지 않고 접는다. 사용자 메시지가 새 기준 시각이 된다
             log.info("선제발화 취소(대화 중): plan={}, conversation={}", plan.getId(), plan.getConversationId());
             return close(plan, Outcome.CANCELED);
         }
+        boolean transactional = TransactionSynchronizationManager.isSynchronizationActive();
+        if (transactional) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    chatReplyLock.unlock(plan.getConversationId(), holder);
+                }
+            });
+        }
         try {
             return generateAndSave(plan);
         } finally {
-            // 정상·건너뜀·오류 모두 바로 풀어 사용자가 다시 보낼 수 있게 한다
-            chatReplyLock.unlock(plan.getConversationId(), holder);
+            // Hold through commit/rollback; a successor must not observe uncommitted work.
+            if (!transactional) chatReplyLock.unlock(plan.getConversationId(), holder);
         }
     }
 
