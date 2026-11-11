@@ -348,7 +348,7 @@ def main() -> int:
     parser.add_argument("--poll", type=float, default=1.0, help="상태 읽기 간격(초)")
     parser.add_argument("--timeout", type=float, default=None, help="전체 제한(초). 기본은 registered_timeout+180")
     parser.add_argument("--settle", type=float, default=8.0, help="기대 상태에 닿은 뒤 대기 작업이 그대로인지 더 보는 시간(초)")
-    parser.add_argument("--skip-registered", action="store_true", help="4번(registered 600초) 생략")
+    parser.add_argument("--skip-registered", action="store_true", help="4번(registered 회수) 생략")
     parser.add_argument("--fast", action="store_true", help="3·10·20초로 줄여 도구를 점검(보고서용 아님)")
     args = parser.parse_args()
 

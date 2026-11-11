@@ -72,7 +72,7 @@ SELECT coalesce(result->'gate'->>'decision', result->>'gate', '(없음)') AS gat
 FROM ai.memory_jobs WHERE status = 'done' AND created_at > now() - interval '7 days' GROUP BY 1 ORDER BY 2 DESC;
 
 \echo '=== 10) 큐 상태: 미완료 작업 수와 가장 오래된 것의 나이(초). 워커가 멈췄는지 보는 지표 ==='
--- registered가 600초, running이 lease(120초)를 넘겼으면 워커가 회수해야 한다(-264). 회수가 안 되고 쌓이면 워커가 죽은 것.
+-- registered가 60초(-356에서 600 → 60), running이 lease(120초)를 넘겼으면 워커가 회수해야 한다(-264). 회수가 안 되고 쌓이면 워커가 죽은 것.
 SELECT status, count(*) AS jobs,
        round(max(extract(epoch FROM now() - created_at))::numeric, 0) AS oldest_age_s,
        count(*) FILTER (WHERE status = 'retry' AND next_retry_at <= now()) AS retry_due,
@@ -95,7 +95,7 @@ GROUP BY 1,2 ORDER BY waiting_since;
 -- 240초는 "대화 20턴이 지나가는 시간"이다(-353, eval/results/memory-delay-budget-2026-11-11.md). 답변은 최근 20턴을 보므로
 -- 저장이 이보다 늦으면 그 말이 이력에서도 기억에서도 빠진 순간이 생긴다. -318의 처음 기준은 600초였다.
 -- 50건은 워커 1개(시간당 약 1,200건)가 2.5분 걸려 비우는 양이다(eval/results/worker-throughput-2026-11-10.md).
--- 기준을 넘으면 워커가 멈췄거나, 들어오는 양이 처리량을 넘었거나, 답변 생성 실패로 registered에 멈춘 작업이 있는 것(회수 600초).
+-- 기준을 넘으면 워커가 멈췄거나, 들어오는 양이 처리량을 넘었거나, 답변 생성 실패로 registered에 멈춘 작업이 회수되지 않은 것(회수 60초, -356).
 SELECT count(*) FILTER (WHERE status <> 'failed') AS backlog,
        count(*) FILTER (WHERE status = 'registered') AS registered,
        count(*) FILTER (WHERE status = 'queued') AS queued,
@@ -118,7 +118,7 @@ SELECT date_trunc('hour', created_at) AS hour, count(*) AS jobs,
 FROM ai.memory_jobs WHERE created_at > now() - interval '24 hours' GROUP BY 1 ORDER BY 1 DESC;
 
 \echo '=== 12c) 최근 7일 날짜별 저장 지연 (S15P31C109-353): 등록→완료가 한도 240초를 넘은 작업 수 ==='
--- over_240s가 0이 아니면 그 날 "20턴 안에 저장"을 못 지켰을 수 있다. max_s가 600 근처면 답변 생성 실패로 registered에
+-- over_240s가 0이 아니면 그 날 "20턴 안에 저장"을 못 지켰을 수 있다. max_s가 60 근처(-356 배포 전 날짜는 600 근처)면 답변 생성 실패로 registered에
 -- 멈췄다가 회수된 것이다. 실제로 20턴이 먼저 지나갔는지는 eval/sql/turn-pace-check.sql E번으로 본다.
 SELECT (created_at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS done_jobs,
        round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM updated_at - created_at))::numeric, 1) AS median_s,
