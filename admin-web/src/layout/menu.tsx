@@ -1,4 +1,4 @@
-import { CreditCardOutlined, DashboardOutlined, SmileOutlined, TeamOutlined } from '@ant-design/icons'
+import { CreditCardOutlined, DashboardOutlined, NotificationOutlined, SmileOutlined, TeamOutlined } from '@ant-design/icons'
 import type { ReactNode } from 'react'
 
 // 옆 메뉴 목록. 화면을 추가할 때는 여기에 한 줄 넣고 App.tsx에서 그 경로의 페이지를 바꾼다
@@ -14,4 +14,5 @@ export const MENU: MenuEntry[] = [
   { path: '/characters', label: '캐릭터', icon: <SmileOutlined /> },
   { path: '/members', label: '회원', icon: <TeamOutlined /> },
   { path: '/subscriptions', label: '구독·결제', icon: <CreditCardOutlined /> },
+  { path: '/proactive-plans', label: '선제발화', icon: <NotificationOutlined /> },
 ]

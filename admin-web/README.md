@@ -1,6 +1,6 @@
 # 피치톡 관리자 웹
 
-관리자가 캐릭터·회원·대화·구독 현황을 보는 웹 화면이다. React 정적 파일로 빌드해 nginx가 `/admin`으로 서빙한다.
+관리자가 캐릭터·회원·대화·구독·선제발화 현황을 보는 웹 화면이다. React 정적 파일로 빌드해 nginx가 `/admin`으로 서빙한다.
 전체 구성은 `docs/architecture/architecture_latest.md`의 주요 흐름 5, 작업 범위는 Jira 에픽 S15P31C109-335를 본다.
 
 - 기술: Vite + React + TypeScript + Ant Design (화면 부품) + React Router (주소별 화면 전환)
@@ -60,7 +60,7 @@ src/
 │   └── menu.tsx          # 메뉴 목록
 ├── format.ts             # 화면 표시용 변환 (시각을 한국 시간으로)
 ├── index.css             # 공통 스타일 (여백, 막대 그래프의 마우스·키보드 반응)
-└── pages/                # 화면. 캐릭터 목록·등록·수정(Characters*, CharacterCreate*, CharacterEdit*. 등록·수정이 같이 쓰는 입력칸은 CharacterFields, 입력 규칙은 characterForm), 회원 목록·상세(Members*, MemberDetail*), 대화 보기(ConversationPage), 구독·결제(SubscriptionsPage), 대시보드(DashboardPage). HorizontalBars는 가로 막대 그래프(라이브러리 없이 CSS로 그림), usePagedList는 한 쪽씩 받아 오는 목록의 공통 처리
+└── pages/                # 화면. 캐릭터 목록·등록·수정(Characters*, CharacterCreate*, CharacterEdit*. 등록·수정이 같이 쓰는 입력칸은 CharacterFields, 입력 규칙은 characterForm), 회원 목록·상세(Members*, MemberDetail*), 대화 보기(ConversationPage), 구독·결제(SubscriptionsPage), 선제발화 계획·발송 내역(ProactivePlansPage), 대시보드(DashboardPage). HorizontalBars는 가로 막대 그래프(라이브러리 없이 CSS로 그림), usePagedList는 한 쪽씩 받아 오는 목록의 공통 처리
 ```
 
 기능별 API 호출은 `api/` 아래에 파일을 하나씩 둔다 (예: `api/characters.ts`).
