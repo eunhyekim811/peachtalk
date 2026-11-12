@@ -6,6 +6,15 @@ from app.persona.schemas import Answer
 from app.persona.output_style import strip_output_artifact_tail
 
 EMOTIONS = frozenset({'neutral', 'happy', 'shy', 'worried', 'surprised'})
+CHAT_ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "text": {"type": "string"},
+        "emotion": {"type": "string", "enum": sorted(EMOTIONS)},
+    },
+    "required": ["text", "emotion"],
+    "additionalProperties": False,
+}
 
 # A missing opening text field must not turn the remaining metadata into dialogue.
 _ORPHAN_EMOTION = re.compile(r'"\s*,\s*"emotion"\s*:')

@@ -40,8 +40,8 @@ def body():
 
 @pytest.fixture
 def harness(monkeypatch):
-    state = SimpleNamespace(events=[], queued=[], messages=None, text="취소했구나. 오늘은 뭐 하고 싶어?",
-                            model_error=None, input_block=False, output_block=False, guard_error=None,
+    state = SimpleNamespace(events=[], queued=[], messages=None, payloads=[], replies=[], text="취소했구나. 오늘은 뭐 하고 싶어?",
+                            model_error=None, input_block=False, output_blocks_remaining=0, guard_error=None,
                             context=MemoryContext(status="empty", user_id=10, character_id=987))
 
     class Session:
@@ -63,10 +63,13 @@ def harness(monkeypatch):
         def check_output(self, request):
             state.events.append("output")
             state.output_text = request.text
+            blocked = state.output_blocks_remaining > 0
+            if blocked:
+                state.output_blocks_remaining -= 1
             return GuardrailResult(
-                blocked=state.output_block,
-                reason="테스트용 출력 차단 사유" if state.output_block else None,
-                message=DETECTION_NOTICE if state.output_block else None,
+                blocked=blocked,
+                reason="테스트용 출력 차단 사유" if blocked else None,
+                message=DETECTION_NOTICE if blocked else None,
             )
 
     class Generator:
@@ -79,9 +82,13 @@ def harness(monkeypatch):
         async def generate_result(self, messages):
             state.events.append("generate")
             state.messages = messages
+            state.payloads.append(deepcopy(messages))
             if state.model_error:
                 raise state.model_error
-            return ModelResult(text=state.text, model="fake")
+            text = state.replies.pop(0) if state.replies else state.text
+            if isinstance(text, BaseException):
+                raise text
+            return ModelResult(text=text, model="fake")
 
     def register(session, given, request_id=None):
         state.events.append("register")
@@ -127,20 +134,13 @@ def test_answer_uses_spring_profile_and_registers_before_lookup(body, harness):
     assert [m["content"] for m in state.messages[1:-1]] == [m["text"] for m in body["history"]]
 
 
-@pytest.mark.parametrize("stage", ["INPUT", "OUTPUT"])
-def test_blocking_keeps_only_safe_user_memory(body, harness, stage):
+def test_input_block_stops_before_memory_and_generation(body, harness):
     state, client = harness
-    state.input_block = stage == "INPUT"
-    state.output_block = stage == "OUTPUT"
+    state.input_block = True
     response = client.post("/chat", json=body)
-    assert response.status_code == 200
     assert response.json() == {"result": "BLOCKED", "blocked": {
-        "stage": stage, "code": "CONTENT_BLOCKED", "message": DETECTION_NOTICE}}
-    if stage == "INPUT":
-        assert state.events == ["input"] and state.queued == []
-    else:
-        assert "register" in state.events and state.queued == [50]
-    assert state.text not in response.text
+        "stage": "INPUT", "code": "CONTENT_BLOCKED", "message": DETECTION_NOTICE}}
+    assert state.events == ["input"] and state.queued == []
 
 
 @pytest.mark.parametrize("status", ["empty", "unavailable"])
@@ -291,10 +291,13 @@ def test_output_inspection_failure_does_not_leak_generated_text(body, harness, m
 @pytest.mark.parametrize("text", ["   ", "😀"])
 def test_empty_reply_is_not_returned_as_success(body, harness, text):
     state, client = harness
-    state.text = text
+    state.replies = [text, state.text]
     response = client.post("/chat", json=body)
-    assert response.status_code == 502 and response.json()["code"] == "PERSONA_UPSTREAM_ERROR"
-    assert state.queued == []
+    assert response.status_code == 200
+    assert response.json()['answer']['text'] == state.text
+    assert state.events.count('generate') == 2 and state.events.count('output') == 1
+    assert state.queued == [50]
+    assert state.payloads[1] == state.payloads[0]
 
 
 def test_spring_persona_name_is_available_even_when_profile_omits_it(body, harness):
@@ -438,23 +441,21 @@ def test_unknown_emotion_never_breaks_dialogue(body, harness, emotion):
 @pytest.mark.parametrize('raw', ['{"text":', '{"emotion":"happy"}', '{"text":3}', '[]', '{"text":"  "}', '```json\n{"text":"응"}'])
 def test_malformed_emotion_output_is_not_shown_as_dialogue(body, harness, raw):
     state, client = harness
-    state.text = raw
+    state.replies = [raw, state.text]
     response = client.post('/chat', json=body)
-    assert response.status_code == 502
-    assert response.json()['code'] == 'PERSONA_UPSTREAM_ERROR'
-    assert 'answer' not in response.json()
-    assert state.queued == []
+    assert response.status_code == 200
+    assert response.json()['answer']['text'] == state.text
+    assert state.events.count('output') == 1 and state.queued == [50]
 
 
 def test_output_block_does_not_expose_emotion_or_dialogue(body, harness):
     state, client = harness
-    state.text = '{"text":"비공개 생성 대사", "emotion":"happy"}'
-    state.output_block = True
+    state.replies = ['{"text":"비공개 생성 대사", "emotion":"happy"}', state.text]
+    state.output_blocks_remaining = 1
     response = client.post('/chat', json=body)
-    assert response.json()['result'] == 'BLOCKED'
-    assert 'answer' not in response.json() and 'emotion' not in response.text
+    assert response.json()['answer'] == {'text': state.text, 'emotion': 'neutral'}
     assert '비공개 생성 대사' not in response.text
-    assert state.queued == [50]
+    assert state.events.count('generate') == 2 and state.queued == [50]
 
 
 def test_fenced_json_is_unwrapped_and_emoji_cleanup_still_applies(body, harness):
@@ -462,7 +463,7 @@ def test_fenced_json_is_unwrapped_and_emoji_cleanup_still_applies(body, harness)
     state.text = '```json\n{"text":"반가워 😊", "emotion":"happy"}\n```'
     response = client.post('/chat', json=body)
     assert response.json()['answer'] == {'text': '반가워', 'emotion': 'happy'}
-    assert state.output_text == '반가워 😊'
+    assert state.output_text == response.json()['answer']['text']
 
 
 @pytest.mark.parametrize('format', ['plain', 'fenced', 'emotion_first'])
@@ -489,11 +490,11 @@ def test_duplicate_dialogue_and_json_is_unwrapped_before_output_inspection(body,
 ])
 def test_ambiguous_or_broken_envelope_is_not_stored_as_dialogue(body, harness, raw):
     state, client = harness
-    state.text = raw
+    state.replies = [raw, state.text]
     response = client.post('/chat', json=body)
-    assert response.status_code == 502
-    assert 'answer' not in response.json()
-    assert 'output' not in state.events
+    assert response.status_code == 200
+    assert response.json()['answer']['text'] == state.text
+    assert state.events.count('generate') == 2 and state.events.count('output') == 1
 
 
 @pytest.mark.parametrize('stage', ['input', 'memory', 'generation', 'output'])
@@ -504,7 +505,7 @@ def test_whole_request_timeout_stops_pipeline_and_returns_504(body, harness, mon
 
     state, client = harness
     generator_type = app.dependency_overrides[chat_service.get_chat_generator]
-    generator_type.settings.chat_timeout_seconds = 0.03
+    generator_type.settings.chat_timeout_seconds = 0.1
     completed = Event()
     if stage == 'generation':
         async def slow(self, messages):
@@ -518,7 +519,7 @@ def test_whole_request_timeout_stops_pipeline_and_returns_504(body, harness, mon
         original = chat_service._register_and_lookup_owned
         def slow(*args):
             try:
-                clock.sleep(0.15)
+                clock.sleep(0.3)
                 return original(*args)
             finally:
                 completed.set()
@@ -529,7 +530,7 @@ def test_whole_request_timeout_stops_pipeline_and_returns_504(body, harness, mon
         original = getattr(guard, name)
         def slow(self, request):
             try:
-                clock.sleep(0.15)
+                clock.sleep(0.3)
                 return original(self, request)
             finally:
                 completed.set()
@@ -621,4 +622,165 @@ def test_empty_output_artifact_cleanup_preserves_emotion(body, harness, emotion)
     response = client.post('/chat', json=body)
     assert response.status_code == 200
     assert response.json()['answer'] == {'text': '내가 잘못 봤네.', 'emotion': emotion}
-    assert state.output_text == raw
+    assert state.output_text == response.json()['answer']['text']
+
+
+@pytest.mark.parametrize('mode', ['blocked', 'parse', 'mixed'])
+@pytest.mark.parametrize('count', [1, 3, 5])
+def test_retries_preserve_context_until_output_is_blocked(body, harness, mode, count):
+    from app.persona.conversation_rules import FALLBACK_RULE
+    state, client = harness
+    bad = '{"text":' if mode != 'blocked' else '검사에서 차단한 대사'
+    state.replies = [bad] * count + [state.text]
+    state.output_blocks_remaining = count if mode == 'blocked' else int(mode == 'mixed')
+    if mode == 'mixed':
+        state.replies.insert(count, '검사에서 차단한 대사')
+    response = client.post('/chat', json=body)
+    assert response.status_code == 200
+    assert response.json()['answer']['text'] == state.text
+    assert state.events.count('generate') == count + 1 + int(mode == 'mixed')
+    assert state.events.count('input') == state.events.count('register') == state.events.count('context') == 1
+    assert state.queued == [50]
+    for attempt, messages in enumerate(state.payloads[1:], start=1):
+        if mode == 'parse' or (mode == 'mixed' and attempt <= count):
+            assert messages == state.payloads[0]
+            continue
+        assert [m['role'] for m in messages] == ['system', 'developer']
+        assert messages[1]['content'] == FALLBACK_RULE
+        combined = '\n'.join(m['content'] for m in messages)
+        assert body['persona']['profile'] in combined
+        assert body['message']['text'].strip() not in combined
+        assert all(item['text'] not in combined for item in body['history'])
+        assert '[기억 Context' not in combined
+        assert '검사에서 차단한 대사' not in combined
+
+
+@pytest.mark.parametrize('mode', ['blocked', 'parse'])
+def test_repeated_replacements_obey_total_deadline(body, harness, mode):
+    state, client = harness
+    generator = app.dependency_overrides[chat_service.get_chat_generator]
+    generator.settings.chat_timeout_seconds = 0.1
+    if mode == 'blocked':
+        state.output_blocks_remaining = 100000
+    else:
+        state.text = '{"text":'
+    response = client.post('/chat', json=body)
+    assert response.status_code == 504 and response.json()['code'] == 'PERSONA_TIMEOUT'
+    assert state.events.count('generate') > 1
+    assert state.queued == []
+
+
+@pytest.mark.parametrize('failure', ['transport', 'cancel', 'inspection'])
+def test_replacement_errors_stop_without_returning_unchecked_text(body, harness, monkeypatch, failure):
+    import asyncio
+    from fastapi import BackgroundTasks
+    state, client = harness
+    state.replies = ['{"text":', state.text]
+    guard_type = app.dependency_overrides[get_guardrail_service]
+    generator_type = app.dependency_overrides[chat_service.get_chat_generator]
+    if failure == 'cancel':
+        state.replies[1] = asyncio.CancelledError()
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(chat_service.generate_chat(ChatRequest.model_validate(body), guard_type(), generator_type(), None, BackgroundTasks()))
+    else:
+        if failure == 'transport':
+            state.replies[1] = httpx.ConnectError('private detail')
+        else:
+            def inspect(self, request):
+                raise AppError('GUARDRAIL_TIMEOUT', '검사 시간 초과', 504)
+            monkeypatch.setattr(guard_type, 'check_output', inspect)
+        response = client.post('/chat', json=body)
+        assert response.status_code == (502 if failure == 'transport' else 504)
+        assert 'answer' not in response.json() and 'private detail' not in response.text
+    assert state.events.count('generate') == 2 and state.queued == []
+
+
+def test_parse_error_during_fallback_keeps_fallback_context(body, harness):
+    state, client = harness
+    state.replies = ['차단 대사', '{"text":', state.text]
+    state.output_blocks_remaining = 1
+    response = client.post('/chat', json=body)
+    assert response.status_code == 200
+    assert state.events.count('generate') == 3
+    assert state.payloads[1] == state.payloads[2]
+    assert [item['role'] for item in state.payloads[2]] == ['system', 'developer']
+    assert state.queued == [50]
+
+
+@pytest.mark.parametrize('protocol', ['openai', 'responses'])
+@pytest.mark.parametrize('upstream_status', [200, 400])
+def test_chat_factory_requests_strict_structured_output(body, harness, monkeypatch, protocol, upstream_status):
+    import json
+    from app.persona.chat_emotion import CHAT_ANSWER_SCHEMA, EMOTIONS
+    from app.persona.runtime import PersonaRuntime
+    state, client = harness
+    requests = []
+    def handle(request):
+        sent = json.loads(request.content)
+        requests.append(sent)
+        if protocol == 'responses':
+            schema_format = sent['text']['format']
+            assert schema_format['type'] == 'json_schema'
+            assert 'response_format' not in sent and 'messages' not in sent
+            assert sent['input'][-1]['content'] == body['message']['text']
+        else:
+            assert sent['response_format']['type'] == 'json_schema'
+            schema_format = sent['response_format']['json_schema']
+            assert 'text' not in sent and 'input' not in sent
+            assert sent['messages'][-1]['content'] == body['message']['text']
+        assert schema_format['strict'] is True
+        schema = schema_format['schema']
+        assert schema == CHAT_ANSWER_SCHEMA
+        assert schema['additionalProperties'] is False
+        assert schema['required'] == ['text', 'emotion']
+        assert schema['properties']['text'] == {'type': 'string'}
+        assert set(schema['properties']['emotion']['enum']) == EMOTIONS
+        if upstream_status != 200:
+            return httpx.Response(upstream_status, json={'error': {'message': 'PRIVATE_UNSUPPORTED_SCHEMA'}})
+        content = json.dumps({'text': '응, 그 이야기 이어서 해 줘.', 'emotion': 'happy'}, ensure_ascii=False)
+        if protocol == 'responses':
+            return httpx.Response(200, json={
+                'status': 'completed', 'model': 'offline-model',
+                'output': [{'type': 'message', 'role': 'assistant', 'status': 'completed',
+                            'content': [{'type': 'output_text', 'text': content}]}],
+            })
+        return httpx.Response(200, json={
+            'model': 'offline-model',
+            'choices': [{'message': {'content': content}, 'finish_reason': 'stop'}],
+        })
+    settings = PersonaRuntime(_env_file=None, gms_api_key='offline-key',
+                              gms_chat_url='https://example.invalid/chat',
+                              gms_model='offline-model', gms_protocol=protocol)
+    monkeypatch.setattr(chat_service, 'get_persona_runtime', lambda: settings)
+    generator = chat_service.get_chat_generator()
+    generator.transport = httpx.MockTransport(handle)
+    app.dependency_overrides[chat_service.get_chat_generator] = lambda: generator
+    response = client.post('/chat', json=body)
+    assert len(requests) == 1
+    if upstream_status == 200:
+        assert response.status_code == 200
+        assert response.json()['answer'] == {'text': state.output_text, 'emotion': 'happy'}
+        assert state.queued == [50]
+    else:
+        assert response.status_code == 502 and response.json()['code'] == 'PERSONA_UPSTREAM_ERROR'
+        assert 'PRIVATE' not in response.text
+        assert state.queued == [] and 'output' not in state.events
+
+
+@pytest.mark.parametrize('protocol', ['openai', 'responses'])
+def test_generic_generator_defaults_to_unstructured_output(protocol):
+    from app.persona.gms import GmsReplyGenerator
+    from app.persona.runtime import PersonaRuntime
+    settings = PersonaRuntime(_env_file=None, gms_protocol=protocol)
+    payload = GmsReplyGenerator(settings)._payload([{'role': 'user', 'content': '안녕'}])
+    assert 'response_format' not in payload and 'text' not in payload
+
+
+def test_anthropic_chat_factory_uses_native_adapter(monkeypatch):
+    from app.persona.anthropic_gms import AnthropicGmsReplyGenerator
+    from app.persona.runtime import PersonaRuntime
+    settings = PersonaRuntime(_env_file=None, gms_protocol='anthropic')
+    monkeypatch.setattr(chat_service, 'get_persona_runtime', lambda: settings)
+    generator = chat_service.get_chat_generator()
+    assert isinstance(generator, AnthropicGmsReplyGenerator)
+    assert generator.response_schema is None

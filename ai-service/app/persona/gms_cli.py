@@ -22,10 +22,12 @@ from app.persona.generation_audit import PROMPT_TEMPLATE_VERSION
 from app.persona.output_style import clean_persona_text
 from app.persona.gms_errors import GmsResponseError
 
+from app.persona.conversation_rules import FALLBACK_RULE
+
 EVENT_RULES = {
     "opening": "사용자가 CLI에 접속했고 아직 아무 말도 하지 않았다. 캐릭터가 자신의 이름을 짧게 먼저 소개하고 일상 화제 하나를 구체적으로 꺼낸다. 첫 접속을 재회로 표현하지 않고, 사용자 이름·현재 상황은 추측하지 않는다.",
     "idle": "사용자 입력이 잠시 없는 동안 캐릭터가 한 번 먼저 말을 건다. 답장을 재촉하거나 기다렸다고 부담을 주지 말고, 가벼운 자기 생각이나 새로운 일상 화제 하나만 짧게 꺼낸다.",
-    "fallback": "캐릭터 설정과 말투에 맞는 새로운 일상 화제 하나를 먼저 건넨다. 가벼운 자기 생각이나 작은 발견·취향으로 자연스럽게 시작한다. 사용자의 말이나 행동을 추측하지 않고, 사용자를 평가하거나 훈계하지 않는다. 이전 화제를 이어가거나 무슨 일이 있었는지 설명하지 않는다. 나레이션·행동지문 없이 팬에게 보내는 채팅 말만 쓴다.",
+    "fallback": FALLBACK_RULE,
 }
 
 def cli_messages(character, history, *, text=None, event=None, prompt_mode="current"):

@@ -74,8 +74,9 @@ class _Response(BaseModel):
             completion_tokens=self.usage.output_tokens if self.usage else None)
 
 class GmsReplyGenerator:
-    def __init__(self, settings: PersonaRuntime, *, transport=None, client=None):
+    def __init__(self, settings: PersonaRuntime, *, transport=None, client=None, response_schema: dict | None = None):
         self.settings = settings
+        self.response_schema = response_schema
         self.transport = transport
         self._http_client = client
         # Temporary CLI diagnostics: no response bodies are retained for API calls.
@@ -110,6 +111,12 @@ class GmsReplyGenerator:
             #     payload["max_output_tokens"] = config.gms_max_output_tokens
         else:
             payload["messages"] = messages
+        if self.response_schema is not None:
+            schema_format = {"name": "reply", "strict": True, "schema": self.response_schema}
+            if config.gms_protocol == "responses":
+                payload["text"] = {"format": {"type": "json_schema", **schema_format}}
+            else:
+                payload["response_format"] = {"type": "json_schema", "json_schema": schema_format}
         return payload
 
     async def generate_result(self, messages: list[dict[str, str]]) -> ModelResult:

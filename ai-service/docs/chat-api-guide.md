@@ -16,10 +16,12 @@ FastAPI는 public DB를 읽거나 채팅 메시지를 저장하지 않는다.
 1. 입력 가드레일 통과 후 `jobs.register_job(session, worker.extraction_input_from_chat(body), request_id=None)`.
 2. `get_context`에 동일 사용자·캐릭터 ID 및 현재 메시지 원문을 전달한다. 임베더는 기존 `get_embedder` 의존성이다.
 3. Spring 프로필 + 공통 규칙 + 서비스 시간대의 현재 시각/요일 + 기억 + 최근 이력 + 현재 메시지로 모델을 호출한다.
-4. 생성 원문에 출력 가드레일을 적용한다. 통과한 답변만 표현 후처리 후 반환한다.
-5. 정상 답변과 OUTPUT 차단 모두 응답 뒤 `jobs.mark_queued_later(job.id)`를 실행한다. INPUT 차단에는 등록·조회·생성·큐 전환이 없다.
+4. 생성 답변의 대사·감정을 분리하고 표현을 정리한 최종 대사에 출력 가드레일을 적용한다. 대사 JSON 해석 실패·정리 후 빈 답변이면 해당 생성 요청의 사용자 입력·이력·기억을 유지해 다시 생성한다. 실패한 모델 답변은 요청에 추가하지 않는다. 출력 검사에서 차단되면 새 일상 선제발화를 생성해 검사한다. 대체 요청에는 캐릭터 설정·현재 시각·출력 형식과 새 화제 지침을 사용하며 사용자 입력·이력·기억·실패한 답변은 제외한다. 횟수 상한 없이 기존 전체 요청 시간 제한(기본 25초) 안에서 반복한다. 통신·공급자 응답 오류와 검사 오류는 오류 응답으로 종료한다.
+5. 검사에 통과한 정상·대체 답변은 응답 뒤 `jobs.mark_queued_later(job.id)`를 실행한다. INPUT 차단에는 등록·조회·생성·큐 전환이 없다.
 
 현재 모듈 설정에 따라 기존 Responses/Chat Completions/Anthropic 어댑터를 선택한다.
+Persona `POST /chat`의 OpenAI 어댑터는 필수 문자열 text와 필수 emotion(허용된 다섯 값), 추가 필드 금지를 JSON Schema로 지정하고 strict=true로 요청한다. Chat Completions는 response_format.json_schema, Responses는 text.format을 사용한다. Anthropic 어댑터는 기존 출력 지침을 사용한다. 스키마는 채팅용 생성기에서 지정한다. 일반 생성기를 사용하는 CLI·기억·선제발화 호출에는 기본적으로 스키마를 지정하지 않는다.
+GMS 경로·모델의 구조화 출력 옵션 지원은 별도 확인이 필요하다. 지원하지 않아 HTTP 오류를 반환하면 기존 Persona 오류 응답으로 처리한다. 모의 요청 검증은 옵션 전송을 확인하며 실제 공급자의 스키마 준수율은 측정하지 않는다.
 `GMS_*`와 `GUARDRAIL_*`는 별도 설정이며 대화 모델을 바꿔도 검사 모델을 바꾸지 않는다.
 프로필·기억·검사기·워커 구현을 복제하지 않고 공개 인터페이스만 호출한다.
 
@@ -54,7 +56,7 @@ OUTPUT 차단 후 연속 user 또는 홀수 개 이력은 허용한다. CLI의 �
 
 차단 200: `{"result":"BLOCKED","blocked":{"stage":"INPUT","code":"CONTENT_BLOCKED","message":"부적절한 표현 또는 요청을 감지했습니다."}}`
 
-OUTPUT이면 stage만 OUTPUT이며 answer/생성 원문은 내보내지 않는다.
+출력 차단된 대사는 반환하지 않고 대체 선제발화 생성으로 이어간다. 전체 시간 제한 소진 시 PERSONA_TIMEOUT(504)을 반환한다.
 현재 binary 가드레일은 세부 분류를 반환하지 않으므로 `SEXUAL_CONTENT` 등을 추측하지 않는다.
 `CONTENT_BLOCKED`의 최종 명칭과 서버 간 인증은 118/85/48/49 담당 확인이 남았다.
 usage는 선택 필드라 생략한다. emotion은 시네마용 5개 값으로 반환하며, 감정 미제공 모델 출력은 neutral로 처리한다.
