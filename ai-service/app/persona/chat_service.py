@@ -20,6 +20,7 @@ from app.persona.chat_prompt import build_chat_messages, build_fallback_messages
 from app.persona.chat_emotion import CHAT_ANSWER_SCHEMA, parse_chat_answer
 from app.persona.gms import GmsReplyGenerator
 from app.persona.gms_errors import ModelNotConfiguredError
+from app.persona.error_logging import log_chat_failure
 from app.persona.output_style import clean_persona_text
 from app.persona.runtime import get_persona_runtime
 from app.persona.schemas import AnswerResponse, Blocked, BlockedResponse, ChatRequest
@@ -80,7 +81,8 @@ async def generate_chat(body: ChatRequest, guardrail: GuardrailService,
     try:
         async with asyncio.timeout(seconds):
             return await _generate_chat(body, guardrail, generator, embedder, background_tasks)
-    except TimeoutError:
+    except TimeoutError as error:
+        log_chat_failure(body, "chat_deadline", error, "PERSONA_TIMEOUT")
         raise AppError('PERSONA_TIMEOUT', '대화 응답 시간이 초과되었습니다.', 504) from None
 
 
@@ -91,23 +93,31 @@ async def _generate_chat(body, guardrail, generator, embedder, background_tasks)
     now = datetime.now(generator.settings.tz)
     job_id, context = await asyncio.to_thread(_register_and_lookup_owned, body, embedder, now)
     messages = build_chat_messages(body, context, now)
+    attempt = 0
     while True:
+        attempt += 1
         try:
             async with generator.connection():
                 result = await generator.generate_result(messages)
-        except ModelNotConfiguredError:
+        except ModelNotConfiguredError as error:
+            log_chat_failure(body, "model_generation", error, "PERSONA_NOT_CONFIGURED", attempt=attempt)
             raise AppError("PERSONA_NOT_CONFIGURED", "대화 모델 설정을 확인해주세요.", 503) from None
-        except (httpx.TimeoutException, TimeoutError):
+        except (httpx.TimeoutException, TimeoutError) as error:
+            log_chat_failure(body, "model_generation", error, "PERSONA_TIMEOUT", attempt=attempt)
             raise AppError("PERSONA_TIMEOUT", "대화 모델 응답 시간이 초과되었습니다.", 504) from None
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError) as error:
+            log_chat_failure(body, "model_generation", error, "PERSONA_UPSTREAM_ERROR", attempt=attempt)
             raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델 응답을 처리하지 못했습니다.", 502) from None
+        stage = "parse_chat_answer"
         try:
             answer = parse_chat_answer(result.text)
+            stage = "clean_persona_text"
             text = clean_persona_text(answer.text)
             if not text:
                 raise ValueError("empty_reply")
             answer = answer.model_copy(update={"text": text})
-        except ValueError:
+        except ValueError as error:
+            log_chat_failure(body, stage, error, "PERSONA_UPSTREAM_ERROR", action="regenerate", attempt=attempt)
             # 형식 오류는 현재 요청 문맥을 유지하고 실패한 출력은 추가하지 않는다.
             # 즉시 완료되는 생성기에서도 전체 시간 제한과 취소를 반영한다.
             await asyncio.sleep(0)

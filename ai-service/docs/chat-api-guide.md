@@ -154,3 +154,8 @@ SCHEDULE의 대상 일정이 취소되었거나 확인되지 않으면 일정 �
 
 기존 기억 모듈 계약과 배치 문서에 남아 있는 SKIP 처리 설명은 이 생성 정책과 차이가 있다.
 기억 모듈의 조회 결과 형식과 배치의 기존 SKIP 수신 호환성은 그대로 사용한다.
+
+
+## 재생성 오류 로그
+
+`app.persona.error_logging`의 `persona_chat_failure` 로그는 모델 호출(`model_generation`), 대사 해석(`parse_chat_answer`), 표현 정리(`clean_persona_text`), 전체 시간 제한(`chat_deadline`) 단계를 기록한다. `action=regenerate`는 현재 요청 문맥을 유지하며 다시 생성하는 처리다. `action=terminate`는 요청 종료이며, 생성 시도 번호는 `attempt`에 기록한다. 재생성 로그의 `error_code`는 해당 실패의 분류이며 최종 API 오류 반환을 의미하지 않는다. 모델 원문·헤더·URL·예외 메시지는 기록하지 않는다. 종료된 API 오류에는 공통 진단의 예외 연결 정보와 `X-AI-Error-ID`가 제공된다.

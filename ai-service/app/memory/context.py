@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.diagnostics import log_internal_failure
 from app.memory import timing
 from app.memory.embedding import Embedder, EmbeddingError
 from app.memory.models import MemoryEvent, MemoryVersion
@@ -151,7 +152,7 @@ def collect_beyond_shortcut(
             limit=SEARCH_LIMIT, max_distance=get_settings().memory_search_max_distance,
         )
     except EmbeddingError as exc:
-        log.warning("의미 검색을 못 해 최근 언급순으로 내려갑니다(관련도순 아님): %s", exc.message)
+        log_internal_failure("memory_semantic_fallback", exc)
         if trace is not None:
             trace["path"] = "fallback"
             trace["fallback_reason"] = exc.message[:120]  # 타임아웃·차단기 열림·설정 없음을 기록에서 구분한다(-306)
@@ -215,6 +216,7 @@ def _get_context(
             if request.query is not None and len(candidates) > SHORTCUT_LIMIT:
                 candidates = collect_beyond_shortcut(session, embedder, request, candidates, trace)
     except AppError as exc:
+        log_internal_failure("memory_context_unavailable", exc)
         trace["ok"] = False
         trace["error"] = f"{exc.code}: {exc.message}"[:200]
         return MemoryContext(
