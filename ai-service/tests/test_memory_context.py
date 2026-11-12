@@ -336,6 +336,29 @@ def test_distance_floor_drops_unrelated_memories(db_session: Session, monkeypatc
     assert result.truncated is False  # 하한으로 뺀 것은 "관련 기억이 빠진 것"이 아니다
 
 
+def test_guarantee_keeps_nearest_memories_beyond_the_floor(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = _eleven_embedded(db_session)
+    monkeypatch.setattr(get_settings(), "memory_search_max_distance", 0.0)  # 아무것도 통과 못 하는 하한
+    query = "매운 음식 먹어도 될까?"
+
+    off = get_context(db_session, _request(query), NOW, FakeEmbedder())
+    assert [f.event_id for f in off.facts] == [ids["interview"]]  # 기본(0): 창 일정만
+
+    monkeypatch.setattr(get_settings(), "memory_search_guarantee", 1)
+    one = get_context(db_session, _request(query), NOW, FakeEmbedder())
+    assert [f.event_id for f in one.facts] == [ids["interview"], ids["food"]]  # 가장 가까운 한 건은 하한 밖이어도 든다
+
+    monkeypatch.setattr(get_settings(), "memory_search_guarantee", 3)
+    three = get_context(db_session, _request(query), NOW, FakeEmbedder())
+    assert len(three.facts) in (3, 4) and three.facts[1].event_id == ids["food"]  # 가까운 3건(창 일정이 그 안이면 겹친다)
+
+    monkeypatch.setattr(get_settings(), "memory_search_max_distance", 2.0)     # 하한이 넉넉하면 보장은 결과를 바꾸지 않는다
+    wide_on = get_context(db_session, _request(query), NOW, FakeEmbedder())
+    monkeypatch.setattr(get_settings(), "memory_search_guarantee", 0)
+    wide_off = get_context(db_session, _request(query), NOW, FakeEmbedder())
+    assert [f.event_id for f in wide_on.facts] == [f.event_id for f in wide_off.facts]
+
+
 def test_shortcut_never_calls_the_embedder(db_session: Session) -> None:
     for i in range(SHORTCUT_LIMIT):
         _create_embedded(db_session, f"사실 {i}", "fact", 101 + i)

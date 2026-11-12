@@ -493,6 +493,7 @@ class ManyConfig:
     probes_only: bool = False  # 기억을 지우지도 쌓지도 않고, 지금 DB의 기억에 마지막 단계의 질문만 던진다
     today: date | None = None  # 테스트에서 고정용. 실제 실행은 이 PC의 오늘
     floor: float = 0.70
+    guarantee: int = 0  # 설정 memory_search_guarantee(-369). 가정 계산이 서비스와 같은 규칙을 쓰게 한다
     max_items: int = 10
     max_chars: int = 1500
 
@@ -556,7 +557,7 @@ def run_many(config: ManyConfig, client: Any, reader: Any, writer: Any, worker: 
     out: dict[str, Any] = {
         "scenario_id": scenario["id"], "today": scenario["today"], "date_shift_days": shift_days, "member_id": member_id,
         "character_id": character_id, "pad_turns": config.pad_turns, "answers": config.answers,
-        "floor": config.floor, "max_items": config.max_items, "max_chars": config.max_chars,
+        "floor": config.floor, "guarantee": config.guarantee, "max_items": config.max_items, "max_chars": config.max_chars,
         "answer_stages": config.answer_stages, "probes_only": config.probes_only,
         "ran_at": datetime.now(timezone.utc).isoformat(),
         "reset": None if config.probes_only else reader.reset(member_id, character_id),
@@ -589,7 +590,8 @@ def run_many(config: ManyConfig, client: Any, reader: Any, writer: Any, worker: 
                                         "text": probe["text"], "measure": measure,
                                         "verdict": judge_probe(probe, measure, judges, config.floor)}
                 if measure["path"] != "fallback" and not measure.get("distance_error"):
-                    sim = simulate(measure["rows"], date.fromisoformat(measure["today"]), config.floor, config.max_items, config.max_chars)
+                    sim = simulate(measure["rows"], date.fromisoformat(measure["today"]), config.floor, config.max_items, config.max_chars,
+                                   config.guarantee)
                     item["sim_agrees"] = sim["final"] == measure["final"]
                 if answers_at(stage["id"], config.answers, config.answer_stages):
                     item["pad_inserted"] = writer.insert_turns(member_id, character_id,
@@ -709,7 +711,7 @@ def render_summary(run: dict, out: dict) -> str:
         f"- 파일: `{run['scenario_file']}` · 시나리오 {out['scenario_id']} · 날짜 {out['date_shift_days']:+d}일 밀어 오늘({out['today']}) 기준",
         f"- 경로: {run['ai_client_mode']} · 완충 잡담 {out['pad_turns']}턴 · 답변 수집 {out['answers']} · 코드 {run['git_commit']}",
         f"- 모델(이 도구가 읽은 설정): 답변 {run['models'].get('answer')} · 게이트 {run['models'].get('gate')} · 추출 {run['models'].get('extract')}",
-        f"- 조회 설정: 거리 하한 {out['floor']} · 예산 {out['max_items']}건·{out['max_chars']}자 · 지름길 {SHORTCUT_LIMIT}건 이하",
+        f"- 조회 설정: 거리 하한 {out['floor']} · 가까운 {out.get('guarantee', 0)}건 보장 · 예산 {out['max_items']}건·{out['max_chars']}자 · 지름길 {SHORTCUT_LIMIT}건 이하",
         f"- 실제 채팅 턴: {run['chat_turns']} · 걸린 시간 {run['elapsed_seconds']:.0f}초",
     ]
     if out.get("stopped"):
@@ -936,7 +938,7 @@ def main() -> int:
                         pad_turns=args.pad_turns, job_timeout=args.job_timeout, send_retries=args.send_retries,
                         max_stage=args.max_stage, probe_ids=args.probe, answers=not args.no_answers,
                         answer_stages=args.answers_stage, probes_only=args.probes_only,
-                        floor=settings.memory_search_max_distance)
+                        floor=settings.memory_search_max_distance, guarantee=settings.memory_search_guarantee)
     started = time.monotonic()
     out_json = RESULTS_DIR / f"many-{run_id}.json"
 

@@ -6,7 +6,7 @@
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # 의미 검색 하한(코사인 거리). 이보다 먼 기억은 "무관"으로 보고 후보에서 뺀다. 조회 깔때기(-80)가 쓴다.
     # 2026-10-30 개발용 측정(eval/results/embedding-distance-2026-10-30.md)에서 관련 63%·무관 2.3%가 남는 지점. 제안값이며 운영 데이터로 다시 잰다.
     memory_search_max_distance: float = 0.70
+    # 가장 가까운 이 수만큼은 하한 밖이어도 후보에 넣는다(S15P31C109-369). 0이면 끔(지금까지와 같은 동작).
+    # 하한을 아예 없애려면 MEMORY_SEARCH_MAX_DISTANCE=2.0(코사인 거리의 최댓값)으로 둔다.
+    # 둘 다 비교 실험용으로 넣었고 기본값은 아직 바꾸지 않았다. 고른 값은 eval/results의 -369 보고서를 따른다.
+    memory_search_guarantee: int = Field(default=0, ge=0, le=30)
 
     # 응답 뒤 기억 추출 워커(S15P31C109-229). 켜면 FastAPI 프로세스 안에서 주기적으로 memory_jobs를 집어 처리한다.
     # 별도 프로세스로 띄우려면 끄고 `python -m app.memory.jobs`로 실행한다(실행 형태는 인프라와 합의 전, 전략 §12).
