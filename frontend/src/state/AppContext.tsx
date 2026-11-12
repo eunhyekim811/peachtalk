@@ -38,6 +38,10 @@ interface AppContextType {
   setCurrentPlan: (plan: PlanTier) => void;
   markCharacterRead: (characterId: CharacterId, messageId?: string) => void;
   refreshCharacters: () => Promise<void>;
+  /** 화면을 그대로 둔 채 캐릭터 목록을 다시 받아 바꾼다. 관리자가 바꾼 사진 등을 반영할 때 쓴다 (실패하면 예전 목록 유지) */
+  refreshCharactersSilently: () => void;
+  /** 상세 API로 받은 최신 캐릭터를 공통 목록에도 반영한다 (아바타·프로필 화면이 바로 같은 사진을 쓰도록) */
+  applyCharacterDetail: (character: Character) => void;
   updateChatRoomSettings: (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => void;
   leaveChatRoom: (characterId: CharacterId) => void;
   reopenChatRoom: (characterId: CharacterId) => void;
@@ -177,6 +181,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     await loadCharacters();
   };
 
+  // 조용한 새로고침 (S15P31C109-360): 관리자가 바꾼 사진이 다시 로그인하지 않아도 보이도록 화면 전환·앱 복귀 때 부른다
+  // loadCharacters와 달리 로딩 화면을 띄우지 않고, 실패하면 예전 목록을 그대로 둔다
+  // 그사이 로그아웃·새 로그인으로 목록 요청이 바뀌었으면(charactersRequest가 달라짐) 결과를 버린다
+  // 목록을 처음 받는 중이거나 이미 조용한 새로고침 중이면 다시 부르지 않는다
+  const silentRefreshing = useRef(false);
+  const refreshCharactersSilently = () => {
+    if (silentRefreshing.current || charactersLoading || !isAuthenticated) return;
+    silentRefreshing.current = true;
+    const requestId = charactersRequest.current;
+    characterService.getCharacters()
+      .then((list) => { if (requestId === charactersRequest.current) applyCharacters(list); })
+      .catch(() => {})
+      .finally(() => { silentRefreshing.current = false; });
+  };
+
+  // 상세 응답에는 안 읽은 수가 없을 수 있어 목록의 값을 그대로 둔다
+  const applyCharacterDetail = (detail: Character) => {
+    setCharacters((previous) => previous.map((character) =>
+      character.id === detail.id ? { ...detail, unreadCount: character.unreadCount } : character));
+  };
+
   const updateChatRoomSettings = (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => {
     if (patch.backgroundImageUri !== undefined) {
       const key = backgroundStorageKey(user.id, characterId);
@@ -221,6 +246,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setCurrentPlan,
         markCharacterRead,
         refreshCharacters,
+        refreshCharactersSilently,
+        applyCharacterDetail,
         updateChatRoomSettings,
         leaveChatRoom,
         reopenChatRoom,
