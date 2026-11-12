@@ -7,12 +7,10 @@ import { colors } from '../../theme/colors';
 import type { CharacterId } from '../../types/character';
 import { Text } from '../common/AppText';
 import { PopupMenu } from '../common/PopupMenu';
+import { getBgmSource } from '../../services/bgmService';
+import { ApiError } from '../../services/apiClient';
+import { showNotice } from '../../state/noticeStore';
 
-const cinemaBgm: Partial<Record<CharacterId, number>> = {
-  ayaa: require('../../../assets/cinema/bgm/ayaa.wav'),
-  komi: require('../../../assets/cinema/bgm/komi.wav'),
-  niah: require('../../../assets/cinema/bgm/niah.wav'),
-};
 export function useSavedVolume(key: string, defaultVolume: number) {
   const [volume, setVolume] = useState<number | null>(null);
 
@@ -44,41 +42,63 @@ interface MenuProps {
   children?: React.ReactNode;
 }
 
-export function CinemaBgmButton({ characterId, ...menu }: MenuProps & { characterId: CharacterId }) {
+export function CinemaBgmButton({ characterId, bgmAvailable, ...menu }: MenuProps & { characterId: CharacterId; bgmAvailable?: boolean }) {
   const isFocused = useIsFocused();
-  const source = Object.prototype.hasOwnProperty.call(cinemaBgm, characterId)
-    ? cinemaBgm[characterId]
-    : undefined;
   if (!isFocused) return null;
-  if (source === undefined) {
+  if (!bgmAvailable) {
     return <PopupMenu visible={menu.menuVisible} top={menu.menuTop} onClose={menu.onCloseMenu}
       options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: menu.onOpenRoomSettings }]}>{menu.children}</PopupMenu>;
   }
-  return <BgmToggle key={source} source={source} {...menu} />;
+  return <BgmToggle key={characterId} characterId={characterId} {...menu} />;
 }
 
-function BgmToggle({ source, menuVisible, menuTop, onCloseMenu, onOpenRoomSettings, children }: MenuProps & { source: number }) {
-  const player = useAudioPlayer(source);
-  const { playing, isLoaded } = useAudioPlayerStatus(player);
+function BgmToggle({ characterId, menuVisible, menuTop, onCloseMenu, onOpenRoomSettings, children }: MenuProps & { characterId: CharacterId }) {
+  const player = useAudioPlayer(null);
+  const { playing, isBuffering, error } = useAudioPlayerStatus(player);
   const bgm = useSavedVolume('cinema-bgm-volume', 60);
+  const [loading, setLoading] = useState(false);
+  const pending = useRef<AbortController | null>(null);
 
-  function setPlaying(enabled: boolean) {
-    if (enabled && bgm.volume !== null) {
+  useEffect(() => () => { pending.current?.abort(); }, []);
+  useEffect(() => {
+    if (error) showNotice('배경음악을 재생하지 못했어요. 다시 켜 주세요.', { kind: 'error' });
+  }, [error]);
+
+  async function setPlaying(enabled: boolean) {
+    if (!enabled) {
+      pending.current?.abort();
+      player.pause();
+      return;
+    }
+    if (bgm.volume === null || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    try {
+      const source = await getBgmSource(characterId, controller.signal);
+      if (controller.signal.aborted) return;
+      player.replace(source);
       player.volume = bgm.volume / 100;
       player.loop = true;
       player.play();
-    } else {
-      player.pause();
+    } catch (failure) {
+      if (!controller.signal.aborted && !(failure instanceof ApiError && failure.code === 'SESSION_CHANGED')) {
+        showNotice(failure instanceof Error ? failure.message : '배경음악을 불러오지 못했어요.', { kind: 'error' });
+      }
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+      pending.current = null;
     }
   }
 
-  const ready = isLoaded && bgm.volume !== null;
+  const busy = loading || isBuffering;
+  const ready = !busy && bgm.volume !== null;
   return (
     <PopupMenu visible={menuVisible} top={menuTop} onClose={onCloseMenu}
       options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: onOpenRoomSettings }]}>
       <View style={styles.settings}>
         <View style={styles.row}>
-          <Text style={styles.label}>배경음악</Text>
+          <Text style={styles.label}>{busy ? '배경음악 불러오는 중' : '배경음악'}</Text>
           <Switch value={playing} disabled={!ready} onValueChange={setPlaying} accessibilityLabel="배경음악 켜기 또는 끄기" />
         </View>
         <VolumeSlider label="배경음악 음량" volume={bgm.volume} onChange={(next) => {

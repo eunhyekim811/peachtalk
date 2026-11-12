@@ -88,6 +88,7 @@ const parseCharacter = (value: unknown): Character => {
     profileImageUrl: imageUrl(data.profileImageUrl),
     backgroundImageUrl: imageUrl(data.backgroundImageUrl),
     galleryImages: parseGalleryImages(data.galleryImages),
+    bgmAvailable: data.bgmAvailable === true,
     miniImageUrl: imageUrl(data.miniImageUrl),
     placeholderText: typeof data.placeholderText === 'string' ? data.placeholderText : data.name as string,
     unreadCount: typeof data.unreadCount === 'number' && Number.isFinite(data.unreadCount) ? Math.max(0, data.unreadCount) : 0,

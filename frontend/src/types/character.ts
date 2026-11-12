@@ -38,6 +38,7 @@ export interface Character {
   profileImageUrl?: string | null;            // 대표(아바타) 사진. 서버 규칙상 갤러리 1순위 사진 (S15P31C109-359)
   backgroundImageUrl?: string | null;         // 프로필 화면 배경 사진. 관리자가 따로 지정, 없으면 null (S15P31C109-359·360)
   galleryImages?: CharacterGalleryImage[];
+  bgmAvailable?: boolean;      // 서버에 등록된 비공개 BGM이 있을 때만 재생 메뉴 제공
   miniImageUrl?: string | null;
   placeholderText: string;     // 이미지 부재 시 표시할 약칭
   unreadCount: number;         // 읽지 않은 메시지 수
