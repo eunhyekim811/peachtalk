@@ -11,6 +11,8 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))
     }
     parameters {
+        string(name: 'GITLAB_QUEUE_SHA', defaultValue: '',
+            description: 'Automatically assigned by the controller queue guard; leave empty for manual runs.')
         booleanParam(name: 'BUILD_SERVICE_IMAGES', defaultValue: false,
             description: 'Optional service image build for dev-ci.')
     }
@@ -25,6 +27,9 @@ pipeline {
                         error('SCM revision does not match the checked-out source; status reporting stopped.')
                     }
                     // Keep GitLab status tied to the triggering event revision.
+                    if (env.gitlabAfter && params.GITLAB_QUEUE_SHA != env.gitlabAfter) {
+                        error('Queue revision guard is missing or mismatched; inspect the controller startup hook.')
+                    }
                     if (env.gitlabAfter && env.gitlabAfter != actualSha) {
                         error('GitLab event SHA differs from checkout; do not report another revision.')
                     }
