@@ -1,0 +1,91 @@
+// peachtalk-ec2-ci only. Source job must have completed SUCCESS before triggering.
+pipeline {
+    agent { label 'peachtalk-ci' }
+    options {
+        gitLabConnection('gitlab-peachtalk-status')
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 10, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))
+    }
+    triggers {
+        upstream(upstreamProjects: 'peachtalk-dev-ci', threshold: hudson.model.Result.SUCCESS)
+    }
+    stages {
+        stage('Checkout deployment scripts') {
+            steps {
+                deleteDir()
+                script {
+                    if (env.JOB_NAME != 'peachtalk-ec2-ci') {
+                        error('This pipeline is restricted to peachtalk-ec2-ci.')
+                    }
+                    def revision = checkout scm
+                    env.ADMIN_CHECKOUT_SHA = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    if (!(env.ADMIN_CHECKOUT_SHA ==~ /[0-9a-f]{40}/) || revision.GIT_COMMIT != env.ADMIN_CHECKOUT_SHA) {
+                        error('Deployment script checkout mismatch')
+                    }
+                    def policy = load 'infra/ci/admin_trigger.groovy'
+                    env.ADMIN_TRIGGER_BUILD = policy.sourceBuild(currentBuild.getBuildCauses())
+                }
+                sh 'mkdir -p .ci-state; git rev-parse HEAD > .ci-state/source-sha.txt'
+            }
+        }
+        stage('Fetch successful dev-ci artifacts') {
+            steps {
+                script {
+                    // Completion trigger selects the exact originating build, never a newer lastSuccessful.
+                    def selection = env.ADMIN_TRIGGER_BUILD ? specific(env.ADMIN_TRIGGER_BUILD) : lastSuccessful(stable: true)
+                    copyArtifacts projectName: 'peachtalk-dev-ci', selector: selection,
+                        filter: '.ci-state/admin-manifest.json,.ci-state/admin-dist.tar.gz',
+                        target: '.ci-state/incoming', fingerprintArtifacts: true,
+                        includeBuildNumberInTargetPath: true, optional: false
+                    env.ADMIN_SOURCE_BUILD = sh(returnStdout: true,
+                        script: 'python3.11 infra/ci/deploy_admin.py source-build').trim()
+                    if (env.ADMIN_TRIGGER_BUILD && env.ADMIN_SOURCE_BUILD != env.ADMIN_TRIGGER_BUILD) {
+                        error('Copied artifact does not match the upstream build')
+                    }
+                    currentBuild.description = "Admin artifact: dev-ci #${env.ADMIN_SOURCE_BUILD}, ${env.ADMIN_CHECKOUT_SHA.take(12)}"
+                    echo "Admin artifact source: peachtalk-dev-ci #${env.ADMIN_SOURCE_BUILD}"
+                }
+            }
+        }
+        stage('Verify and restore admin artifact') {
+            steps {
+                sh 'python3.11 infra/ci/deploy_admin.py restore'
+                script {
+                    // Do not report a stale upstream artifact's result on another checkout's commit.
+                    env.GITLAB_STATUS_SHA = env.ADMIN_CHECKOUT_SHA
+                    env.GITLAB_STATUS_CONTEXT = "jenkins/${env.JOB_NAME}"
+                    updateGitlabCommitStatus name: env.GITLAB_STATUS_CONTEXT, state: 'running'
+                }
+            }
+        }
+        stage('Deploy and verify admin web') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'gitlab-peachtalk-read',
+                    usernameVariable: 'ADMIN_GIT_USER', passwordVariable: 'ADMIN_GIT_PASSWORD')]) {
+                    withEnv(['ADMIN_DEPLOY_AUTHORIZATION=ec2-ci-success']) {
+                        sh 'bash infra/ci/admin_web.sh deploy'
+                    }
+                }
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: '.ci-state/source-sha.txt,.ci-state/admin-*.json,.ci-state/admin-dist.tar.gz',
+                allowEmptyArchive: true
+        }
+        cleanup {
+            script {
+                if (env.GITLAB_STATUS_SHA) {
+                    String result = currentBuild.currentResult
+                    String state = result == 'SUCCESS' ? 'success' : (result == 'ABORTED' ? 'canceled' : 'failed')
+                    updateGitlabCommitStatus name: env.GITLAB_STATUS_CONTEXT, state: state
+                } else {
+                    echo 'Artifact/checkout association was not verified; inspect Jenkins before retrying.'
+                }
+            }
+        }
+    }
+}
