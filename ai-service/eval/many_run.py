@@ -65,8 +65,8 @@ import run_eval  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.errors import AppError  # noqa: E402
 from app.memory.context import (  # noqa: E402
-    SEARCH_LIMIT, SHORTCUT_LIMIT, Candidate, apply_budget, collect_beyond_shortcut, get_context, load_candidates, prioritize,
-    today_in_service_tz,
+    SEARCH_LIMIT, SHORTCUT_LIMIT, WINDOW_SLOTS, Candidate, _window_sort_key, apply_budget, collect_beyond_shortcut, get_context,
+    load_candidates, prioritize, today_in_service_tz,
 )
 from app.memory.models import MemoryJob  # noqa: E402
 from app.memory.schemas import ContextRequest  # noqa: E402
@@ -227,12 +227,13 @@ def _as_candidate(row: dict, distance: float | None) -> Candidate:
 
 
 def simulate(rows: list[dict], today: date, floor: float | None, max_items: int = 10, max_chars: int = 1500,
-             guarantee: int = 0) -> dict:
+             guarantee: int = 0, window_extras: bool = True) -> dict:
     """하한·예산을 바꿨을 때의 조회 결과를 기록만으로 계산한다. 순서와 예산은 서비스 함수(prioritize·apply_budget)를 그대로 쓴다.
 
     후보 고르기는 collect_beyond_shortcut과 같은 규칙이다: 10건 이하면 전부, 넘으면 (하한 안쪽 가까운 순 30건) + 시간 창 + 보류.
     의미 검색이 실패해 최근 언급순으로 내려간 경우(fallback)는 계산하지 않는다.
-    guarantee를 주면 가장 가까운 그 수만큼은 하한 밖이어도 후보에 넣는다(-369의 후보 규칙. 서비스에는 아직 없는 규칙이다).
+    guarantee를 주면 가장 가까운 그 수만큼은 하한 밖이어도 후보에 넣는다(-369. 서비스 설정 memory_search_guarantee와 같다).
+    window_extras=False는 "우선 자리 2건 밖의 시간 창 일정은 의미 검색에 걸렸을 때만 넣는다"는 가정이다(-370에서 비교만 하고 택하지 않았다).
     """
     if len(rows) <= SHORTCUT_LIMIT:
         path = "shortcut"
@@ -242,8 +243,11 @@ def simulate(rows: list[dict], today: date, floor: float | None, max_items: int 
         hits = [row for index, row in enumerate(_rank_order(rows))
                 if floor is None or row["distance"] <= floor or index < guarantee][:SEARCH_LIMIT]
         chosen = {row["event_id"]: _as_candidate(row, row["distance"]) for row in hits}
+        window = sorted((_as_candidate(row, None) for row in rows if row["in_window"] and not row.get("pending_review")),
+                        key=lambda c: _window_sort_key(c.fact, today))
+        kept = {c.fact.event_id for c in (window if window_extras else window[:WINDOW_SLOTS])}
         for row in rows:
-            if (row["in_window"] or row.get("pending_review")) and row["event_id"] not in chosen:
+            if (row["event_id"] in kept or row.get("pending_review")) and row["event_id"] not in chosen:
                 chosen[row["event_id"]] = _as_candidate(row, None)
         candidates = list(chosen.values())
     final, truncated = apply_budget(prioritize(candidates, today), max_items, max_chars)
