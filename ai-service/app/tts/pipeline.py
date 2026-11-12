@@ -19,9 +19,10 @@ _EMOTION_STYLES = {
 
 
 class TtsError(RuntimeError):
-    def __init__(self, stage: str, code: str):
+    def __init__(self, stage: str, code: str, *, upstream_status: int | None = None):
         self.stage = stage
         self.code = code
+        self.upstream_status = upstream_status
         super().__init__(f"{stage}: {code}")
 
 
@@ -45,11 +46,11 @@ async def _post(client, stage, url, timeout, **kwargs):
         raise TtsError(stage, "unavailable") from None
 
     if response.status_code in (401, 403):
-        raise TtsError(stage, "authentication_failed")
+        raise TtsError(stage, "authentication_failed", upstream_status=response.status_code)
     if stage == "runpod" and response.status_code == 404:
-        raise TtsError(stage, "voice_not_configured")
+        raise TtsError(stage, "voice_not_configured", upstream_status=response.status_code)
     if not response.is_success:
-        raise TtsError(stage, "upstream_failure")
+        raise TtsError(stage, "upstream_failure", upstream_status=response.status_code)
     return response
 
 
