@@ -15,7 +15,7 @@ import java.time.OffsetDateTime;
  * 비공개 S3에 둔 캐릭터 사진의 키를 저장한다. 앱에는 ImageStorage.toUrl(키) 주소(이미지 조회 API)로 내보낸다.
  *
  * 배치 서버는 이 테이블을 쓰지 않아서 공유 모듈(common)이 아니라 api 모듈에 둔다. Character와 연관관계 매핑 없이 ID만 둔다.
- * 지금은 조회용이다. 등록·삭제·순서 변경은 관리자 API를 만들 때 추가한다.
+ * 조회는 앱 캐릭터 API(359), 등록·배경 교체·순서 변경·삭제는 관리자 사진 API(360)가 한다.
  */
 @Entity
 @Table(name = "character_images")
@@ -44,6 +44,29 @@ public class CharacterImage {
 
     protected CharacterImage() {
         // JPA가 사용하는 기본 생성자
+    }
+
+    private CharacterImage(Long characterId, CharacterImageType imageType, String imageKey, int sortOrder) {
+        this.characterId = characterId;
+        this.imageType = imageType;
+        this.imageKey = imageKey;
+        this.sortOrder = sortOrder;
+    }
+
+    // 관리자 사진 올리기 (360). 갤러리는 맨 뒤 순서, 배경은 0을 넘긴다
+    public static CharacterImage create(Long characterId, CharacterImageType imageType, String imageKey, int sortOrder) {
+        return new CharacterImage(characterId, imageType, imageKey, sortOrder);
+    }
+
+    // 배경 교체 (360). 행(ID)은 그대로 두고 키만 바꾼다
+    // 행을 지우고 새로 넣으면 저장 순서에 따라 배경 1장 고유 인덱스(ux_character_images_background)에 걸릴 수 있다
+    public void changeImageKey(String imageKey) {
+        this.imageKey = imageKey;
+    }
+
+    // 갤러리 정리 (360). 관리자가 보낸 순서대로 0부터 다시 매긴다
+    public void changeSortOrder(int sortOrder) {
+        this.sortOrder = sortOrder;
     }
 
     public boolean isGallery() {
