@@ -136,7 +136,7 @@ scenarios:
       badminton:       {contains: ["배드민턴"]}
       dental_25:       {kind: schedule, contains: ["사랑니|치과"], event_date: "2026-11-25", event_time: "10:00"}
       history_12:      {kind: schedule, contains: ["한국사"], event_date: "2026-12-12", event_time: "14:00"}
-      cucumber:        {contains: ["오이", "못 먹|싫|안 먹"]}
+      cucumber:        {contains: ["오이", "못 먹|먹지 못|싫|안 먹"]}
       live_suwon:      {contains: ["수원"]}
       motion:          {contains: ["멀미"]}
       guitar:          {contains: ["기타"]}

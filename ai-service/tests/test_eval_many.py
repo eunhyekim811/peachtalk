@@ -423,6 +423,22 @@ def test_run_many_probes_only_keeps_memories_and_asks_last_stage(scenario_file: 
     assert out["stages"][0]["state"]["missing"] == []
 
 
+def test_rejudge_recomputes_verdicts_from_saved_record(tmp_path: Path, scenario_file: Path):
+    strict = tmp_path / "strict.yaml"
+    strict.write_text(SCENARIO_YAML.replace('dog:  {contains: ["보리"]}', 'dog:  {contains: ["보리", "없는말"]}'), encoding="utf-8")
+    out, client, _, _, _ = _run(strict, answers=False)
+    assert out["stages"][0]["state"]["missing"] == ["dog"] and out["stages"][0]["probes"][0]["verdict"]["L1"] == "fail"
+    sent = len(client.sent)
+
+    again = many.rejudge(out, many.load_many(scenario_file)[1])               # 판정기를 고친 파일로 다시 판정
+    assert len(client.sent) == sent and again["rejudged"]["changed_judges"] == ["dog"]
+    first = again["stages"][0]
+    assert first["state"]["missing"] == [] and first["probes"][0]["verdict"]["L3"] == "pass"
+    assert first["sweep"]["by_floor"][2]["target_final"] == 2 and "다시 판정함" in many.render_summary(
+        {"run_id": "t", "scenario_file": "many.yaml", "ai_client_mode": "fastapi", "git_commit": "abc",
+         "models": {}, "chat_turns": 4, "elapsed_seconds": 1.0}, again)
+
+
 def test_run_many_continues_after_input_block_but_stops_on_failed_job(scenario_file: Path):
     blocked = FakeClient(errors={"보리": (400, "MESSAGE_BLOCKED")})
     out, _, _, _, _ = _run(scenario_file, client=blocked)

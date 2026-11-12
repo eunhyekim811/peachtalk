@@ -614,6 +614,32 @@ def run_many(config: ManyConfig, client: Any, reader: Any, writer: Any, worker: 
     return out
 
 
+def rejudge(out: dict, scenario: dict) -> dict:
+    """저장된 기록(out)을 지금 시나리오 파일의 판정기·질문 표기로 다시 판정한다. 채팅·임베딩·DB 호출이 없다.
+
+    판정기 낱말이 저장문 표현을 놓친 것을 고쳤을 때 쓴다(예: "못 먹" ↔ "먹지 못함"). 조회 기록(rows·candidates·final)과 답변은 그대로 두고
+    L1~L3 판정, 단계 상태, 가정 계산만 다시 만든다. 무엇을 다시 판정했는지 out["rejudged"]에 남긴다.
+    """
+    shifted, _ = shift_many(scenario, date.fromisoformat(out["today"]))
+    judges = shifted["facts"]
+    probes = {p["id"]: p for p in shifted["probes"] if p["id"] in out["scenario"]["probes"]}
+    changed = sorted(name for name, judge in judges.items() if out["scenario"]["facts"].get(name) != judge)
+    stage_ids = [stage["id"] for stage in shifted["stages"]]
+    previous: dict | None = None
+    for record in out["stages"]:
+        if not record["probes"]:
+            continue
+        index = stage_ids.index(record["id"])
+        rows = [dict(row, distance=None) for row in record["probes"][0]["measure"]["rows"]]
+        record["state"] = previous = judge_stage(shifted["stages"], index, rows, judges, previous)
+        for item in record["probes"]:
+            item["verdict"] = judge_probe(probes[item["id"]], item["measure"], judges, out["floor"])
+        record["sweep"] = sweep(record["probes"], probes, judges, out["floor"], out["max_items"], out["max_chars"])
+    out["scenario"]["facts"], out["scenario"]["probes"] = judges, probes
+    out["rejudged"] = {"at": datetime.now(timezone.utc).isoformat(), "changed_judges": changed}
+    return out
+
+
 def _message_line(stage_id: str, record: dict) -> str:
     sent, job = record["spring"], record.get("job") or {}
     head = f"{stage_id} {record['ref']} {record['text'][:28]}"
@@ -688,6 +714,8 @@ def render_summary(run: dict, out: dict) -> str:
     ]
     if out.get("stopped"):
         lines.append(f"- **중간에 멈춤**: {out['stopped']}")
+    if out.get("rejudged"):
+        lines.append(f"- **다시 판정함**(기록은 그대로, 판정기만 고침): 바뀐 판정기 {', '.join(out['rejudged']['changed_judges']) or '없음'}")
 
     lines += ["", "## 1. 단계별 기억 상태 (L1 저장)", "",
               "| 단계 | 넣은 말 | 활성 기억 | 이 단계 저장 | 빠진 기억 | 겹쳐 맞은 판정기 | 판정기에 안 맞는 기억 | 앞 단계 기억이 바뀜 | 질문 뒤 기억 수 |",
@@ -833,7 +861,26 @@ def main() -> int:
     parser.add_argument("--no-manage-worker", action="store_true", help="워커를 이 도구가 켜고 끄지 않는다(권하지 않는다. 질문이 기억으로 저장된다)")
     parser.add_argument("--dry-run", action="store_true", help="보내지 않고 단계와 실제 채팅 턴 수만 보여 준다")
     parser.add_argument("--run-id", default=None)
+    parser.add_argument("--rejudge", default=None, metavar="RUN_ID",
+                        help="이미 돈 실행의 기록을 지금 시나리오 파일의 판정기로 다시 판정해 요약을 다시 쓴다(보내지 않는다)")
     args = parser.parse_args()
+
+    if args.rejudge:
+        saved_path = RESULTS_DIR / f"many-{args.rejudge}.json"
+        if not saved_path.exists():
+            parser.error(f"기록이 없다: {saved_path}")
+        saved = json.loads(saved_path.read_text(encoding="utf-8"))
+        try:
+            _, scenario = load_many(ROOT / saved["run"]["scenario_file"], saved["result"]["scenario_id"])
+        except replay.ScenarioError as exc:
+            parser.error(str(exc))
+        out = rejudge(saved["result"], scenario)
+        saved_path.write_text(json.dumps(saved, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        summary = render_summary(saved["run"], out)
+        (RESULTS_DIR / f"many-{args.rejudge}.md").write_text(summary, encoding="utf-8")
+        print(summary)
+        print(f"\n다시 판정한 판정기: {out['rejudged']['changed_judges'] or '없음'}")
+        return 0
 
     path = ROOT / args.file
     try:
