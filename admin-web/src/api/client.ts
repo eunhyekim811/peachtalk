@@ -32,6 +32,27 @@ export async function request<T>(path: string, init: RequestInit = {}, accessTok
 
 // 로그인한 관리자로 부른다. Access Token이 만료됐으면 재발급 뒤 한 번 다시 부른다
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return parse<T>(await sendAsAdmin(path, init))
+}
+
+// 비공개 이미지(GET /api/images/{키})를 토큰을 붙여 파일 그대로 받는다 (S15P31C109-360)
+// imageUrl은 서버가 준 주소(STORAGE_BASE_URL + 키). 서버 주소 부분은 버리고 같은 서버의 /api 경로로 부른다
+//  - 서버: 원래 같은 주소라 그대로다
+//  - 로컬: 메인 API 주소(예: localhost:8080)로 바로 부르면 다른 주소라 브라우저가 막으므로 개발 서버 /api를 거친다
+// <img src>로는 Authorization 헤더를 붙일 수 없어서 이렇게 받아 blob 주소로 보여 준다
+export async function apiImage(imageUrl: string): Promise<Blob> {
+  const pathname = new URL(imageUrl, window.location.origin).pathname
+  if (!pathname.startsWith(API_BASE + '/')) {
+    throw new ApiError(0, 'INVALID_IMAGE_URL', '이미지 주소가 올바르지 않습니다.')
+  }
+  const response = await sendAsAdmin(pathname.slice(API_BASE.length), {})
+  if (!response.ok) {
+    throw await toApiError(response)
+  }
+  return response.blob()
+}
+
+async function sendAsAdmin(path: string, init: RequestInit): Promise<Response> {
   let response = await send(path, init, loadSession()?.accessToken)
   if (response.status === 401) {
     const error = await toApiError(response)
@@ -45,12 +66,13 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       expireSession()
     }
   }
-  return parse<T>(response)
+  return response
 }
 
 function send(path: string, init: RequestInit, accessToken?: string): Promise<Response> {
   const headers = new Headers(init.headers)
-  if (init.body != null && !headers.has('Content-Type')) {
+  // 파일 업로드(FormData)는 브라우저가 경계값(boundary)을 넣은 multipart 형식을 직접 붙이므로 손대지 않는다
+  if (init.body != null && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   if (accessToken) {

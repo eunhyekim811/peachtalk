@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadSession, saveSession } from '../auth/session'
-import { api, ApiError, onSessionExpired } from './client'
+import { api, ApiError, apiImage, onSessionExpired } from './client'
 
 // 테스트는 Node에서 돌아 sessionStorage·fetch가 없다. 가짜를 끼워 넣는다
 function fakeStorage(): Storage {
@@ -48,6 +48,21 @@ describe('api', () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/members')
     expect(authHeader(fetchMock.mock.calls[0])).toBe('Bearer access-1')
+  })
+
+  it('JSON 본문에는 Content-Type을 붙이고, 파일(FormData)에는 붙이지 않는다', async () => {
+    fetchMock.mockImplementation(async () => json(200, { ok: true })) // 응답 본문은 한 번만 읽히므로 부를 때마다 새로 만든다
+
+    await api('/admin/characters/1', { method: 'PATCH', body: JSON.stringify({ name: '루미' }) })
+    const form = new FormData()
+    form.append('type', 'GALLERY')
+    await api('/admin/characters/1/images', { method: 'POST', body: form })
+
+    const contentType = (call: unknown[]) => new Headers((call[1] as RequestInit).headers).get('Content-Type')
+    expect(contentType(fetchMock.mock.calls[0])).toBe('application/json')
+    // 브라우저가 boundary를 넣은 multipart/form-data를 직접 붙인다
+    expect(contentType(fetchMock.mock.calls[1])).toBeNull()
+    expect(authHeader(fetchMock.mock.calls[1])).toBe('Bearer access-1')
   })
 
   it('Access Token이 만료되면 재발급한 뒤 새 토큰으로 다시 부른다', async () => {
@@ -114,5 +129,35 @@ describe('api', () => {
       message: '관리자만 사용할 수 있습니다.',
     })
     expect(loadSession()).not.toBeNull()
+  })
+})
+
+describe('apiImage', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', { location: { origin: 'http://localhost:5173' } })
+  })
+
+  it('서버가 준 이미지 주소의 서버 부분을 버리고 같은 서버 /api 경로로 토큰을 붙여 부른다', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { status: 200 }))
+
+    const blob = await apiImage('http://localhost:8080/api/images/characters/3/gallery/abc.png')
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/images/characters/3/gallery/abc.png')
+    expect(authHeader(fetchMock.mock.calls[0])).toBe('Bearer access-1')
+    expect(blob.size).toBe(3)
+  })
+
+  it('없는 이미지면 서버의 code·message를 담아 던진다', async () => {
+    fetchMock.mockResolvedValueOnce(json(404, { code: 'NOT_FOUND', message: '요청한 대상을 찾을 수 없습니다.' }))
+
+    await expect(apiImage('/api/images/characters/3/gallery/gone.png')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    })
+  })
+
+  it('/api 밖의 주소는 부르지 않는다', async () => {
+    await expect(apiImage('https://example.com/other/a.png')).rejects.toMatchObject({ code: 'INVALID_IMAGE_URL' })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
