@@ -1,6 +1,6 @@
 # 니아 TTS 연결부 · S15P31C109-256
 
-AI 서비스는 GMS에서 PCM WAV를 생성하고 RunPod 변환 워커에 전송한다. 워커는 음성 ID에 연결된 참조 파일과 후처리 설정으로 Seed-VC v2 변환을 수행한다. CLI는 WAV를 로컬에 저장하고, FastAPI는 WAV를 비공개 S3에 저장한다.
+AI 서비스는 GMS에서 PCM WAV를 생성하고 RunPod 변환 워커에 전송한다. 워커는 음성 ID에 연결된 참조 파일과 변환 엔진을 사용한다. CLI는 WAV를 로컬에 저장하고, FastAPI는 WAV를 비공개 S3에 저장한다.
 
 ## Spring 연동
 
@@ -38,7 +38,22 @@ CLI는 AI 서비스 폴더에서 실행한다. 오류는 호출 단계와 코드
 
 합성 호출에는 저장된 AI 답변의 대사와 같은 답변의 감정 값을 전달한다. 채팅 계약은 `neutral`, `happy`, `surprised`, `worried`, `shy`를 사용한다. 누락된 값과 알 수 없는 값은 기본 말투로 처리한다. 감정은 대사 본문과 분리해 GMS의 `speech_metadata.style`에 넣는다. RunPod는 이 WAV를 받아 음색을 변환한다.
 
-## 코미 A · S15P31C109-311
+## 아야·코미 OpenVoice 설정 · S15P31C109-375
+
+워커가 쓰는 Python 환경에서 OpenVoice V2의 `openvoice.api`를 import할 수 있게 설치한다. `TTS_OPENVOICE_MODEL_DIR`에는 V2 converter의 `config.json`과 `checkpoint.pth`가 있는 절대 경로를 지정한다. OpenVoice 모델은 첫 변환 시 CPU에서 한 번 로드한다. Seed-VC가 필요한 니아의 기존 설정과 워커 실행 경로는 유지한다.
+
+`TTS_VOICE_PROFILES`의 기존 JSON에서 아래 두 항목만 교체하고, 참조 경로는 워커에 올린 파일의 실제 경로로 바꾼다. 니아를 포함한 나머지 프로필은 운영 값을 유지한다. OpenVoice 프로필에는 WORLD 음높이 재합성과 `soft_delivery`를 적용하지 않는다. `backend`를 생략하면 기존 Seed-VC 경로를 사용한다.
+
+```json
+{
+  "ayaa_voice": {"backend": "openvoice", "reference": "/workspace/tts-data/ayaa-310-review/ref-13-23.wav"},
+  "komi_voice": {"backend": "openvoice", "reference": "/workspace/tts-data/komi-311-aZJQeq/ref-42.wav"}
+}
+```
+
+AI 서비스의 `TTS_GMS_VOICE_STYLES`는 `.env.example`의 음성 ID별 JSON을 참고한다. 아야는 여유 있는 발화, 코미는 평소보다 살짝 빠르고 발랄한 발화를 지시한다. 이 설정에 포함되지 않은 니아는 기존 Gemini 프롬프트를 사용한다. 서버와 CLI는 같은 설정을 사용한다.
+
+## 코미 A 기존 Seed-VC 실험 · S15P31C109-311
 
 코미 클리어 보컬의 42~48초 참조를 사용한다. 워커의 기존 `TTS_VOICE_PROFILES` JSON에 `komi_voice` 항목을 추가한다. 아래 경로는 비교에 사용한 RunPod 파일이다. 배포 시 워커가 읽을 수 있는 경로로 설정한다.
 
@@ -54,7 +69,7 @@ CLI는 AI 서비스 폴더에서 실행한다. 오류는 호출 단계와 코드
 python -m app.tts --voice-id komi_voice --text "오늘 뭐 했어? 나는 아까 네 생각났어." --output komi.wav
 ```
 
-## 아야 · S15P31C109-310
+## 아야 기존 Seed-VC 실험 · S15P31C109-310
 
 아야 원본 보컬 13~23초를 Seed-VC v2의 음색 참조로 사용했다. Gemini 낭독은 낮고 나른하되 평소 대화 속도로 읽고, 자음에 힘을 빼고 문장 끝을 부드럽게 내리는 방향으로 잡았다.
 

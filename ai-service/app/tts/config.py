@@ -7,7 +7,7 @@ GMS API 키는 공통 GMS_API_KEY(core Settings)를 같이 쓴다.
 
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,7 @@ class TtsSettings(BaseSettings):
     tts_gms_url: str = ""
     tts_gms_model: str = ""
     tts_gms_voice: str = ""
+    tts_gms_voice_styles: dict[str, str] = Field(default_factory=dict)
 
     # RunPod 음색 변환 워커의 /convert 전체 주소와 공유 토큰
     tts_runpod_url: str = ""

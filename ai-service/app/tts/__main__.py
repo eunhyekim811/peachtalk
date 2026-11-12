@@ -26,6 +26,7 @@ async def _run(args):
             runpod_token=settings.runpod_token,
             client=client,
             emotion=args.emotion,
+            voice_style=settings.tts_gms_voice_styles.get(args.voice_id, ""),
         )
     with args.output.open("xb") as output:
         output.write(wav)

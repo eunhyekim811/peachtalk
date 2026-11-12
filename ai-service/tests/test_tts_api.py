@@ -1,6 +1,12 @@
+import asyncio
+import base64
+import io
+import json
+import wave
 from unittest.mock import AsyncMock, Mock
 
 import boto3
+import httpx
 
 import pytest
 from botocore.exceptions import NoCredentialsError
@@ -8,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.tts import router
 from app.tts.config import TtsSettings, get_tts_settings
-from app.tts.pipeline import TtsError
+from app.tts.pipeline import TtsError, synthesize
 from main import app
 
 
@@ -20,6 +26,7 @@ def tts_settings(monkeypatch):
         storage_s3_bucket="test-audio",
         tts_gms_url="https://gms.test/interactions", tts_gms_model="tts-model", tts_gms_voice="Kore",
         tts_runpod_url="https://runpod.test/convert", tts_runpod_token="worker-token",
+        tts_gms_voice_styles={"komi_voice": "Light and playful."},
     )
     monkeypatch.setattr(router, "get_tts_settings", lambda: settings)
     return settings
@@ -47,7 +54,53 @@ def test_voice_id_reaches_pipeline_and_api_returns_storage_key(voice_request, tt
     assert response.json() == {"storageKey": "chat-audio/2/3.wav", "contentType": "audio/wav"}
     assert synthesize.await_args.args == (body["text"], voice_id)
     assert synthesize.await_args.kwargs["emotion"] == body["emotion"]
+    assert synthesize.await_args.kwargs["voice_style"] == tts_settings.tts_gms_voice_styles.get(voice_id, "")
     store.assert_called_once_with("test-audio", "chat-audio/2/3.wav", b"test-wav", tts_settings)
+
+
+@pytest.mark.parametrize("voice_id, voice_style", [
+    ("komi_voice", "Light and playful."),
+    ("niah_voice", ""),
+])
+def test_gemini_receives_profile_and_emotion_in_style_only(voice_id, voice_style):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as audio:
+        audio.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+        audio.writeframes(b"\x00\x00")
+    wav = buffer.getvalue()
+    styles = []
+
+    def respond(request):
+        if request.url.host == "gms.test":
+            part = json.loads(request.content)["input"][0]["content"][0]
+            assert part["text"] == ("오늘 뭐 했어?" if voice_style else "오늘 뭐 했어? ♡☆")
+            styles.append(part["annotations"][0]["style"])
+            return httpx.Response(200, json={"output_audio": {"data": base64.b64encode(wav).decode()}})
+        assert request.headers["X-Voice-Id"] == voice_id
+        assert request.content == wav
+        return httpx.Response(200, content=wav)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            for emotion in ("happy", "neutral", "unknown", None):
+                assert await synthesize(
+                    "오늘 뭐 했어? ♡☆", voice_id,
+                    gms_url="https://gms.test", gms_key="test", gms_model="tts", gms_voice="Kore",
+                    runpod_url="https://runpod.test/convert", runpod_token="test", client=client,
+                    emotion=emotion, voice_style=voice_style,
+                ) == wav
+
+    asyncio.run(run())
+    if voice_style:
+        assert all(voice_style in style for style in styles)
+        assert "lift in warmth and energy" in styles[0]
+    else:
+        assert styles[0] == (
+            "Natural conversational Korean, with short natural endings. "
+            "Sound warmly pleased, with a light and slightly lively delivery."
+        )
+        assert styles[1] == "Natural conversational Korean, with short natural endings. Speak evenly at a relaxed pace."
+    assert styles[1] == styles[2] == styles[3]
 
 
 def test_pipeline_receives_tts_settings_not_process_env(voice_request, monkeypatch):

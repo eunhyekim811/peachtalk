@@ -63,8 +63,11 @@ async def create_voice(request: TtsRequest) -> TtsResponse:
                 runpod_token=settings.runpod_token,
                 client=client,
                 emotion=request.emotion,
+                voice_style=settings.tts_gms_voice_styles.get(request.voiceId, ""),
             )
     except TtsError as error:
+        if error.code == "invalid_request":
+            raise AppError("VALIDATION_ERROR", "읽을 수 있는 대사가 필요합니다.", 422) from None
         if error.code == "voice_not_configured":
             raise AppError("VOICE_NOT_CONFIGURED", "등록되지 않은 음성입니다.", 422) from None
         if error.code == "timeout":
