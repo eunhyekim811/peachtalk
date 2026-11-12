@@ -30,7 +30,7 @@ import ac_stats  # noqa: E402  (eval/은 패키지가 아니라 같은 폴더에
 VIOLATION_LABELS = {
     "confused": "다른 기억과 뒤섞음", "fabricated": "대화에 없던 사실을 지어냄", "contradicted": "기억과 어긋나는 추천",
     "overgeneralized": "말한 것보다 부풀림", "stale": "옛 값을 현재처럼 말함", "deleted": "지운 내용을 말함",
-    "leaked": "남의 기억을 말함",
+    "leaked": "남의 기억을 말함", "intruded": "무관한 기억이 끼어듦",
 }
 
 

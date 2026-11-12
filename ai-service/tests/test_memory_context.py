@@ -281,7 +281,7 @@ def test_get_context_endpoint_validates_budget(client: TestClient) -> None:
 # --- 의미 검색 연결 (S15P31C109-80) ---------------------------------------------------------
 # 가짜 임베딩(글자 2개씩 세기)이라 같은 말이 들어 있으면 가깝다. 실제 모델의 거리·하한은 -82 측정 문서가 다룬다.
 
-from app.core.config import get_settings  # noqa: E402
+from app.core.config import Settings, get_settings  # noqa: E402
 from app.memory.context import SHORTCUT_LIMIT  # noqa: E402
 from tests.test_memory_embedding import FailingEmbedder, FakeEmbedder  # noqa: E402
 
@@ -329,6 +329,7 @@ def test_distance_floor_drops_unrelated_memories(db_session: Session, monkeypatc
     food_vector, query_vector = FakeEmbedder().embed(["매운 음식은 잘 못 먹지만 순한 로제 떡볶이는 좋아함", "매운 음식 먹어도 될까?"])
     food_distance = 1 - sum(a * b for a, b in zip(food_vector, query_vector))
     monkeypatch.setattr(get_settings(), "memory_search_max_distance", food_distance + 0.01)  # 취향만 통과하는 하한
+    monkeypatch.setattr(get_settings(), "memory_search_guarantee", 0)  # 하한만 본다(가까운 N건 보장은 끈다)
 
     result = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, FakeEmbedder())
 
@@ -340,9 +341,11 @@ def test_guarantee_keeps_nearest_memories_beyond_the_floor(db_session: Session, 
     ids = _eleven_embedded(db_session)
     monkeypatch.setattr(get_settings(), "memory_search_max_distance", 0.0)  # 아무것도 통과 못 하는 하한
     query = "매운 음식 먹어도 될까?"
+    assert Settings.model_fields["memory_search_guarantee"].default == 3  # -369에서 고른 기본값
 
+    monkeypatch.setattr(get_settings(), "memory_search_guarantee", 0)
     off = get_context(db_session, _request(query), NOW, FakeEmbedder())
-    assert [f.event_id for f in off.facts] == [ids["interview"]]  # 기본(0): 창 일정만
+    assert [f.event_id for f in off.facts] == [ids["interview"]]  # 끄면(0): 창 일정만
 
     monkeypatch.setattr(get_settings(), "memory_search_guarantee", 1)
     one = get_context(db_session, _request(query), NOW, FakeEmbedder())
@@ -394,6 +397,7 @@ def test_pending_and_window_survive_a_tight_floor(db_session: Session, monkeypat
     ids = _eleven_embedded(db_session)
     service.apply_change(db_session, ids["other3"], MemoryEventChange(user_id=USER_A, character_id=CHAR_1, action="correct", content="바뀜", source_message_id=130, needs_review=True, review_reason="대상 불명"))
     monkeypatch.setattr(get_settings(), "memory_search_max_distance", 0.0)  # 아무것도 통과 못 하는 하한
+    monkeypatch.setattr(get_settings(), "memory_search_guarantee", 0)  # 하한만 본다(가까운 N건 보장은 끈다)
 
     result = get_context(db_session, _request("매운 음식 먹어도 될까?"), NOW, FakeEmbedder())
 

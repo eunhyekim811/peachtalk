@@ -826,7 +826,7 @@ def render_summary(run: dict, out: dict) -> str:
             chat_mean = f"{chat['final'] / chat['probes']:.1f} ({chat['window_final'] / chat['probes']:.1f})" if chat else "-"
             chat_empty = f"{chat['empty']}/{chat['probes']}" if chat else "-"
             whole_cell = f"{whole['window_final']}/{whole['window_total']}" if whole else "-"
-            mark = " (지금)" if row["floor"] == out["floor"] and not row["guarantee"] else ""
+            mark = " (지금)" if row["floor"] == out["floor"] and row["guarantee"] == out.get("guarantee", 0) else ""
             lines.append(f"| {row['name']}{mark} | {row['target_final']}/{row['targets']} | " + " | ".join(cells) +
                          f" | {chat_mean} | {chat_empty} | {whole_cell} | {row['mean_final']} |")
         lines.append("")
