@@ -8,7 +8,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool, text
+from sqlalchemy import create_engine, inspect, pool, text
 
 from app.core.config import get_settings
 from app.core.models import AI_SCHEMA, Base
@@ -60,7 +60,10 @@ def run_migrations_online() -> None:
 
     with engine.connect() as connection:
         # 버전 기록 테이블을 ai 스키마에 만들려면 스키마가 먼저 있어야 한다.
-        connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {AI_SCHEMA}"))
+        # PostgreSQL checks database CREATE privilege even with IF NOT EXISTS.
+        # Existing production schema owners need no database-wide CREATE grant.
+        if not inspect(connection).has_schema(AI_SCHEMA):
+            connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {AI_SCHEMA}"))
         connection.commit()
 
         context.configure(

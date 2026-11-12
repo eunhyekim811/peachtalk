@@ -52,6 +52,7 @@ pipeline {
             steps {
                 sh 'bash infra/ci/run.sh preflight'
                 sh 'python3.11 -m unittest discover -s infra/ci -p test_service_delivery.py'
+                sh 'python3.11 -m unittest discover -s infra/ci -p test_ssh_service_gate.py'
                 sh 'python3.11 -m unittest discover -s infra/ci -p test_deploy_backend.py'
             }
         }
