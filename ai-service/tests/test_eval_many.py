@@ -266,6 +266,16 @@ def test_simulate_guarantee_keeps_nearest_beyond_floor():
     assert many.simulate(rows[:10], TODAY, floor=0.70, guarantee=1)["path"] == "shortcut"  # 10건 이하는 그대로 전부
 
 
+def test_simulate_without_window_extras_drops_schedules_outside_the_two_slots():
+    # -370에서 비교한 가정: 우선 자리 2건 밖의 창 안 일정을 의미 검색에 걸렸을 때만 넣으면, 일정을 통째로 묻는 질문에서 일정이 빠진다
+    rows = [_row(i, distance=0.90) for i in range(1, 9)]
+    rows += [_row(20 + n, kind="schedule", in_window=True, event_date=f"2026-11-{13 + n}", distance=0.80 + n / 100) for n in range(4)]
+    assert many.simulate(rows, TODAY, floor=0.70)["final"] == [20, 21, 23, 22]              # 지금 동작: 창 안 일정 4건 전부
+    assert many.simulate(rows, TODAY, floor=0.70, window_extras=False)["final"] == [20, 21]  # 가정: 우선 자리 2건만
+    near = many.simulate(rows, TODAY, floor=0.70, guarantee=3, window_extras=False)["final"]
+    assert near == [20, 21, 22]                                                             # 가까운 3건 보장에 걸린 일정은 남는다
+
+
 def test_sweep_by_rule_splits_memory_questions_small_talk_and_whole_schedule():
     judges = {"dog": {"contains": ["보리"]}}
     base = [_row(i, distance=0.90) for i in range(1, 9)]

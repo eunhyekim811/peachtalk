@@ -114,6 +114,36 @@ def test_prioritize_pending_then_two_nearest_schedules_then_recent_mentions() ->
     assert ordered[3:] == [5, 3, 2, 1]
 
 
+def _four_window_schedules() -> list[Candidate]:
+    """시간 창 안 일정 4건(내일~나흘 뒤). 의미 검색에 걸리지 않아 거리가 없다."""
+    return [Candidate(_fact(100 + n, "schedule", f"일정 {n}", day=date(2026, 10, 17 + n)), 50 + n, True) for n in range(1, 5)]
+
+
+def test_window_schedules_beyond_two_slots_never_push_out_semantic_hits() -> None:
+    # -370: 우선 자리는 2건뿐이고, 나머지 창 안 일정은 거리순 줄의 맨 뒤에 선다. 예산이 차면 빠지는 것은 그 일정이다.
+    hits = [Candidate(_fact(n, content=f"관련 기억 {n}"), n, False, distance=0.30 + n / 100) for n in range(1, 9)]  # 의미 검색 8건
+
+    ordered = prioritize(hits + _four_window_schedules(), TODAY)
+    chosen, truncated = apply_budget(ordered, max_items=10, max_chars=1500)
+    got = [f.event_id for f in chosen]
+
+    assert got[:2] == [101, 102]                       # 가까운 일정 2건이 우선 자리
+    assert got[2:] == [1, 2, 3, 4, 5, 6, 7, 8]         # 의미 검색 8건은 하나도 밀려나지 않는다
+    assert 103 not in got and 104 not in got and truncated is True  # 자리가 없으면 나머지 일정이 빠진다
+
+
+def test_window_schedules_beyond_two_slots_fill_leftover_budget() -> None:
+    # -370: 자리가 남으면 창 안 일정은 전부 들어간다. "앞으로 일주일 일정이 뭐였지?"는 일정과 뜻이 가깝지 않아(거리 0.78~0.85)
+    # 의미 검색으로는 일정이 다 잡히지 않는다. 이 동작이 그 질문을 받친다(eval/results/window-schedule-slots-2026-11-12.md).
+    hits = [Candidate(_fact(n, content=f"관련 기억 {n}"), n, False, distance=0.30 + n / 100) for n in range(1, 4)]  # 의미 검색 3건
+
+    chosen, truncated = apply_budget(prioritize(hits + _four_window_schedules(), TODAY), max_items=10, max_chars=1500)
+
+    # 우선 2건 → 거리순 3건 → 남은 일정. 남은 일정끼리는 날짜순이 아니라 최근 언급순(104가 더 나중에 말한 것)이다
+    assert [f.event_id for f in chosen] == [101, 102, 1, 2, 3, 104, 103]
+    assert truncated is False
+
+
 def test_apply_budget_skips_whole_facts_and_flags_truncation() -> None:
     facts = [_fact(1, content="가" * 600), _fact(2, content="나" * 600), _fact(3, content="다" * 200), _fact(4, content="라" * 500)]
 
