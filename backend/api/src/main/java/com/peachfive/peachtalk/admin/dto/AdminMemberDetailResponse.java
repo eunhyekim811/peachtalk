@@ -26,7 +26,7 @@ public record AdminMemberDetailResponse(
     public static AdminMemberDetailResponse of(Member member, String planCode) {
         return new AdminMemberDetailResponse(
                 member.getId(),
-                member.getEmail(),
+                AdminEmailMask.mask(member.getEmail()),
                 member.getNickname(),
                 member.getBirthday(),
                 member.getStatusMessage(),

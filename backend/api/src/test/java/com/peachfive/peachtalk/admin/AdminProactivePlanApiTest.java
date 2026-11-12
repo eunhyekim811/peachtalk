@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.peachfive.peachtalk.admin.dto.AdminEmailMask;
 import com.peachfive.peachtalk.chat.entity.Conversation;
 import com.peachfive.peachtalk.chat.entity.Message;
 import com.peachfive.peachtalk.chat.entity.MessageEmotion;
@@ -133,7 +134,7 @@ class AdminProactivePlanApiTest {
                 .andExpect(jsonPath("$.items[0].triggerType").value("IDLE"))
                 .andExpect(jsonPath("$.items[0].conversationId").value(firstTalk.getId()))
                 .andExpect(jsonPath("$.items[0].memberId").value(fan.getId()))
-                .andExpect(jsonPath("$.items[0].memberEmail").value(fan.getEmail()))
+                .andExpect(jsonPath("$.items[0].memberEmail").value(AdminEmailMask.mask(fan.getEmail())))
                 .andExpect(jsonPath("$.items[0].memberNickname").value(fan.getNickname()))
                 .andExpect(jsonPath("$.items[0].characterId").value(firstCharacterId))
                 .andExpect(jsonPath("$.items[0].characterName").value(firstCharacterName))
@@ -158,7 +159,7 @@ class AdminProactivePlanApiTest {
                 // 최근 것이 먼저
                 .andExpect(jsonPath("$.items[0].id").value(sent))
                 .andExpect(jsonPath("$.items[0].status").value("SENT"))
-                .andExpect(jsonPath("$.items[0].memberEmail").value(fan.getEmail()))
+                .andExpect(jsonPath("$.items[0].memberEmail").value(AdminEmailMask.mask(fan.getEmail())))
                 .andExpect(jsonPath("$.items[0].characterName").value(firstCharacterName))
                 .andExpect(jsonPath("$.items[0].sentMessageId").value(sentMessage.getId()))
                 // 실제 보낸 시각은 저장된 메시지의 시각이다

@@ -17,7 +17,7 @@ public record AdminMemberSummaryResponse(
     public static AdminMemberSummaryResponse from(Member member) {
         return new AdminMemberSummaryResponse(
                 member.getId(),
-                member.getEmail(),
+                AdminEmailMask.mask(member.getEmail()),
                 member.getNickname(),
                 member.getRole().name(),
                 member.getStatus().name(),

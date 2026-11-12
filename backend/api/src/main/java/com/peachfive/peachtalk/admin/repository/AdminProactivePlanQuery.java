@@ -1,5 +1,6 @@
 package com.peachfive.peachtalk.admin.repository;
 
+import com.peachfive.peachtalk.admin.dto.AdminEmailMask;
 import com.peachfive.peachtalk.admin.dto.AdminProactivePlanResponse;
 import com.peachfive.peachtalk.proactive.entity.ProactivePlanStatus;
 import java.time.OffsetDateTime;
@@ -56,7 +57,7 @@ public class AdminProactivePlanQuery {
                         rs.getLong("id"),
                         rs.getLong("conversation_id"),
                         rs.getLong("member_id"),
-                        rs.getString("email"),
+                        AdminEmailMask.mask(rs.getString("email")),
                         rs.getString("nickname"),
                         rs.getLong("character_id"),
                         rs.getString("character_name"),
