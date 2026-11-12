@@ -46,7 +46,8 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const canGoNext = index >= 0 && index < messages.length - 1;
   const isVoicePending = message?.voiceState === 'generating';
   const isVoicePlaying = Boolean(message && message.id === playingVoiceId);
-  const hasVoice = message?.sender === 'ai' && message.status === 'sent' && /^\d+$/.test(message.id);
+  const voiceMessage = !isLoading && message?.sender === 'ai' && message.status === 'sent' && /^\d+$/.test(message.id)
+    ? message : undefined;
   const compact = sceneHeight < 260;
   const tiny = sceneHeight < 160;
 
@@ -75,6 +76,19 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
       <View style={[styles.dialogueWrap, compact && styles.dialogueWrapCompact]}>
         <View style={[styles.speaker, isAi ? styles.aiSpeaker : styles.userSpeaker]}>
           <Text style={styles.speakerName}>{isAi ? character.name : user.name}</Text>
+          {voiceMessage && (
+            <TouchableOpacity
+              style={styles.speakerVoiceButton}
+              hitSlop={8}
+              onPress={() => onPlayAudio(voiceMessage)}
+              disabled={isVoicePending}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isVoicePending, busy: isVoicePending }}
+              accessibilityLabel={isVoicePending ? '시네마 대사 음성 준비 중' : isVoicePlaying ? '시네마 대사 음성 멈추기' : voiceMessage.voiceState === 'failed' ? '시네마 대사 음성 다시 시도' : '시네마 대사 음성 듣기'}
+            >
+              {isVoicePending ? <ActivityIndicator size="small" color={colors.white} /> : <Icon name={isVoicePlaying ? 'pause' : voiceMessage.voiceState === 'failed' ? 'volume-mute' : 'volume'} size={17} color={colors.white} />}
+            </TouchableOpacity>
+          )}
         </View>
         <View style={[styles.dialogueCard, !isAi && styles.userDialogueCard, compact && styles.dialogueCardCompact]}>
           <ScrollView
@@ -97,20 +111,6 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
             </TouchableOpacity>
           )}
           {!tiny && <View style={styles.controls}>
-            {hasVoice ? (
-              <TouchableOpacity
-                style={styles.audioButton}
-                onPress={() => onPlayAudio(message)}
-                disabled={isVoicePending}
-                accessibilityRole="button"
-                accessibilityLabel={isVoicePlaying ? '시네마 대사 음성 멈추기' : '시네마 대사 음성 듣기'}
-              >
-                {isVoicePending ? <ActivityIndicator size="small" color={colors.peachPrimary} /> : <Icon name={isVoicePlaying ? 'pause' : message.voiceState === 'failed' ? 'volume-mute' : 'volume'} size={18} color={colors.peachPrimary} />}
-                <Text style={styles.audioText}>
-                  {isVoicePlaying ? '음성 멈추기' : isVoicePending ? '음성 준비 중' : message.voiceState === 'failed' ? '음성 다시 시도' : `음성 듣기${message.audioDurationSec ? ` (${message.audioDurationSec}초)` : ''}`}
-                </Text>
-              </TouchableOpacity>
-            ) : <View style={styles.controlsSpacer} />}
             <View style={styles.paging}>
               <TouchableOpacity
                 style={styles.previous}
@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
   dialogueWrap: { marginHorizontal: 12, marginBottom: 6, paddingTop: 18 },
   dialogueWrapCompact: { marginBottom: 4, paddingTop: 16 },
   speaker: {
-    position: 'absolute', zIndex: 1, top: 0, alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', zIndex: 1, top: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     borderRadius: 20, backgroundColor: colors.peachPrimary, paddingHorizontal: 14, paddingVertical: 6,
     minHeight: 34,
     borderWidth: 1.5, borderColor: colors.white,
@@ -158,15 +158,13 @@ const styles = StyleSheet.create({
   aiSpeaker: { left: 14 },
   userSpeaker: { right: 14 },
   speakerName: { color: colors.white, fontSize: 14, lineHeight: 20, fontWeight: '700', maxWidth: 140 },
+  speakerVoiceButton: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
   dialogueCard: { backgroundColor: colors.surfaceGlass, borderRadius: 20, borderWidth: 1.5, borderColor: colors.white, paddingHorizontal: 14, paddingTop: 20, paddingBottom: 6 },
   userDialogueCard: { borderWidth: 0, borderColor: 'transparent' },
   dialogueCardCompact: { paddingTop: 18, paddingBottom: 4 },
   dialogueContent: { paddingBottom: 0 },
   dialogueText: { color: colors.textPrimary, fontSize: 15, lineHeight: 23, letterSpacing: -0.3 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 0 },
-  controlsSpacer: { flex: 1 },
-  audioButton: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, minHeight: 36, borderWidth: 1, borderColor: colors.peachBorder, backgroundColor: colors.peachLight, borderRadius: 20 },
-  audioText: { color: colors.peachPrimary, fontSize: 12, fontWeight: '600' },
   paging: { flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 'auto' },
   // 투명한 왼쪽 여백만 넓혀 아이콘과 페이지 표시 위치를 유지한다.
   previous: { width: 56, height: 32, paddingLeft: 24, alignItems: 'center', justifyContent: 'center' },
