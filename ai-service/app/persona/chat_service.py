@@ -16,14 +16,14 @@ from app.memory import jobs, worker
 from app.memory.context import get_context
 from app.memory.schemas import ContextRequest
 from app.persona.anthropic_gms import AnthropicGmsReplyGenerator
-from app.persona.chat_prompt import build_chat_messages
-from app.persona.chat_emotion import parse_chat_answer
+from app.persona.chat_prompt import build_chat_messages, build_fallback_messages
+from app.persona.chat_emotion import CHAT_ANSWER_SCHEMA, parse_chat_answer
 from app.persona.gms import GmsReplyGenerator
 from app.persona.gms_errors import ModelNotConfiguredError
 from app.persona.error_logging import log_chat_failure
 from app.persona.output_style import clean_persona_text
 from app.persona.runtime import get_persona_runtime
-from app.persona.schemas import Answer, AnswerResponse, Blocked, BlockedResponse, ChatRequest
+from app.persona.schemas import AnswerResponse, Blocked, BlockedResponse, ChatRequest
 
 
 def get_chat_generator() -> GmsReplyGenerator:
@@ -31,7 +31,9 @@ def get_chat_generator() -> GmsReplyGenerator:
         config = get_persona_runtime()
     except ValidationError:
         raise AppError("PERSONA_NOT_CONFIGURED", "대화 모델 설정을 확인해주세요.", 503) from None
-    return AnthropicGmsReplyGenerator(config) if config.gms_protocol == "anthropic" else GmsReplyGenerator(config)
+    if config.gms_protocol == "anthropic":
+        return AnthropicGmsReplyGenerator(config)
+    return GmsReplyGenerator(config, response_schema=CHAT_ANSWER_SCHEMA)
 
 
 def _inspect(check, text: str, *, output: bool = False) -> GuardrailResult:
@@ -91,33 +93,38 @@ async def _generate_chat(body, guardrail, generator, embedder, background_tasks)
     now = datetime.now(generator.settings.tz)
     job_id, context = await asyncio.to_thread(_register_and_lookup_owned, body, embedder, now)
     messages = build_chat_messages(body, context, now)
-    stage = "model_generation"
-    try:
-        async with generator.connection():
-            result = await generator.generate_result(messages)
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            async with generator.connection():
+                result = await generator.generate_result(messages)
+        except ModelNotConfiguredError as error:
+            log_chat_failure(body, "model_generation", error, "PERSONA_NOT_CONFIGURED", attempt=attempt)
+            raise AppError("PERSONA_NOT_CONFIGURED", "대화 모델 설정을 확인해주세요.", 503) from None
+        except (httpx.TimeoutException, TimeoutError) as error:
+            log_chat_failure(body, "model_generation", error, "PERSONA_TIMEOUT", attempt=attempt)
+            raise AppError("PERSONA_TIMEOUT", "대화 모델 응답 시간이 초과되었습니다.", 504) from None
+        except (httpx.HTTPError, ValueError) as error:
+            log_chat_failure(body, "model_generation", error, "PERSONA_UPSTREAM_ERROR", attempt=attempt)
+            raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델 응답을 처리하지 못했습니다.", 502) from None
         stage = "parse_chat_answer"
-        answer = parse_chat_answer(result.text)
-    except ModelNotConfiguredError as error:
-        log_chat_failure(body, stage, error, "PERSONA_NOT_CONFIGURED")
-        raise AppError("PERSONA_NOT_CONFIGURED", "대화 모델 설정을 확인해주세요.", 503) from None
-    except (httpx.TimeoutException, TimeoutError) as error:
-        log_chat_failure(body, stage, error, "PERSONA_TIMEOUT")
-        raise AppError("PERSONA_TIMEOUT", "대화 모델 응답 시간이 초과되었습니다.", 504) from None
-    except (httpx.HTTPError, ValueError) as error:
-        log_chat_failure(body, stage, error, "PERSONA_UPSTREAM_ERROR")
-        raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델 응답을 처리하지 못했습니다.", 502) from None
-    if not answer.text.strip():
-        log_chat_failure(body, "parse_chat_answer", ValueError("empty_reply"), "PERSONA_UPSTREAM_ERROR")
-        raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델의 답변이 비어 있습니다.", 502)
-    # 모델의 JSON 포장을 제외한 실제 대사를 기존 공개 검사 함수에 전달한다.
-    # 감정은 허용된 값만 응답 메타데이터에 담고 대사로 노출하지 않는다.
-    checked = await asyncio.to_thread(_inspect, guardrail.check_output, answer.text, output=True)
-    if checked.blocked:
-        background_tasks.add_task(jobs.mark_queued_later, job_id)
-        return _blocked("OUTPUT", checked)
-    text = clean_persona_text(answer.text)
-    if not text:
-        log_chat_failure(body, "clean_persona_text", ValueError("empty_reply"), "PERSONA_UPSTREAM_ERROR")
-        raise AppError("PERSONA_UPSTREAM_ERROR", "대화 모델의 답변이 비어 있습니다.", 502)
+        try:
+            answer = parse_chat_answer(result.text)
+            stage = "clean_persona_text"
+            text = clean_persona_text(answer.text)
+            if not text:
+                raise ValueError("empty_reply")
+            answer = answer.model_copy(update={"text": text})
+        except ValueError as error:
+            log_chat_failure(body, stage, error, "PERSONA_UPSTREAM_ERROR", action="regenerate", attempt=attempt)
+            # 형식 오류는 현재 요청 문맥을 유지하고 실패한 출력은 추가하지 않는다.
+            # 즉시 완료되는 생성기에서도 전체 시간 제한과 취소를 반영한다.
+            await asyncio.sleep(0)
+            continue
+        checked = await asyncio.to_thread(_inspect, guardrail.check_output, answer.text, output=True)
+        if not checked.blocked:
+            break
+        messages = build_fallback_messages(body, now)
     background_tasks.add_task(jobs.mark_queued_later, job_id)
-    return AnswerResponse(answer=Answer(text=text, emotion=answer.emotion))
+    return AnswerResponse(answer=answer)

@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 
 from app.memory.schemas import MemoryContext
-from app.persona.conversation_rules import SERVICE_RULES
+from app.persona.conversation_rules import FALLBACK_RULE, SERVICE_RULES
 from app.persona.chat_emotion import CHAT_OUTPUT_RULES
 from app.persona.schemas import ChatRequest
 
@@ -20,6 +20,20 @@ event_time=null이면 날짜만 알고 있다. 시각을 지어내지 않는다.
 event_date와 event_time은 아래 서비스 시간대의 벽시계 값이다. 상대 날짜는 아래 현재 시각에 맞춘다.
 관련 있을 때만 기억을 자연스럽게 활용한다. 모든 항목을 나열하거나 저장·정정을 직접 했다고 약속하지 않는다.
 """
+
+
+def build_fallback_messages(body: ChatRequest, now: datetime) -> list[dict[str, str]]:
+    system = "\n\n".join([
+        SERVICE_RULES,
+        "[선택된 캐릭터 이름]\n" + body.persona.name,
+        "[자신의 전체 프로필]\n" + body.persona.profile,
+        f"[현재 시각]\n{now.isoformat(timespec='seconds')}, 서비스 시간대={now.tzinfo}",
+        CHAT_OUTPUT_RULES,
+    ])
+    return [
+        {"role": "system", "content": system},
+        {"role": "developer", "content": FALLBACK_RULE},
+    ]
 
 
 def build_chat_messages(body: ChatRequest, context: MemoryContext, now: datetime) -> list[dict[str, str]]:
