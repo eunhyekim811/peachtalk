@@ -1,5 +1,6 @@
 """HTTP 계약·호출 순서 검사. 가짜 공급자는 실제 품질·기억 추출 성능의 증거가 아니다."""
 from contextlib import asynccontextmanager
+import json
 from copy import deepcopy
 from datetime import date, datetime, time
 from types import SimpleNamespace
@@ -23,6 +24,39 @@ from app.persona.schemas import ChatRequest
 from main import app
 
 REAL_OWNED_LOOKUP = chat_service._register_and_lookup_owned
+
+
+@pytest.mark.parametrize("kind", ["http", "connect", "provider", "envelope", "unknown"])
+def test_failure_log_is_actionable_without_sensitive_data(body, harness, caplog, kind):
+    state, client = harness
+    secret = "PRIVATE_TOKEN_AND_DIALOGUE"
+    if kind == "http":
+        request = httpx.Request("POST", "https://example.test/" + secret,
+                                headers={"Authorization": secret})
+        state.model_error = httpx.HTTPStatusError(secret, request=request,
+            response=httpx.Response(429, request=request, text=secret))
+    elif kind == "connect":
+        state.model_error = httpx.ConnectError(secret)
+    elif kind == "provider":
+        state.model_error = GmsResponseError("output_limit")
+    elif kind == "unknown":
+        state.model_error = ValueError(secret)
+    else:
+        state.text = '{"text": "' + secret
+    with caplog.at_level("WARNING", logger="app.persona.error_logging"):
+        response = client.post("/chat", json=body)
+    assert response.status_code == 502
+    records = [r for r in caplog.records if r.name == "app.persona.error_logging"]
+    assert len(records) == 1
+    record = json.loads(records[0].message)
+    assert record["message_id"] == body["message"]["id"]
+    assert record["character_id"] == body["characterId"]
+    assert record["stage"] == ("parse_chat_answer" if kind == "envelope" else "model_generation")
+    assert record["upstream_status"] == (429 if kind == "http" else None)
+    assert record["reason"] == ("output_limit" if kind == "provider" else None)
+    assert secret not in records[0].message
+    assert body["message"]["text"] not in records[0].message
+    assert records[0].exc_info is None
 
 
 @pytest.fixture

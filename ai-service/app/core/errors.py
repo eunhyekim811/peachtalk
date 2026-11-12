@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from app.core.diagnostics import DiagnosticMiddleware, log_api_failure
 
 
 class AppError(Exception):
@@ -39,18 +40,26 @@ def error_response(status_code: int, code: str, message: str) -> JSONResponse:
 def register_error_handlers(app: FastAPI) -> None:
     """앱에 오류 변환 규칙을 등록한다. main.py에서 한 번 호출한다."""
 
+    app.add_middleware(DiagnosticMiddleware)
+
     @app.exception_handler(AppError)
-    async def handle_app_error(_: Request, exc: AppError) -> JSONResponse:
-        return error_response(exc.status_code, exc.code, exc.message)
+    async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+        error_id = log_api_failure(request, exc, exc.code, exc.status_code)
+        response = error_response(exc.status_code, exc.code, exc.message)
+        response.headers["X-AI-Error-ID"] = error_id
+        return response
 
     @app.exception_handler(RequestValidationError)
-    async def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         # 요청 본문·쿼리 형식이 틀린 경우. 어느 필드가 문제인지 첫 항목만 간단히 알린다.
         first = exc.errors()[0] if exc.errors() else {}
         location = ".".join(str(part) for part in first.get("loc", []))
         detail = first.get("msg", "요청 형식이 올바르지 않습니다.")
         message = f"{location}: {detail}" if location else detail
-        return error_response(422, "VALIDATION_ERROR", message)
+        error_id = log_api_failure(request, exc, "VALIDATION_ERROR", 422)
+        response = error_response(422, "VALIDATION_ERROR", message)
+        response.headers["X-AI-Error-ID"] = error_id
+        return response
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:

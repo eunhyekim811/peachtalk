@@ -56,6 +56,7 @@ from sqlalchemy.orm import Session, aliased
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
+from app.core.diagnostics import log_internal_failure
 from app.memory import extraction, timing
 from app.memory.embedding import Embedder, get_embedder
 from app.memory.llm import MemoryLlm, get_extract_llm, get_gate_llm
@@ -130,8 +131,8 @@ def mark_queued_later(job_id: int) -> None:
     try:
         with Session(get_engine()) as session:
             mark_queued(session, job_id)
-    except Exception:  # noqa: BLE001
-        log.exception("작업 %s를 queued로 바꾸지 못했습니다. registered 회수가 나중에 처리합니다.", job_id)
+    except Exception as exc:  # noqa: BLE001
+        log_internal_failure("memory_mark_queued", exc, job_id=job_id)
 
 
 def has_unfinished_jobs(session: Session, user_id: int, character_id: int) -> bool:
@@ -354,6 +355,7 @@ async def run_once(
                 tx.commit()
                 log.info("작업 %s 완료 (시도 %s)", job_id, attempts)
             except Exception as exc:  # noqa: BLE001  무엇이든 되돌리고 실패를 적는다
+                log_internal_failure("memory_job", exc, job_id=job_id)
                 session.rollback()  # 세션 저장점을 먼저 되돌려야 바깥 트랜잭션 rollback과 순서가 맞는다
                 if tx.is_active:
                     tx.rollback()
@@ -374,8 +376,8 @@ async def run_worker_loop(stop: asyncio.Event, interval_seconds: float | None = 
         try:
             with get_engine().connect() as connection:
                 await run_once(connection)
-        except Exception:  # noqa: BLE001
-            log.exception("기억 워커 주기 실행 실패. 다음 주기에 다시 시도합니다.")
+        except Exception as exc:  # noqa: BLE001
+            log_internal_failure("memory_worker_cycle", exc)
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
