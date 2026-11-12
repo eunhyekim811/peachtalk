@@ -114,6 +114,29 @@ def test_real_scenario_file_is_well_formed():
         assert hits == [name]
 
 
+def test_floor_scenario_file_is_well_formed():
+    """조회 규칙 확인용 세트(-369): 10 → 11 → 30건, 질문 30개(기억 16·일정 통째 2·말한 적 없는 것 2·잡담 10)."""
+    doc, scenario = many.load_many(ROOT / "eval" / "scenarios" / "floor.yaml")
+    stages, probes = scenario["stages"], scenario["probes"]
+    assert doc["split"] == "final" and [len(stage["messages"]) for stage in stages] == [10, 1, 19]
+    styles = [p["style"] for p in probes]
+    assert {s: styles.count(s) for s in set(styles)} == {"direct": 6, "broad": 10, "schedule_all": 2, "negative": 2, "chat": 10}
+    first_stage = {m["fact"] for m in stages[0]["messages"]}
+    assert all(set(p.get("target") or []) <= first_stage for p in probes)  # 정답 기억은 모두 1단계에 있다
+    assert all(not p.get("target") for p in probes if p["style"] in ("negative", "chat"))
+    assert many.chat_turns(stages, probes, answers=False) == 30
+    assert many.chat_turns(stages, probes, answers=True, answer_stages=["S3"]) == 30 + 30
+    assert many.chat_turns(stages, probes, answers=True, probes_only=True) == 30
+    for name, judge in scenario["facts"].items():  # 판정기는 자기 문장에만 맞는다
+        hits = [m["fact"] for stage in stages for m in stage["messages"]
+                if many.replay.fact_matches({"contains": judge.get("contains")}, {"content": m["text"]})]
+        assert hits == [name]
+    # many.yaml(개발용)의 문장을 다시 쓰지 않는다
+    _, dev = many.load_many(ROOT / "eval" / "scenarios" / "many.yaml")
+    dev_texts = {m["text"] for stage in dev["stages"] for m in stage["messages"]} | {p["text"] for p in dev["probes"]}
+    assert not dev_texts & ({m["text"] for stage in stages for m in stage["messages"]} | {p["text"] for p in probes})
+
+
 def test_load_many_rejects_broken_files(tmp_path: Path, scenario_file: Path):
     broken = tmp_path / "broken.yaml"
     broken.write_text(SCENARIO_YAML.replace("target: [dog]", "target: [cat]"), encoding="utf-8")
@@ -235,6 +258,35 @@ def test_sweep_counts_targets_by_floor_and_budget():
     assert [row["max_items"] for row in result["by_budget"]] == [5, 10, 15]
 
 
+def test_simulate_guarantee_keeps_nearest_beyond_floor():
+    rows = [_row(i, distance=0.90 + i / 1000) for i in range(1, 11)] + [_row(11, distance=0.78), _row(12, distance=0.85)]
+    assert many.simulate(rows, TODAY, floor=0.70)["final"] == []
+    assert many.simulate(rows, TODAY, floor=0.70, guarantee=1)["final"] == [11]       # 가장 가까운 한 건은 하한 밖이어도 든다
+    assert many.simulate(rows, TODAY, floor=0.70, guarantee=3)["final"] == [11, 12, 1]
+    assert many.simulate(rows[:10], TODAY, floor=0.70, guarantee=1)["path"] == "shortcut"  # 10건 이하는 그대로 전부
+
+
+def test_sweep_by_rule_splits_memory_questions_small_talk_and_whole_schedule():
+    judges = {"dog": {"contains": ["보리"]}}
+    base = [_row(i, distance=0.90) for i in range(1, 9)]
+    window = [_row(20 + n, kind="schedule", in_window=True, event_date=f"2026-11-{13 + n}", distance=0.95) for n in range(3)]
+    asked = base + window + [_row(11, "보리", 0.78)]                       # 정답 기억이 하한 밖
+    chatting = base + window + [_row(11, "보리", 0.92)]                    # 잡담: 모든 기억이 멀다
+    records = [{"id": "Q1", "measure": _measure(asked)}, {"id": "C1", "measure": _measure(chatting)},
+               {"id": "W1", "measure": _measure(chatting)}]
+    probes = {"Q1": {"style": "broad", "target": ["dog"]}, "C1": {"style": "chat", "target": []},
+              "W1": {"style": "schedule_all", "target": []}}
+    rules = {row["name"]: row for row in many.sweep(records, probes, judges, 0.70, 10, 1500)["by_rule"]}
+    assert [rule["name"] for rule in many.RULES] == list(rules)
+    now, wide, none, nearest = (rules[n] for n in ("하한 0.70", "하한 0.80", "하한 없음", "하한 0.70 + 가까운 1건 보장"))
+    assert now["by_style"]["broad"]["target_final"] == 0 and wide["by_style"]["broad"]["target_final"] == 1
+    assert nearest["by_style"]["broad"]["target_final"] == 1
+    # 잡담에 끼어든 기억: 지금 규칙은 시간 창 일정 3건(우선 2건 + 남은 자리 1건), 하한이 없으면 10칸을 다 채운다
+    assert now["by_style"]["chat"]["final"] == 3 and now["by_style"]["chat"]["window_final"] == 3
+    assert none["by_style"]["chat"]["final"] == 10 and nearest["by_style"]["chat"]["final"] == 4
+    assert now["by_style"]["schedule_all"]["window_final"] == 3 and now["by_style"]["schedule_all"]["window_total"] == 3
+
+
 # ---- 실행 (가짜 Spring·DB·워커) ------------------------------------------------
 
 
@@ -347,6 +399,30 @@ def test_run_many_options_limit_stage_probe_and_answers(scenario_file: Path):
         _run(scenario_file, probe_ids=["Q9"])
 
 
+def test_run_many_answers_only_at_chosen_stage(scenario_file: Path):
+    out, client, _, writer, _ = _run(scenario_file, answer_stages=["S2"])
+    assert len(client.sent) == 4 + 3 and writer.calls == [22] * 3          # 질문은 S2에서만 보낸다
+    first, second = out["stages"]
+    assert all("spring" not in item for item in first["probes"]) and all("spring" in item for item in second["probes"])
+    assert len(first["probes"]) == 3 and first["sweep"]["probes_used"] == 3  # 거리 기록과 계산은 모든 단계에서 한다
+    assert {row["stage"] for row in many.scoring_rows(out, seed=1)[1]} == {"S2"}
+    with pytest.raises(many.replay.ScenarioError, match="S9"):
+        _run(scenario_file, answer_stages=["S9"])
+
+
+def test_run_many_probes_only_keeps_memories_and_asks_last_stage(scenario_file: Path):
+    client = FakeClient()
+    reader = FakeReader(client)
+    _run(scenario_file, client=client, reader=reader, answers=False)        # 먼저 기억을 쌓아 둔다
+    before = len(client.sent)
+    out, _, _, writer, worker = _run(scenario_file, client=client, reader=reader, probes_only=True)
+    assert reader.resets == 1 and out["reset"] is None                       # 다시 지우지 않는다
+    assert client.sent[before:] == ["강아지 이름 뭐였지?", "시험 언제였지?", "내 혈액형 뭐였지?"]  # 기억할 말은 보내지 않는다
+    assert worker.states == [False] and writer.calls == [22] * 3            # 워커를 켜지 않는다
+    assert [stage["id"] for stage in out["stages"]] == ["S2"] and out["stages"][0]["state"]["memory_count"] == 4
+    assert out["stages"][0]["state"]["missing"] == []
+
+
 def test_run_many_continues_after_input_block_but_stops_on_failed_job(scenario_file: Path):
     blocked = FakeClient(errors={"보리": (400, "MESSAGE_BLOCKED")})
     out, _, _, _, _ = _run(scenario_file, client=blocked)
@@ -388,7 +464,8 @@ def test_render_summary_covers_all_sections(scenario_file: Path):
     run = {"run_id": "t", "scenario_file": "many.yaml", "ai_client_mode": "fastapi", "git_commit": "abc",
            "models": {"answer": "a", "gate": "g", "extract": "e"}, "chat_turns": 10, "elapsed_seconds": 1.0}
     text = many.render_summary(run, out)
-    for needle in ("## 1. 단계별 기억 상태", "## 2. 단계별 깔때기", "## 3. 질문별", "## 4. 가정 계산", "0.70 (지금)", "| S2 | 4 |"):
+    for needle in ("## 1. 단계별 기억 상태", "## 2. 단계별 깔때기", "## 3. 질문별", "## 4. 가정 계산", "0.70 (지금)", "| S2 | 4 |",
+                   "## 5. 조회 규칙 후보 비교", "| 하한 0.70 (지금) |", "| 하한 0.70 + 가까운 3건 보장 |"):
         assert needle in text
 
     client = FakeClient()
