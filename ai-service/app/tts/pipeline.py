@@ -8,14 +8,25 @@ import wave
 
 import httpx
 
-_BASE_STYLE = "Natural conversational Korean, with short natural endings."
+_BASE_STYLE = (
+    "Speak in everyday Korean as if talking to one person. "
+    "Keep a comfortable conversational pace, with brief pauses at natural phrase boundaries."
+)
 _EMOTION_STYLES = {
+    "happy": "Add a small lift in warmth and energy.",
+    "surprised": "Sound briefly and genuinely surprised, then return to the speaker's usual rhythm.",
+    "worried": "Sound gently concerned and attentive.",
+    "shy": "Speak a touch more quietly, with a slight hesitation where it fits the phrasing.",
+}
+_DEFAULT_STYLE = "Natural conversational Korean, with short natural endings."
+_DEFAULT_EMOTION_STYLES = {
     "neutral": "Speak evenly at a relaxed pace.",
     "happy": "Sound warmly pleased, with a light and slightly lively delivery.",
     "surprised": "React with a brief lift at the start, then settle into a natural tone.",
     "worried": "Sound gently concerned and sympathetic, with a soft voice and a slightly slower pace.",
     "shy": "Sound softly bashful, with a brief hesitation and a gentle delivery.",
 }
+_DECORATIVE_SYMBOLS = str.maketrans("", "", "♡♥☆★")
 
 
 class TtsError(RuntimeError):
@@ -80,6 +91,7 @@ async def synthesize(
     runpod_token: str,
     client: httpx.AsyncClient,
     emotion: str | None = None,
+    voice_style: str = "",
     gms_timeout: float = 45,
     runpod_timeout: float = 90,
 ) -> bytes:
@@ -87,10 +99,18 @@ async def synthesize(
     text = text.strip()
     if not text or len(text) > 1000 or not voice_id.strip():
         raise TtsError("input", "invalid_request")
+    voice_style = voice_style.strip()
+    if voice_style:
+        text = text.translate(_DECORATIVE_SYMBOLS).strip()
+        if not text:
+            raise TtsError("input", "invalid_request")
     if not all((gms_url, gms_key, gms_model, gms_voice, runpod_url, runpod_token)):
         raise TtsError("config", "not_configured")
 
-    style = f"{_BASE_STYLE} {_EMOTION_STYLES.get(emotion, _EMOTION_STYLES['neutral'])}"
+    if voice_style:
+        style = " ".join(filter(None, (_BASE_STYLE, voice_style, _EMOTION_STYLES.get(emotion))))
+    else:
+        style = f"{_DEFAULT_STYLE} {_DEFAULT_EMOTION_STYLES.get(emotion, _DEFAULT_EMOTION_STYLES['neutral'])}"
     speech = await _post(
         client, "gms", gms_url, gms_timeout,
         headers={"x-goog-api-key": gms_key},
