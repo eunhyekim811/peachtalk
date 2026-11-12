@@ -134,7 +134,7 @@ def test_empty_memory_and_history_require_daily_message(setup_proactive):
     response = TestClient(app).post("/proactive", json=body)
     assert response.json()["result"] == "MESSAGE"
     system = generator.generate_result.await_args.args[0][0]["content"]
-    assert "일상 대화를 반드시 만든다" in system
+    assert "장기기억·이력이 비어 있어도 캐릭터의 취향·기분·소소한 일상에서 구체적인 소재 하나를 골라" in system
 
 
 def test_output_guardrail_returns_blocked(setup_proactive):
