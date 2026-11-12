@@ -27,7 +27,7 @@ public record AdminSubscriptionResponse(
         return new AdminSubscriptionResponse(
                 contract.getId(),
                 contract.getMemberId(),
-                member == null ? null : member.getEmail(),
+                member == null ? null : AdminEmailMask.mask(member.getEmail()),
                 member == null ? null : member.getNickname(),
                 contract.getPlanCode(),
                 contract.getStatus().name(),

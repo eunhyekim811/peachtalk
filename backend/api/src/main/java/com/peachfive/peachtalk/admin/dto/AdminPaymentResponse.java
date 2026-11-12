@@ -28,7 +28,7 @@ public record AdminPaymentResponse(
         return new AdminPaymentResponse(
                 payment.getId(),
                 payment.getMemberId(),
-                member == null ? null : member.getEmail(),
+                member == null ? null : AdminEmailMask.mask(member.getEmail()),
                 member == null ? null : member.getNickname(),
                 payment.getOrderId(),
                 payment.getProvider(),

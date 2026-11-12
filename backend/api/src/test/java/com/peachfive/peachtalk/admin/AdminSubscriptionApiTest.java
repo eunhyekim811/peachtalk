@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.peachfive.peachtalk.admin.dto.AdminEmailMask;
 import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewalEndType;
@@ -135,7 +136,7 @@ class AdminSubscriptionApiTest {
                 // 끝난 계약은 기본 목록에 나오지 않는다
                 .andExpect(jsonPath(byId(endedContract.getId()), hasSize(0)))
                 .andExpect(jsonPath("$.items[1].memberId").value(proMember.getId()))
-                .andExpect(jsonPath("$.items[1].memberEmail").value(proMember.getEmail()))
+                .andExpect(jsonPath("$.items[1].memberEmail").value(AdminEmailMask.mask(proMember.getEmail())))
                 .andExpect(jsonPath("$.items[1].memberNickname").value(proMember.getNickname()))
                 .andExpect(jsonPath("$.items[1].planCode").value("PRO"))
                 .andExpect(jsonPath("$.items[1].status").value("ACTIVE"))
@@ -217,7 +218,7 @@ class AdminSubscriptionApiTest {
                 .andExpect(jsonPath("$.items[2].id").value(approvedPayment.getId()))
                 .andExpect(jsonPath("$.items[2].status").value("APPROVED"))
                 .andExpect(jsonPath("$.items[2].memberId").value(proMember.getId()))
-                .andExpect(jsonPath("$.items[2].memberEmail").value(proMember.getEmail()))
+                .andExpect(jsonPath("$.items[2].memberEmail").value(AdminEmailMask.mask(proMember.getEmail())))
                 .andExpect(jsonPath("$.items[2].memberNickname").value(proMember.getNickname()))
                 .andExpect(jsonPath("$.items[2].orderId").value(approvedPayment.getOrderId()))
                 .andExpect(jsonPath("$.items[2].provider").value("TOSS"))

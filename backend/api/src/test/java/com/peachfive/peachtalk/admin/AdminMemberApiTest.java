@@ -2,12 +2,16 @@ package com.peachfive.peachtalk.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.peachfive.peachtalk.admin.dto.AdminEmailMask;
 import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.subscription.entity.Subscription;
 import com.peachfive.peachtalk.subscription.repository.SubscriptionRepository;
@@ -115,7 +119,7 @@ class AdminMemberApiTest {
                 .andExpect(jsonPath("$.items[3].id").value(admin.getId()))
                 .andExpect(jsonPath("$.items[3].role").value("ADMIN"))
                 .andExpect(jsonPath("$.items[0].status").value("WITHDRAWN"))
-                .andExpect(jsonPath("$.items[2].email").value("alice-" + tag + "@example.com"))
+                .andExpect(jsonPath("$.items[2].email").value(AdminEmailMask.mask("alice-" + tag + "@example.com")))
                 .andExpect(jsonPath("$.items[2].nickname").value("앨" + tag))
                 // 비밀번호는 어떤 형태로도 내보내지 않는다
                 .andExpect(jsonPath("$.items[0].passwordHash").doesNotExist())
@@ -192,7 +196,7 @@ class AdminMemberApiTest {
         getAs(adminToken, "/admin/members/" + alice.getId())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(alice.getId()))
-                .andExpect(jsonPath("$.email").value("alice-" + tag + "@example.com"))
+                .andExpect(jsonPath("$.email").value(AdminEmailMask.mask("alice-" + tag + "@example.com")))
                 .andExpect(jsonPath("$.nickname").value("앨" + tag))
                 .andExpect(jsonPath("$.birthday").value("2001-03-14"))
                 .andExpect(jsonPath("$.statusMessage").value("상태 메시지"))
