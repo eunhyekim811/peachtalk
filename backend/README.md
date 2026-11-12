@@ -155,6 +155,8 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/characters/{id}` | 캐릭터 상세. 앱용 조회와 달리 페르소나·음성 ID·선제발화 간격까지 준다 |
 | `PATCH /api/admin/characters/{id}` | 캐릭터 수정. 아래 규칙 |
 | `POST /api/admin/characters` | 캐릭터 신규 등록 (357). 201과 캐릭터 상세. 아래 규칙 |
+| `POST /api/admin/characters/{id}/images` | 캐릭터 사진 올리기 (360). multipart `image`(PNG·JPEG, 5MB 이하) + `type`(`GALLERY`·`BACKGROUND`). 한 장씩, 바로 반영. 201과 그 사진 `{ id, type, imageUrl, sortOrder }`. 아래 규칙 |
+| `PUT /api/admin/characters/{id}/images` | 캐릭터 사진 정리 (360). `{ galleryImageIds, backgroundImageId }`로 갤러리 순서·삭제와 배경 삭제를 한 번에. 200과 `{ galleryImages, backgroundImage }`. 아래 규칙 |
 | `GET /api/admin/character-groups` | 캐릭터 그룹 목록 (357). 등록 화면에서 소속 그룹을 고르는 데 쓴다. `{ id, code, name, context }` |
 | `POST /api/admin/character-groups` | 캐릭터 그룹 등록. `{ code, name, context }` 모두 필수. 201 |
 | `GET /api/admin/members` | 회원 목록 (340). `keyword`(이메일·닉네임에 들어 있는 글자)·`status`·`page`(0부터)·`size`(1~100, 기본 20). 최근 가입 순. 응답 `{ items, page, size, totalElements }` |
@@ -182,8 +184,22 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - `code`(캐릭터·그룹 모두)는 영문 소문자·숫자와 단어 사이 하이픈만 쓴다 (`lumi`, `star-light`). 이미 있는 코드면 409 `CODE_ALREADY_EXISTS`(무엇의 코드인지는 `message`). `code`와 소속 그룹은 등록 뒤 바꿀 수 없다.
 - 없는 `groupId`면 400 `VALIDATION_FAILED`. 다른 IP의 캐릭터는 그 IP의 그룹을 먼저 만들어 넣는다 (그룹 배경 `context`가 대화 요청마다 페르소나 앞에 붙으므로, 기존 그룹에 넣으면 배경이 섞인다). 솔로 캐릭터도 한 명짜리 그룹으로 만든다.
 - **등록하면 바로 노출된다**: 앱 캐릭터 목록(`GET /api/characters`)에 나오고 대화방을 열 수 있다. `persona_version`은 1에서 시작한다. 숨김(공개 전 준비 상태)·삭제는 없다. 잘못 등록하면 수정으로 고치거나 DB에서 직접 지운다.
-- 사진은 여기서 받지 않는다. 캐릭터 사진(갤러리·배경)은 `character_images`에 따로 저장하고 앱 응답의 `profileImageUrl`은 갤러리 1순위 사진이다 (아래 "이미지 저장소"의 캐릭터 사진, S15P31C109-359). 사진 등록 관리자 API는 예정이라, 그 전까지 새 캐릭터는 사진 없이(`profileImageUrl` null) 나온다.
+- 사진은 여기서 받지 않는다. 등록한 뒤 아래 사진 API로 올린다. 사진을 올리기 전까지 새 캐릭터는 사진 없이(`profileImageUrl` null) 나온다.
 - 그룹 수정·삭제 API는 없다. 캐릭터 응답에는 `groupName`(목록·상세)과 `groupId`(상세)가 들어간다.
+
+캐릭터 사진 규칙 (`AdminCharacterImageService`, 테스트 `AdminCharacterImageApiTest`, S15P31C109-360)
+
+- 캐릭터 상세(`GET`·`PATCH`·`POST /api/admin/characters...`) 응답에 `galleryImages`(순서대로)·`backgroundImage`(없으면 null)·`profileImageUrl`(= 갤러리 1순위, 없으면 null)이 들어간다. 사진 하나는 `{ id, type, imageUrl, sortOrder }`이고 `imageUrl`은 앱과 같은 이미지 조회 주소다.
+- **올리기**는 한 장씩 바로 저장된다 (폼의 저장 버튼과 상관없음).
+  - `GALLERY`: 맨 뒤에 붙는다(지금 마지막 순서 + 1). 캐릭터당 최대 `peachtalk.character-image.gallery-max-count`(기본 10)장. 넘으면 409 `CHARACTER_IMAGE_LIMIT_EXCEEDED`. 장수 확인에 잠금은 없어 두 관리자가 동시에 올리면 한 장 넘을 수 있다.
+  - `BACKGROUND`: 캐릭터당 1장. 이미 있으면 같은 행의 키만 새 사진으로 바꾼다(교체). 예전 파일은 커밋 뒤 지운다.
+  - 오류: 파일 없음·`type`이 다름 400 `VALIDATION_FAILED`, 5MB 초과 413 `FILE_TOO_LARGE`, PNG·JPEG가 아님 422 `INVALID_FILE_TYPE`, 없는 캐릭터 404 `NOT_FOUND`, S3 업로드 실패 503 `SERVICE_UNAVAILABLE`.
+- **정리**는 수정 화면의 "사진 저장"이 남길 상태 전체를 보낸다.
+  - `galleryImageIds`(필수, 빈 배열 가능): 보낸 순서대로 `sort_order`를 0부터 다시 매긴다. 목록에 없는 갤러리 사진은 지운다.
+  - `backgroundImageId`: 지금 배경 ID면 그대로, null이면 배경을 지운다.
+  - 중복 ID, 이 캐릭터의 갤러리가 아닌 ID, 이 캐릭터의 배경이 아닌 ID는 400 `VALIDATION_FAILED` (이유는 `message`). 새 사진은 정리로 넣을 수 없고 올리기로만 넣는다.
+- 파일은 DB가 커밋된 뒤 지운다 (`TransactionSynchronization`). 롤백되면 이번에 올린 새 파일만 지우고 예전 파일은 그대로 둔다. S3 삭제가 실패하면 로그만 남긴다 (DB에서 키가 빠져 조회 API는 404).
+- 바뀐 사진은 앱이 캐릭터 목록·상세를 다시 받을 때 보인다. 앱은 목록 화면에 돌아올 때·앱이 다시 앞으로 올 때 목록을, 프로필·채널 화면을 열 때 상세를 다시 받는다.
 
 회원 이용 제한 규칙 (`AdminMemberService`, 테스트 `AdminMemberApiTest`)
 
@@ -281,7 +297,7 @@ S3 버킷은 비공개다. DB에는 키(예: `members/1/profile-ab12cd34.png`)�
 - 지금 규칙은 두 개다. 다른 비공개 이미지를 추가할 때는 Spring에 그 경로의 S3 권한을 받고, `ImageAccessPolicy` 구현체를 하나 만들고, DB에 키를 저장하면 된다.
   - `members/`: 본인의 지금 프로필·배경만 (`user/service/MemberImageAccessPolicy`)
   - `characters/{캐릭터ID}/gallery/`·`characters/{캐릭터ID}/background/`: 로그인한 이용 가능 회원 누구나. 단, 지금 `character_images`에 있는 키만 (지운 사진·교체 전 배경은 404) (`character/service/CharacterImageAccessPolicy`, S15P31C109-359). 포토카드처럼 회원마다 볼 수 있는 사진이 다른 종류는 경로를 따로 두고 규칙을 하나 더 만든다
-- 캐릭터 사진 (S15P31C109-359): `character_images`(V19)에 `image_type`이 `GALLERY`(상세 화면 갤러리, `sort_order` 순서, 같으면 `id` 순)와 `BACKGROUND`(프로필 화면 배경, 캐릭터당 1장)로 저장한다. 캐릭터 목록·상세 응답(`CharacterService`)에 같은 값으로 `galleryImages: [{ id, imageUrl, sortOrder }]`·`backgroundImageUrl`·`profileImageUrl`(= 갤러리 1순위 사진, `characters.profile_image_url` 칸은 안 씀)을 넣는다. 앱이 목록 데이터로 상세·프로필 화면을 먼저 그리기 때문에 목록에도 넣고, 목록은 모든 캐릭터의 사진을 쿼리 한 번으로 읽는다. 사진 등록·삭제·순서 변경 관리자 API는 예정이다. 서버의 Spring에는 `characters/*` 권한이 필요하다
+- 캐릭터 사진 (S15P31C109-359): `character_images`(V19)에 `image_type`이 `GALLERY`(상세 화면 갤러리, `sort_order` 순서, 같으면 `id` 순)와 `BACKGROUND`(프로필 화면 배경, 캐릭터당 1장)로 저장한다. 캐릭터 목록·상세 응답(`CharacterService`)에 같은 값으로 `galleryImages: [{ id, imageUrl, sortOrder }]`·`backgroundImageUrl`·`profileImageUrl`(= 갤러리 1순위 사진, `characters.profile_image_url` 칸은 안 씀)을 넣는다. 앱이 목록 데이터로 상세·프로필 화면을 먼저 그리기 때문에 목록에도 넣고, 목록은 모든 캐릭터의 사진을 쿼리 한 번으로 읽는다. 사진 올리기·삭제·순서 변경은 관리자 API(위 "캐릭터 사진 규칙", S15P31C109-360)로 하고, 키는 `characters/{캐릭터ID}/gallery|background/{UUID}.{png|jpg}`다. 서버의 Spring에는 `characters/*` 권한이 필요하다
 - 키는 이미지를 바꿀 때마다 새로 만들어 내용이 바뀌지 않으므로 응답은 `Cache-Control: private, max-age=31536000, immutable`이다.
 - AI 답변 음성 WAV(`chat-audio/{characterId}/{messageId}.wav`)도 같은 저장소(`ImageStorage`)에 있다. FastAPI가 저장하고, Spring은 이미지 조회 API가 아니라 음성 API(`GET /api/chats/{characterId}/messages/{messageId}/voice/audio`, `voice/`)로 읽어 전달한다 (S15P31C109-315). 서버의 Spring에는 `chat-audio/*` 읽기 권한이 필요하다.
 
