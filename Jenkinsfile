@@ -7,14 +7,12 @@ pipeline {
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
         skipStagesAfterUnstable()
-        timeout(time: 30, unit: 'MINUTES')
+        timeout(time: 60, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))
     }
     parameters {
         string(name: 'GITLAB_QUEUE_SHA', defaultValue: '',
             description: 'Automatically assigned by the controller queue guard; leave empty for manual runs.')
-        booleanParam(name: 'BUILD_SERVICE_IMAGES', defaultValue: false,
-            description: 'Optional service image build for dev-ci.')
     }
     stages {
         stage('Checkout') {
@@ -51,7 +49,11 @@ pipeline {
             }
         }
         stage('Validate environment and Compose') {
-            steps { sh 'bash infra/ci/run.sh preflight' }
+            steps {
+                sh 'bash infra/ci/run.sh preflight'
+                sh 'python3.11 -m unittest discover -s infra/ci -p test_service_delivery.py'
+                sh 'python3.11 -m unittest discover -s infra/ci -p test_deploy_backend.py'
+            }
         }
         stage('Start isolated test database') {
             steps { sh 'bash infra/ci/run.sh start' }
@@ -63,8 +65,7 @@ pipeline {
             steps { sh 'bash infra/ci/run.sh ai' }
         }
         stage('Service image build') {
-            when { expression { return params.BUILD_SERVICE_IMAGES } }
-            steps { sh 'bash infra/ci/run.sh images' }
+            steps { sh 'python3.11 infra/ci/service_images.py' }
         }
         stage('Admin web checks and build') {
             steps { sh 'bash infra/ci/admin_web.sh build' }
@@ -87,6 +88,7 @@ pipeline {
         }
         cleanup {
             archiveArtifacts artifacts: '.ci-state/admin-*.json,.ci-state/admin-dist.tar.gz', allowEmptyArchive: true
+            archiveArtifacts artifacts: '.ci-state/service-manifest.json', allowEmptyArchive: true
             script {
                 if (env.GITLAB_STATUS_SHA) {
                     String actualSha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()

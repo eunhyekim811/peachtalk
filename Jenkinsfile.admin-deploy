@@ -5,7 +5,7 @@ pipeline {
         gitLabConnection('gitlab-peachtalk-status')
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
-        timeout(time: 10, unit: 'MINUTES')
+        timeout(time: 30, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))
     }
     triggers {
@@ -36,15 +36,16 @@ pipeline {
                     // Completion trigger selects the exact originating build, never a newer lastSuccessful.
                     def selection = env.ADMIN_TRIGGER_BUILD ? specific(env.ADMIN_TRIGGER_BUILD) : lastSuccessful(stable: true)
                     copyArtifacts projectName: 'peachtalk-dev-ci', selector: selection,
-                        filter: '.ci-state/admin-manifest.json,.ci-state/admin-dist.tar.gz',
+                        filter: '.ci-state/admin-manifest.json,.ci-state/admin-dist.tar.gz,.ci-state/service-manifest.json',
                         target: '.ci-state/incoming', fingerprintArtifacts: true,
                         includeBuildNumberInTargetPath: true, optional: false
                     env.ADMIN_SOURCE_BUILD = sh(returnStdout: true,
                         script: 'python3.11 infra/ci/deploy_admin.py source-build').trim()
+                    sh 'cp ".ci-state/incoming/$ADMIN_SOURCE_BUILD/.ci-state/service-manifest.json" .ci-state/service-manifest.json'
                     if (env.ADMIN_TRIGGER_BUILD && env.ADMIN_SOURCE_BUILD != env.ADMIN_TRIGGER_BUILD) {
                         error('Copied artifact does not match the upstream build')
                     }
-                    currentBuild.description = "Admin artifact: dev-ci #${env.ADMIN_SOURCE_BUILD}, ${env.ADMIN_CHECKOUT_SHA.take(12)}"
+                    currentBuild.description = "Production: dev-ci #${env.ADMIN_SOURCE_BUILD}, ${env.ADMIN_CHECKOUT_SHA.take(12)}"
                     echo "Admin artifact source: peachtalk-dev-ci #${env.ADMIN_SOURCE_BUILD}"
                 }
             }
@@ -60,6 +61,17 @@ pipeline {
                 }
             }
         }
+        stage('Deploy and verify services') {
+            steps {
+                withCredentials([
+                    usernamePassword(credentialsId: 'gitlab-peachtalk-read', usernameVariable: 'ADMIN_GIT_USER', passwordVariable: 'ADMIN_GIT_PASSWORD'),
+                    sshUserPrivateKey(credentialsId: 'peachtalk-ec2-deploy-ssh', keyFileVariable: 'DEPLOY_KEY', usernameVariable: 'DEPLOY_USER'),
+                    file(credentialsId: 'peachtalk-ec2-known-hosts', variable: 'DEPLOY_KNOWN_HOSTS')
+                ]) {
+                    sh 'bash infra/ci/service_deploy.sh'
+                }
+            }
+        }
         stage('Deploy and verify admin web') {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'gitlab-peachtalk-read',
@@ -70,11 +82,16 @@ pipeline {
                 }
             }
         }
+        stage('Record production revision for manual APK') {
+            steps { sh 'python3.11 infra/ci/release_record.py' }
+        }
     }
     post {
         always {
             archiveArtifacts artifacts: '.ci-state/source-sha.txt,.ci-state/admin-*.json,.ci-state/admin-dist.tar.gz',
                 allowEmptyArchive: true
+            archiveArtifacts artifacts: '.ci-state/service-*.json', allowEmptyArchive: true
+            archiveArtifacts artifacts: '.ci-state/production-release.json', allowEmptyArchive: true
         }
         cleanup {
             script {
