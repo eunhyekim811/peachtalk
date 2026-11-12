@@ -394,3 +394,47 @@ def test_render_summary_covers_all_sections(scenario_file: Path):
     client = FakeClient()
     stopped, _, _, _, _ = _run(scenario_file, client=client, reader=FakeReader(client, failed_text="보리"))
     assert "중간에 멈춤" in many.render_summary(run, stopped)
+
+
+# ---- 채점 집계 (eval/many_stats.py) --------------------------------------------
+
+many_stats = _load("many_stats")
+
+
+def _key(code: str, stage: str, probe: str, l3: str, style: str = "direct", excluded: str = "") -> dict:
+    return {"code": code, "stage": stage, "probe": probe, "style": style, "traps": "", "memory_count": "10" if stage == "S1" else "20",
+            "path": "shortcut" if stage == "S1" else "semantic", "L1": "pass" if l3 != "-" else "-", "L2": l3, "L3": l3,
+            "order": "1", "excluded": excluded}
+
+
+def _score(passed: bool, violations: list[str] | None = None) -> dict:
+    return {"passed": passed, "required_met": int(passed), "required_total": 1, "violations": violations or []}
+
+
+def test_many_stats_builds_units_and_drops_excluded_or_unscored():
+    key = [_key("M1", "S1", "Q1", "pass"), _key("M2", "S2", "Q1", "fail"), _key("M3", "S2", "Q2", "pass", excluded="전송 실패"),
+           _key("M4", "S1", "Q2", "pass")]
+    units, dropped = many_stats.build_units(key, {"M1": _score(True), "M2": _score(False)})
+    assert [(u["stage"], u["probe"], u["first_failed"]) for u in units] == [("S1", "Q1", "-"), ("S2", "Q1", "L2")]
+    assert dropped == ["S1/Q2: 채점 없음", "S2/Q2: 전송 실패"]
+
+
+def test_many_stats_analyze_and_render():
+    key = [
+        _key("A1", "S1", "Q1", "pass"), _key("A2", "S1", "Q2", "pass", "broad"), _key("A3", "S1", "Q3", "-", "negative"),
+        _key("B1", "S2", "Q1", "pass"), _key("B2", "S2", "Q2", "fail", "broad"), _key("B3", "S2", "Q3", "-", "negative"),
+    ]
+    scores = {"A1": _score(True), "A2": _score(True), "A3": _score(True),
+              "B1": _score(False, ["confused"]), "B2": _score(False), "B3": _score(True)}
+    units, dropped = many_stats.build_units(key, scores)
+    result = many_stats.analyze(units)
+    first, second = result["by_stage"]["S1"], result["by_stage"]["S2"]
+    assert first["all"] == (3, 3) and second["all"] == (1, 3) and second["negative"] == (1, 1)
+    assert second["by_style"] == {"broad": (0, 1), "direct": (0, 1), "negative": (1, 1)}
+    assert (second["found_failed"], second["missed_failed"], second["missed_passed"]) == (1, 1, 0)
+    assert second["first_failed"] == {"L4": 1, "L2": 1} and second["violations"] == {"confused": 1}
+    pair = result["paired"][0]
+    assert (pair["pairs"], pair["lost"], pair["gained"], pair["both_passed"]) == (3, 2, 0, 1) and pair["p"] == 0.5
+    text = many_stats.render(result, dropped)
+    for needle in ("| S2 | 20 | semantic | 1/3 |", "다른 기억과 뒤섞음 1", "| S1 → S2 | 3 | 1 | 2 | 0 | 0 | 0.500 |", "| Q1 | direct | O / O | O / X (confused) |"):
+        assert needle in text
