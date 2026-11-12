@@ -12,7 +12,7 @@ pipeline {
     }
     parameters {
         booleanParam(name: 'BUILD_SERVICE_IMAGES', defaultValue: false,
-            description: 'dev-ci only: optional service image build. Leave unchecked for ec2-ci artifact deployment.')
+            description: 'Optional service image build for dev-ci.')
     }
     stages {
         stage('Checkout') {
@@ -24,18 +24,12 @@ pipeline {
                     if (!(actualSha ==~ /[0-9a-f]{40}/) || checkoutResult.GIT_COMMIT != actualSha) {
                         error('SCM revision does not match the checked-out source; status reporting stopped.')
                     }
-                    // Automatic event checkout is not enabled by this change.
+                    // Keep GitLab status tied to the triggering event revision.
                     if (env.gitlabAfter && env.gitlabAfter != actualSha) {
                         error('GitLab event SHA differs from checkout; do not report another revision.')
                     }
                     if (env.JOB_NAME == 'peachtalk-ec2-ci') {
-                        def causes = currentBuild.getBuildCauses()
-                        if (!causes || !causes.every { it._class == 'hudson.model.Cause$UserIdCause' }) {
-                            error('ec2-ci deployment requires a manual user build; no webhook/upstream/Replay.')
-                        }
-                        if (params.BUILD_SERVICE_IMAGES) {
-                            error('ec2-ci reuses dev-ci artifacts. BUILD_SERVICE_IMAGES must be false.')
-                        }
+                        error('ec2-ci must use Jenkinsfile.admin-deploy; configure the SCM script path first.')
                     }
                     env.GITLAB_STATUS_SHA = actualSha
                     // Serial builds + a job-specific context keep other jobs separate.
@@ -43,70 +37,34 @@ pipeline {
                     updateGitlabCommitStatus name: env.GITLAB_STATUS_CONTEXT, state: 'running'
                 }
                 script {
-                    if (env.JOB_NAME != 'peachtalk-ec2-ci') {
                     env.CI_PROJECT = sh(returnStdout: true, script: '''
                         printf '%s' "$JENKINS_URL:$JOB_NAME:$BUILD_NUMBER" | sha256sum | cut -c1-20
                     ''').trim()
                     env.CI_PROJECT = "peachtalk-ci-${env.CI_PROJECT}"
-                    }
                 }
                 sh 'mkdir -p .ci-state; git rev-parse HEAD > .ci-state/source-sha.txt'
             }
         }
         stage('Validate environment and Compose') {
-            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh preflight' }
         }
         stage('Start isolated test database') {
-            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh start' }
         }
         stage('Backend tests') {
-            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh backend' }
         }
         stage('AI tests') {
-            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/run.sh ai' }
         }
         stage('Service image build') {
-            when { expression { return env.JOB_NAME != 'peachtalk-ec2-ci' && params.BUILD_SERVICE_IMAGES } }
+            when { expression { return params.BUILD_SERVICE_IMAGES } }
             steps { sh 'bash infra/ci/run.sh images' }
         }
         stage('Admin web checks and build') {
-            when { expression { env.JOB_NAME != 'peachtalk-ec2-ci' } }
             steps { sh 'bash infra/ci/admin_web.sh build' }
         }
-        stage('Fetch successful dev-ci artifacts') {
-            when { expression { env.JOB_NAME == 'peachtalk-ec2-ci' } }
-            steps {
-                copyArtifacts projectName: 'peachtalk-dev-ci', selector: lastSuccessful(stable: true),
-                    filter: '.ci-state/admin-manifest.json,.ci-state/admin-dist.tar.gz',
-                    target: '.ci-state/incoming', fingerprintArtifacts: true,
-                    includeBuildNumberInTargetPath: true, optional: false
-                script {
-                    env.ADMIN_SOURCE_BUILD = sh(returnStdout: true,
-                        script: 'python3.11 infra/ci/deploy_admin.py source-build').trim()
-                    currentBuild.description = "Admin artifact: dev-ci #${env.ADMIN_SOURCE_BUILD}, ${env.GITLAB_STATUS_SHA.take(12)}"
-                    echo "Admin artifact source: peachtalk-dev-ci #${env.ADMIN_SOURCE_BUILD}"
-                }
-            }
-        }
-        stage('Verify and restore admin artifact') {
-            when { expression { env.JOB_NAME == 'peachtalk-ec2-ci' } }
-            steps { sh 'python3.11 infra/ci/deploy_admin.py restore' }
-        }
-        stage('Deploy and verify admin web') {
-            when { expression { env.JOB_NAME == 'peachtalk-ec2-ci' } }
-            steps {
-                withCredentials([usernamePassword(credentialsId: 'gitlab-peachtalk-read',
-                    usernameVariable: 'ADMIN_GIT_USER', passwordVariable: 'ADMIN_GIT_PASSWORD')]) {
-                    withEnv(['ADMIN_DEPLOY_AUTHORIZATION=ec2-ci-success']) {
-                        sh 'bash infra/ci/admin_web.sh deploy'
-                    }
-                }
-            }
-        }
+
     }
     post {
         always {
@@ -119,11 +77,7 @@ pipeline {
                     }
                 }
             }
-            script {
-                if (env.JOB_NAME != 'peachtalk-ec2-ci') {
-                    junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
-                }
-            }
+            junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
             archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/api/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
         }
         cleanup {
