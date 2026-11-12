@@ -140,16 +140,21 @@ def collect_beyond_shortcut(
 ) -> list[Candidate]:
     """1단계 세 갈래 (활성 기억이 10건을 넘을 때). (a) 의미 검색 30건 + 하한, (b) 시간 창, (c) 보류. 3단계 통합까지.
 
+    설정 memory_search_guarantee가 N이면 (a)에서 가장 가까운 N건은 하한 밖이어도 남긴다(-369. 기본 0 = 끔).
+
     (b)·(c)는 이미 읽어 둔 전체 목록에서 고른다(사용자×캐릭터 단위라 행 수가 작다). (a)는 질문을 임베딩해 SQL로 거리를 잰다.
     의미 검색이 안 되면 전체 목록을 그대로 돌려줘 -149의 임시 정책(최근 언급순)으로 내려간다.
     trace를 주면 어느 길로 갔는지(path: semantic|fallback) 적어 준다(-238 시간 기록용).
     """
     assert request.query is not None
     by_id = {c.fact.event_id: c for c in everything}
+    settings = get_settings()
+    floor, guarantee = settings.memory_search_max_distance, settings.memory_search_guarantee
     try:
+        # guarantee가 있으면 하한 없이 가까운 순으로 받아 온 뒤 아래에서 거른다(가까운 guarantee건은 하한 밖이어도 남긴다).
         hits = search_events(
             session, embedder, request.user_id, request.character_id, request.query,
-            limit=SEARCH_LIMIT, max_distance=get_settings().memory_search_max_distance,
+            limit=SEARCH_LIMIT, max_distance=None if guarantee else floor,
         )
     except EmbeddingError as exc:
         log_internal_failure("memory_semantic_fallback", exc)
@@ -160,7 +165,9 @@ def collect_beyond_shortcut(
     if trace is not None:
         trace["path"] = "semantic"
     chosen: dict[int, Candidate] = {}
-    for hit in hits:
+    for index, hit in enumerate(hits):  # 가까운 순
+        if guarantee and index >= guarantee and float(hit.distance) > floor:
+            continue
         known = by_id.get(hit.fact.event_id)
         if known is None:
             # 전체 목록을 읽은 뒤 생긴 사건이거나 조건이 어긋난 것. 유효성 재검사 원칙대로 조용히 넣지 않는다.

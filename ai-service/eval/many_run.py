@@ -76,6 +76,16 @@ RESULTS_DIR = ROOT / "eval" / "results"
 UNFINISHED_JOBS = ("registered", "queued", "running", "retry")
 FLOORS: list[float | None] = [0.60, 0.65, 0.70, 0.75, 0.80, 0.85, None]  # None = 하한 없음
 BUDGETS = [5, 10, 15]
+# 조회 규칙 후보(-369). floor None = 하한 없음(가까운 순으로 예산까지), guarantee N = 가장 가까운 N건은 하한과 무관하게 후보에 넣는다.
+RULES: list[dict] = [
+    {"name": "하한 0.70", "floor": 0.70, "guarantee": 0},
+    {"name": "하한 0.75", "floor": 0.75, "guarantee": 0},
+    {"name": "하한 0.80", "floor": 0.80, "guarantee": 0},
+    {"name": "하한 없음", "floor": None, "guarantee": 0},
+    {"name": "하한 0.70 + 가까운 1건 보장", "floor": 0.70, "guarantee": 1},
+    {"name": "하한 0.70 + 가까운 3건 보장", "floor": 0.70, "guarantee": 3},
+    {"name": "하한 0.70 + 가까운 5건 보장", "floor": 0.70, "guarantee": 5},
+]
 SCORING_COLUMNS = ["code", "said", "question", "answer", "item", "kind", "criterion", "score", "note"]
 KEY_COLUMNS = ["code", "stage", "probe", "style", "traps", "memory_count", "path", "L1", "L2", "L3", "order", "excluded"]
 MISS_LABELS = {
@@ -171,9 +181,18 @@ def select_stages(scenario: dict, max_stage: str | None) -> list[dict]:
     return stages[: ids.index(max_stage) + 1]
 
 
-def chat_turns(stages: list[dict], probes: list[dict], answers: bool) -> int:
-    """실제 채팅으로 보내는 턴 수(기억할 말 + 단계마다 질문 전부)."""
-    return sum(len(stage["messages"]) for stage in stages) + (len(stages) * len(probes) if answers else 0)
+def answers_at(stage_id: str, answers: bool, answer_stages: list[str] | None) -> bool:
+    """이 단계에서 질문을 채팅으로 보내 답변을 받는가. answer_stages가 비어 있으면 모든 단계."""
+    return answers and (not answer_stages or stage_id in answer_stages)
+
+
+def chat_turns(stages: list[dict], probes: list[dict], answers: bool, answer_stages: list[str] | None = None,
+               probes_only: bool = False) -> int:
+    """실제 채팅으로 보내는 턴 수(기억할 말 + 답변을 받는 단계마다 질문 전부). probes_only면 마지막 단계의 질문만."""
+    if probes_only:
+        return len(probes) if stages and answers_at(stages[-1]["id"], answers, answer_stages) else 0
+    asked = sum(1 for stage in stages if answers_at(stage["id"], answers, answer_stages))
+    return sum(len(stage["messages"]) for stage in stages) + asked * len(probes)
 
 
 # ---------------------------------------------------------------------------
@@ -207,18 +226,21 @@ def _as_candidate(row: dict, distance: float | None) -> Candidate:
                      distance=distance)
 
 
-def simulate(rows: list[dict], today: date, floor: float | None, max_items: int = 10, max_chars: int = 1500) -> dict:
+def simulate(rows: list[dict], today: date, floor: float | None, max_items: int = 10, max_chars: int = 1500,
+             guarantee: int = 0) -> dict:
     """하한·예산을 바꿨을 때의 조회 결과를 기록만으로 계산한다. 순서와 예산은 서비스 함수(prioritize·apply_budget)를 그대로 쓴다.
 
     후보 고르기는 collect_beyond_shortcut과 같은 규칙이다: 10건 이하면 전부, 넘으면 (하한 안쪽 가까운 순 30건) + 시간 창 + 보류.
     의미 검색이 실패해 최근 언급순으로 내려간 경우(fallback)는 계산하지 않는다.
+    guarantee를 주면 가장 가까운 그 수만큼은 하한 밖이어도 후보에 넣는다(-369의 후보 규칙. 서비스에는 아직 없는 규칙이다).
     """
     if len(rows) <= SHORTCUT_LIMIT:
         path = "shortcut"
         candidates = [_as_candidate(row, None) for row in rows]
     else:
         path = "semantic"
-        hits = [row for row in _rank_order(rows) if floor is None or row["distance"] <= floor][:SEARCH_LIMIT]
+        hits = [row for index, row in enumerate(_rank_order(rows))
+                if floor is None or row["distance"] <= floor or index < guarantee][:SEARCH_LIMIT]
         chosen = {row["event_id"]: _as_candidate(row, row["distance"]) for row in hits}
         for row in rows:
             if (row["in_window"] or row.get("pending_review")) and row["event_id"] not in chosen:
@@ -312,27 +334,41 @@ def sweep(probe_records: list[dict], probes: dict[str, dict], judges: dict, floo
     """
     usable = [r for r in probe_records if r["measure"]["path"] != "fallback" and not r["measure"].get("distance_error")]
 
-    def one(sim_floor: float | None, sim_items: int) -> dict:
+    def one(sim_floor: float | None, sim_items: int, guarantee: int = 0) -> dict:
         hit = pairs = size = extra = watch_in = 0
+        by_style: dict[str, dict] = {}
         for record in usable:
             measure, probe = record["measure"], probes[record["id"]]
             rows = measure["rows"]
-            final = set(simulate(rows, date.fromisoformat(measure["today"]), sim_floor, sim_items, max_chars)["final"])
+            final = set(simulate(rows, date.fromisoformat(measure["today"]), sim_floor, sim_items, max_chars, guarantee)["final"])
+            group = by_style.setdefault(probe.get("style") or "", {"probes": 0, "target_final": 0, "targets": 0, "final": 0,
+                                                                   "empty": 0, "window_final": 0, "window_total": 0})
             target_ids: set[int] = set()
             for name in probe.get("target") or []:
                 ids = match_ids(judges[name], rows)
                 target_ids.update(ids)
                 pairs += 1
-                hit += any(i in final for i in ids)
+                found = any(i in final for i in ids)
+                hit += found
+                group["targets"] += 1
+                group["target_final"] += found
             size += len(final)
             extra += len(final - target_ids)
             watch_in += sum(1 for name in probe.get("watch") or [] if any(i in final for i in match_ids(judges[name], rows)))
+            window = {row["event_id"] for row in rows if row["in_window"]}
+            group["probes"] += 1
+            group["final"] += len(final)
+            group["empty"] += not final
+            group["window_final"] += len(window & final)
+            group["window_total"] += len(window)
         count = len(usable) or 1
-        return {"floor": sim_floor, "max_items": sim_items, "target_final": hit, "targets": pairs,
-                "mean_final": round(size / count, 2), "mean_non_target": round(extra / count, 2), "watch_in_final": watch_in}
+        return {"floor": sim_floor, "max_items": sim_items, "guarantee": guarantee, "target_final": hit, "targets": pairs,
+                "mean_final": round(size / count, 2), "mean_non_target": round(extra / count, 2), "watch_in_final": watch_in,
+                "by_style": by_style}
 
     return {"probes_used": len(usable), "by_floor": [one(f, max_items) for f in FLOORS],
-            "by_budget": [one(floor, b) for b in BUDGETS]}
+            "by_budget": [one(floor, b) for b in BUDGETS],
+            "by_rule": [{"name": rule["name"], **one(rule["floor"], max_items, rule["guarantee"])} for rule in RULES]}
 
 
 # ---------------------------------------------------------------------------
@@ -453,8 +489,11 @@ class ManyConfig:
     max_stage: str | None = None
     probe_ids: list[str] = field(default_factory=list)
     answers: bool = True
+    answer_stages: list[str] = field(default_factory=list)  # 답변을 받을 단계. 비어 있으면 모든 단계
+    probes_only: bool = False  # 기억을 지우지도 쌓지도 않고, 지금 DB의 기억에 마지막 단계의 질문만 던진다
     today: date | None = None  # 테스트에서 고정용. 실제 실행은 이 PC의 오늘
     floor: float = 0.70
+    guarantee: int = 0  # 설정 memory_search_guarantee(-369). 가정 계산이 서비스와 같은 규칙을 쓰게 한다
     max_items: int = 10
     max_chars: int = 1500
 
@@ -504,6 +543,9 @@ def run_many(config: ManyConfig, client: Any, reader: Any, writer: Any, worker: 
     unknown = sorted(set(config.probe_ids) - {p["id"] for p in scenario["probes"]})
     if unknown:
         raise replay.ScenarioError(f"--probe {unknown}가 시나리오에 없다")
+    unknown_stages = sorted(set(config.answer_stages) - {stage["id"] for stage in stages})
+    if unknown_stages:
+        raise replay.ScenarioError(f"--answers-stage {unknown_stages}가 고른 단계에 없다")
     probe_by_id = {p["id"]: p for p in probes}
     statements = {m["fact"]: m["text"] for stage in scenario["stages"] for m in stage["messages"]}
 
@@ -515,22 +557,27 @@ def run_many(config: ManyConfig, client: Any, reader: Any, writer: Any, worker: 
     out: dict[str, Any] = {
         "scenario_id": scenario["id"], "today": scenario["today"], "date_shift_days": shift_days, "member_id": member_id,
         "character_id": character_id, "pad_turns": config.pad_turns, "answers": config.answers,
-        "floor": config.floor, "max_items": config.max_items, "max_chars": config.max_chars,
-        "ran_at": datetime.now(timezone.utc).isoformat(), "reset": reader.reset(member_id, character_id),
+        "floor": config.floor, "guarantee": config.guarantee, "max_items": config.max_items, "max_chars": config.max_chars,
+        "answer_stages": config.answer_stages, "probes_only": config.probes_only,
+        "ran_at": datetime.now(timezone.utc).isoformat(),
+        "reset": None if config.probes_only else reader.reset(member_id, character_id),
         "scenario": {"facts": judges, "statements": statements, "probes": probe_by_id}, "stages": [], "stopped": None,
     }
     previous_state: dict | None = None
     pad_used = 0
     try:
         for index, stage in enumerate(stages):
+            if config.probes_only and index < len(stages) - 1:
+                continue  # 기억은 이미 DB에 있다. 마지막 단계의 상태로 질문만 던진다
             record: dict[str, Any] = {"id": stage["id"], "label": stage.get("label", stage["id"]), "messages": [], "probes": []}
             out["stages"].append(record)
 
-            worker.ensure(True)
-            for message in stage["messages"]:
-                build_message(config, message, client, reader, member_id, character_id, record["messages"])
-                print(_message_line(stage["id"], record["messages"][-1]), flush=True)
-            worker.ensure(False)
+            if not config.probes_only:
+                worker.ensure(True)
+                for message in stage["messages"]:
+                    build_message(config, message, client, reader, member_id, character_id, record["messages"])
+                    print(_message_line(stage["id"], record["messages"][-1]), flush=True)
+                worker.ensure(False)
 
             rows = reader.active_rows(member_id, character_id)
             record["state"] = previous_state = judge_stage(stages, index, rows, judges, previous_state)
@@ -543,9 +590,10 @@ def run_many(config: ManyConfig, client: Any, reader: Any, writer: Any, worker: 
                                         "text": probe["text"], "measure": measure,
                                         "verdict": judge_probe(probe, measure, judges, config.floor)}
                 if measure["path"] != "fallback" and not measure.get("distance_error"):
-                    sim = simulate(measure["rows"], date.fromisoformat(measure["today"]), config.floor, config.max_items, config.max_chars)
+                    sim = simulate(measure["rows"], date.fromisoformat(measure["today"]), config.floor, config.max_items, config.max_chars,
+                                   config.guarantee)
                     item["sim_agrees"] = sim["final"] == measure["final"]
-                if config.answers:
+                if answers_at(stage["id"], config.answers, config.answer_stages):
                     item["pad_inserted"] = writer.insert_turns(member_id, character_id,
                                                                ac_run.filler_pairs(pool, config.pad_turns, pad_used))
                     pad_used += config.pad_turns
@@ -565,6 +613,32 @@ def run_many(config: ManyConfig, client: Any, reader: Any, writer: Any, worker: 
     except StopRun as exc:
         out["stopped"] = str(exc)
         print(f"!! 멈춤: {exc}", flush=True)
+    return out
+
+
+def rejudge(out: dict, scenario: dict) -> dict:
+    """저장된 기록(out)을 지금 시나리오 파일의 판정기·질문 표기로 다시 판정한다. 채팅·임베딩·DB 호출이 없다.
+
+    판정기 낱말이 저장문 표현을 놓친 것을 고쳤을 때 쓴다(예: "못 먹" ↔ "먹지 못함"). 조회 기록(rows·candidates·final)과 답변은 그대로 두고
+    L1~L3 판정, 단계 상태, 가정 계산만 다시 만든다. 무엇을 다시 판정했는지 out["rejudged"]에 남긴다.
+    """
+    shifted, _ = shift_many(scenario, date.fromisoformat(out["today"]))
+    judges = shifted["facts"]
+    probes = {p["id"]: p for p in shifted["probes"] if p["id"] in out["scenario"]["probes"]}
+    changed = sorted(name for name, judge in judges.items() if out["scenario"]["facts"].get(name) != judge)
+    stage_ids = [stage["id"] for stage in shifted["stages"]]
+    previous: dict | None = None
+    for record in out["stages"]:
+        if not record["probes"]:
+            continue
+        index = stage_ids.index(record["id"])
+        rows = [dict(row, distance=None) for row in record["probes"][0]["measure"]["rows"]]
+        record["state"] = previous = judge_stage(shifted["stages"], index, rows, judges, previous)
+        for item in record["probes"]:
+            item["verdict"] = judge_probe(probes[item["id"]], item["measure"], judges, out["floor"])
+        record["sweep"] = sweep(record["probes"], probes, judges, out["floor"], out["max_items"], out["max_chars"])
+    out["scenario"]["facts"], out["scenario"]["probes"] = judges, probes
+    out["rejudged"] = {"at": datetime.now(timezone.utc).isoformat(), "changed_judges": changed}
     return out
 
 
@@ -637,11 +711,13 @@ def render_summary(run: dict, out: dict) -> str:
         f"- 파일: `{run['scenario_file']}` · 시나리오 {out['scenario_id']} · 날짜 {out['date_shift_days']:+d}일 밀어 오늘({out['today']}) 기준",
         f"- 경로: {run['ai_client_mode']} · 완충 잡담 {out['pad_turns']}턴 · 답변 수집 {out['answers']} · 코드 {run['git_commit']}",
         f"- 모델(이 도구가 읽은 설정): 답변 {run['models'].get('answer')} · 게이트 {run['models'].get('gate')} · 추출 {run['models'].get('extract')}",
-        f"- 조회 설정: 거리 하한 {out['floor']} · 예산 {out['max_items']}건·{out['max_chars']}자 · 지름길 {SHORTCUT_LIMIT}건 이하",
+        f"- 조회 설정: 거리 하한 {out['floor']} · 가까운 {out.get('guarantee', 0)}건 보장 · 예산 {out['max_items']}건·{out['max_chars']}자 · 지름길 {SHORTCUT_LIMIT}건 이하",
         f"- 실제 채팅 턴: {run['chat_turns']} · 걸린 시간 {run['elapsed_seconds']:.0f}초",
     ]
     if out.get("stopped"):
         lines.append(f"- **중간에 멈춤**: {out['stopped']}")
+    if out.get("rejudged"):
+        lines.append(f"- **다시 판정함**(기록은 그대로, 판정기만 고침): 바뀐 판정기 {', '.join(out['rejudged']['changed_judges']) or '없음'}")
 
     lines += ["", "## 1. 단계별 기억 상태 (L1 저장)", "",
               "| 단계 | 넣은 말 | 활성 기억 | 이 단계 저장 | 빠진 기억 | 겹쳐 맞은 판정기 | 판정기에 안 맞는 기억 | 앞 단계 기억이 바뀜 | 질문 뒤 기억 수 |",
@@ -731,6 +807,30 @@ def render_summary(run: dict, out: dict) -> str:
             lines.append(f"| {row['max_items']}{mark} | {row['target_final']}/{row['targets']} | {row['mean_final']} | {row['mean_non_target']} | {row['watch_in_final']} |")
         lines.append("")
 
+    lines += ["## 5. 조회 규칙 후보 비교 (기록한 거리로 계산. 채팅·임베딩 호출 없음)", "",
+              "- 정답 포함: 정답 기억이 최종 조회에 든 수 / 정답 기억 수. 질문 종류별.",
+              "- 잡담: 기억이 필요 없는 말(style chat)의 최종 조회 건수 평균. 전부 끼어든 기억이다. 괄호는 그중 시간 창 일정.",
+              "- 일정 통째: 일정을 통째로 묻는 질문(style schedule_all)에서 최종 조회에 든 시간 창 일정 / 시간 창 일정 전체.", ""]
+    for stage in stages:
+        rules = (stage.get("sweep") or {}).get("by_rule")
+        if not rules:
+            continue
+        styles = sorted({style for row in rules for style, group in row["by_style"].items() if group["targets"]} - {"schedule_all"})
+        lines += [f"### {stage['id']} ({stage['label']})", "",
+                  "| 규칙 | 정답 포함 전체 | " + " | ".join(styles) + " | 잡담 최종 건수 평균 | 잡담 0건 질문 | 일정 통째 | 전체 최종 건수 평균 |",
+                  "| --- | --- | " + " | ".join("---" for _ in styles) + " | --- | --- | --- | ---: |"]
+        for row in rules:
+            groups = row["by_style"]
+            cells = [f"{groups[s]['target_final']}/{groups[s]['targets']}" if s in groups else "-" for s in styles]
+            chat, whole = groups.get("chat"), groups.get("schedule_all")
+            chat_mean = f"{chat['final'] / chat['probes']:.1f} ({chat['window_final'] / chat['probes']:.1f})" if chat else "-"
+            chat_empty = f"{chat['empty']}/{chat['probes']}" if chat else "-"
+            whole_cell = f"{whole['window_final']}/{whole['window_total']}" if whole else "-"
+            mark = " (지금)" if row["floor"] == out["floor"] and row["guarantee"] == out.get("guarantee", 0) else ""
+            lines.append(f"| {row['name']}{mark} | {row['target_final']}/{row['targets']} | " + " | ".join(cells) +
+                         f" | {chat_mean} | {chat_empty} | {whole_cell} | {row['mean_final']} |")
+        lines.append("")
+
     excluded = [(stage["id"], item["id"], item["excluded"]) for stage in stages for item in stage["probes"] if item.get("excluded")]
     lines += [f"채점에서 뺀 질문: {excluded or '없음'}", "",
               "L4(답변)는 사람 채점이다. `-scoring.csv`의 score 칸에 0/1을 적는다. 열쇠(`-key.csv`)는 채점이 끝난 뒤에 연다."]
@@ -749,6 +849,10 @@ def main() -> int:
     parser.add_argument("--max-stage", default=None, help="이 단계까지만 돈다. 예: S1")
     parser.add_argument("--probe", action="append", default=[], help="이 질문만 던진다. 여러 번 가능. 예: --probe Q01")
     parser.add_argument("--no-answers", action="store_true", help="질문을 채팅으로 보내지 않는다(L1~L3와 거리만)")
+    parser.add_argument("--answers-stage", action="append", default=[],
+                        help="이 단계에서만 답변을 받는다. 여러 번 가능. 없으면 모든 단계. 예: --answers-stage S3")
+    parser.add_argument("--probes-only", action="store_true",
+                        help="기억을 지우지도 쌓지도 않고, 지금 DB의 기억에 마지막 단계의 질문만 던진다(같은 기억으로 조회 설정만 바꿔 다시 볼 때)")
     parser.add_argument("--seed", type=int, default=None, help="채점표 코드의 무작위 씨앗. 기본은 새로 뽑아 기록한다")
     parser.add_argument("--base-url", default="http://localhost:8080/api")
     parser.add_argument("--character", action="append", default=[], help="별칭=캐릭터ID. 예: c1=1")
@@ -759,7 +863,26 @@ def main() -> int:
     parser.add_argument("--no-manage-worker", action="store_true", help="워커를 이 도구가 켜고 끄지 않는다(권하지 않는다. 질문이 기억으로 저장된다)")
     parser.add_argument("--dry-run", action="store_true", help="보내지 않고 단계와 실제 채팅 턴 수만 보여 준다")
     parser.add_argument("--run-id", default=None)
+    parser.add_argument("--rejudge", default=None, metavar="RUN_ID",
+                        help="이미 돈 실행의 기록을 지금 시나리오 파일의 판정기로 다시 판정해 요약을 다시 쓴다(보내지 않는다)")
     args = parser.parse_args()
+
+    if args.rejudge:
+        saved_path = RESULTS_DIR / f"many-{args.rejudge}.json"
+        if not saved_path.exists():
+            parser.error(f"기록이 없다: {saved_path}")
+        saved = json.loads(saved_path.read_text(encoding="utf-8"))
+        try:
+            _, scenario = load_many(ROOT / saved["run"]["scenario_file"], saved["result"]["scenario_id"])
+        except replay.ScenarioError as exc:
+            parser.error(str(exc))
+        out = rejudge(saved["result"], scenario)
+        saved_path.write_text(json.dumps(saved, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        summary = render_summary(saved["run"], out)
+        (RESULTS_DIR / f"many-{args.rejudge}.md").write_text(summary, encoding="utf-8")
+        print(summary)
+        print(f"\n다시 판정한 판정기: {out['rejudged']['changed_judges'] or '없음'}")
+        return 0
 
     path = ROOT / args.file
     try:
@@ -770,17 +893,26 @@ def main() -> int:
     probes = [p for p in scenario["probes"] if not args.probe or p["id"] in args.probe]
     if args.pad_turns < 0:
         parser.error("--pad-turns는 0 이상이어야 한다")
-    turns = chat_turns(stages, probes, not args.no_answers)
+    unknown_stages = sorted(set(args.answers_stage) - {stage["id"] for stage in stages})
+    if unknown_stages:
+        parser.error(f"--answers-stage {unknown_stages}가 고른 단계에 없다")
+    turns = chat_turns(stages, probes, not args.no_answers, args.answers_stage, args.probes_only)
 
     if args.dry_run:
         shifted, days = shift_many(scenario, date.today())
         total = 0
+        asked = 0
         for stage in select_stages(shifted, args.max_stage):
             total += len(stage["messages"])
-            print(f"{stage['id']} 기억할 말 {len(stage['messages'])}개(누적 {total}) → 질문 {len(probes)}개")
+            if args.probes_only and stage["id"] != stages[-1]["id"]:
+                continue
+            answered = answers_at(stage["id"], not args.no_answers, args.answers_stage)
+            asked += answered
+            print(f"{stage['id']} 기억할 말 {len(stage['messages'])}개(누적 {total}) → 질문 {len(probes)}개"
+                  f"{' (답변 받음)' if answered else ' (거리만)'}{' · 기억은 쌓지 않음' if args.probes_only else ''}")
             for message in stage["messages"]:
                 print(f"    {message['ref']} {message['text']}")
-        inserted = 0 if args.no_answers else len(stages) * len(probes) * args.pad_turns
+        inserted = asked * len(probes) * args.pad_turns
         print(f"\n시나리오 {scenario['id']} · 날짜 {days:+d}일 · 실제 채팅 {turns}턴 · 직접 넣는 잡담 {inserted}턴")
         return 0
 
@@ -805,7 +937,8 @@ def main() -> int:
     config = ManyConfig(scenario_path=path, scenario_id=args.scenario, character_ids=replay.parse_character_args(args.character),
                         pad_turns=args.pad_turns, job_timeout=args.job_timeout, send_retries=args.send_retries,
                         max_stage=args.max_stage, probe_ids=args.probe, answers=not args.no_answers,
-                        floor=settings.memory_search_max_distance)
+                        answer_stages=args.answers_stage, probes_only=args.probes_only,
+                        floor=settings.memory_search_max_distance, guarantee=settings.memory_search_guarantee)
     started = time.monotonic()
     out_json = RESULTS_DIR / f"many-{run_id}.json"
 
