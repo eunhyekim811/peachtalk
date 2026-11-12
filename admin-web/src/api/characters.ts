@@ -1,6 +1,6 @@
 import { api } from './client'
 
-// 관리자 캐릭터 API (S15P31C109-339, 신규 등록·그룹 357). 메인 API의 /api/admin/characters, /api/admin/character-groups
+// 관리자 캐릭터 API (S15P31C109-339, 신규 등록·그룹 357, 사진 360). 메인 API의 /api/admin/characters, /api/admin/character-groups
 
 // 목록용. 긴 페르소나 본문은 들어 있지 않다
 export type CharacterSummary = {
@@ -24,9 +24,27 @@ export type CharacterDetail = CharacterSummary & {
   channelPreviewText: string | null
   themeColor: string
   avatarBgColor: string
+  // 앱 대표(아바타) 사진 = 갤러리 1순위 사진 주소. 없으면 null (360)
   profileImageUrl: string | null
+  galleryImages: CharacterImage[]
+  backgroundImage: CharacterImage | null
   personaProfile: string
   createdAt: string
+}
+
+// 캐릭터 사진 (S15P31C109-360). imageUrl은 비공개 이미지 조회 API 주소라 apiImage()로 토큰을 붙여 받는다
+export type CharacterImageType = 'GALLERY' | 'BACKGROUND'
+
+export type CharacterImage = {
+  id: number
+  type: CharacterImageType
+  imageUrl: string
+  sortOrder: number
+}
+
+export type CharacterImages = {
+  galleryImages: CharacterImage[] // 순서대로. 맨 앞이 앱 대표 사진
+  backgroundImage: CharacterImage | null
 }
 
 // 수정 요청. 보낸 값만 바뀐다. 음성 ID·말풍선 문구는 빈 문자열을 보내면 지워진다
@@ -80,6 +98,27 @@ export function createCharacter(body: CharacterCreate): Promise<CharacterDetail>
   return api<CharacterDetail>('/admin/characters', {
     method: 'POST',
     body: JSON.stringify(body),
+  })
+}
+
+// 사진 한 장 올리기. 바로 반영된다 (앱에도 바로 보인다)
+// GALLERY는 맨 뒤에 추가, BACKGROUND는 배경 지정·교체(이미 있으면 같은 id로 주소만 바뀜)
+export function uploadCharacterImage(characterId: number, type: CharacterImageType, file: File): Promise<CharacterImage> {
+  const body = new FormData()
+  body.append('type', type)
+  body.append('image', file)
+  return api<CharacterImage>(`/admin/characters/${characterId}/images`, { method: 'POST', body })
+}
+
+// 사진 정리. 보낸 갤러리 순서대로 다시 매기고, 목록에 없는 갤러리 사진과 null로 보낸 배경은 지운다
+export function arrangeCharacterImages(
+  characterId: number,
+  galleryImageIds: number[],
+  backgroundImageId: number | null,
+): Promise<CharacterImages> {
+  return api<CharacterImages>(`/admin/characters/${characterId}/images`, {
+    method: 'PUT',
+    body: JSON.stringify({ galleryImageIds, backgroundImageId }),
   })
 }
 

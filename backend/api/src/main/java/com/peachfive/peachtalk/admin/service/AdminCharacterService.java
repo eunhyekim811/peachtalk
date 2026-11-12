@@ -30,11 +30,14 @@ public class AdminCharacterService {
 
     private final CharacterRepository characterRepository;
     private final CharacterGroupRepository characterGroupRepository;
+    private final AdminCharacterImageService adminCharacterImageService;
 
     public AdminCharacterService(CharacterRepository characterRepository,
-                                 CharacterGroupRepository characterGroupRepository) {
+                                 CharacterGroupRepository characterGroupRepository,
+                                 AdminCharacterImageService adminCharacterImageService) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
+        this.adminCharacterImageService = adminCharacterImageService;
     }
 
     @Transactional(readOnly = true)
@@ -126,7 +129,7 @@ public class AdminCharacterService {
                 request.voiceId(),
                 minHours,
                 maxHours));
-        return AdminCharacterDetailResponse.of(character, group);
+        return AdminCharacterDetailResponse.of(character, group, adminCharacterImageService.getImages(character.getId()));
     }
 
     @Transactional(readOnly = true)
@@ -164,9 +167,11 @@ public class AdminCharacterService {
         character.changeProactiveHours(minHours, maxHours);
     }
 
+    // 사진(360)은 AdminCharacterImageService가 읽는다 (같은 트랜잭션에 참여)
     private AdminCharacterDetailResponse toDetail(Character character) {
         return AdminCharacterDetailResponse.of(character,
-                characterGroupRepository.findById(character.getGroupId()).orElse(null));
+                characterGroupRepository.findById(character.getGroupId()).orElse(null),
+                adminCharacterImageService.getImages(character.getId()));
     }
 
     private Character find(Long characterId) {

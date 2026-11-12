@@ -25,6 +25,9 @@ public enum ErrorCode {
     MEMBER_STATUS_NOT_CHANGEABLE(HttpStatus.CONFLICT, "이 회원의 상태는 바꿀 수 없습니다."),
     // 관리자가 등록하려는 캐릭터·그룹의 코드가 이미 쓰이고 있음 (S15P31C109-357). 무엇의 코드인지는 message로 구분
     CODE_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 코드입니다."),
+    // 관리자가 캐릭터 갤러리 사진을 최대 장수(peachtalk.character-image.gallery-max-count)보다 많이 올리려 함 (S15P31C109-360)
+    // 응답 message에는 서비스가 최대 장수를 넣는다. 예) "갤러리 사진은 최대 10장까지 등록할 수 있습니다."
+    CHARACTER_IMAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "갤러리 사진을 더 등록할 수 없습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     NICKNAME_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),

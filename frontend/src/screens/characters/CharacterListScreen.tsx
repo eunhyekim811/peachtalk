@@ -1,11 +1,13 @@
 import { Text } from '../../components/common/AppText';
-import React from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
+  AppState,
   View,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useApp } from '../../state/AppContext';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { colors } from '../../theme/colors';
@@ -17,8 +19,21 @@ import { CharacterRow } from '../../components/common/CharacterRow';
 import { Icon } from '../../components/common/Icon';
 
 export const CharacterListScreen: React.FC = () => {
-  const { user, characters } = useApp();
+  const { user, characters, refreshCharactersSilently } = useApp();
   const navigation = useNavigation();
+
+  // 이 화면에 돌아올 때와 앱이 다시 앞으로 올 때 캐릭터 목록을 조용히 다시 받는다 (S15P31C109-360)
+  // 관리자가 바꾼 대표 사진·배경이 다시 로그인하지 않아도 목록·아바타·프로필 화면에 반영되게 한다
+  // 함수는 그릴 때마다 새로 만들어지므로 ref로 최신 함수를 부른다 (그래야 화면에 들어올 때 한 번만 등록된다)
+  const refreshRef = useRef(refreshCharactersSilently);
+  refreshRef.current = refreshCharactersSilently;
+  useFocusEffect(useCallback(() => {
+    refreshRef.current();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshRef.current();
+    });
+    return () => subscription.remove();
+  }, []));
 
   return (
     <View style={styles.container}>

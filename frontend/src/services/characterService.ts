@@ -86,6 +86,7 @@ const parseCharacter = (value: unknown): Character => {
     introduction: parseIntroduction(data.introduction),
     themeColor: data.themeColor as string,
     profileImageUrl: imageUrl(data.profileImageUrl),
+    backgroundImageUrl: imageUrl(data.backgroundImageUrl),
     galleryImages: parseGalleryImages(data.galleryImages),
     miniImageUrl: imageUrl(data.miniImageUrl),
     placeholderText: typeof data.placeholderText === 'string' ? data.placeholderText : data.name as string,

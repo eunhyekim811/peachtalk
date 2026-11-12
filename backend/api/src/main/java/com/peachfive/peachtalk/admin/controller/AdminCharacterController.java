@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
  * 관리자 캐릭터 관리 (S15P31C109-339). /api/admin/characters (context-path /api)
  * /admin/ 으로 시작하는 경로라 자동으로 관리자 전용이다 (SecurityConfig.ADMIN_PATH_PATTERN, 329).
  * 앱이 쓰는 공개 조회는 CharacterController(/api/characters)에 그대로 있다.
- * 신규 등록은 POST /api/admin/characters (357). 삭제·이미지 업로드는 없다.
+ * 신규 등록은 POST /api/admin/characters (357). 캐릭터 삭제는 없다.
+ * 갤러리·배경 사진 올리기·정리는 AdminCharacterImageController(/api/admin/characters/{id}/images, 360)에 있다.
  */
 @RestController
 @RequestMapping("/admin/characters")

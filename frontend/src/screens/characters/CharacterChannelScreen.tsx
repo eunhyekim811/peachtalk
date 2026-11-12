@@ -1,4 +1,5 @@
-// 상세 소개는 대응 API가 마련될 때까지 로컬 콘텐츠를 유지한다. 갤러리는 서버 사진을 우선하고, 없으면 목업 사진을 사용한다.
+// 상세 소개는 대응 API가 마련될 때까지 로컬 콘텐츠를 유지한다.
+// 갤러리는 서버 사진(galleryImages, 관리자가 등록)만 쓴다. 없으면 대표 사진 자리에 이름 첫 글자를 보여 준다 (S15P31C109-360)
 import { Text } from '../../components/common/AppText';
 import React, { useEffect, useRef, useState } from 'react';
 import { FlatList, Image, Modal, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions, type ImageStyle, type StyleProp } from 'react-native';
@@ -15,7 +16,12 @@ import { characterService } from '../../services/characterService';
 import type { Character, CharacterId, CharacterIntroductionSection } from '../../types/character';
 import { colors } from '../../theme/colors';
 import { MOCK_CHARACTER_INTRODUCTIONS } from '../../mocks/characterIntroductions';
-import { getCharacterGallery, type CharacterGalleryPhoto } from '../../assets/characterGallery';
+
+// 갤러리 화면이 그리는 사진 한 장 (서버 galleryImages 항목)
+interface CharacterGalleryPhoto {
+  id: string;
+  source: { uri: string; width?: number; height?: number };
+}
 
 const GalleryPhotoImage: React.FC<{
   photo: CharacterGalleryPhoto;
@@ -99,7 +105,10 @@ const GalleryViewer: React.FC<{
 };
 
 export const CharacterChannelScreen: React.FC = () => {
-  const { characters } = useApp();
+  const { characters, applyCharacterDetail } = useApp();
+  // 함수는 그릴 때마다 새로 만들어지므로 ref로 최신 함수를 부른다 (상세 조회 effect가 캐릭터가 바뀔 때만 돌게)
+  const applyDetailRef = useRef(applyCharacterDetail);
+  applyDetailRef.current = applyCharacterDetail;
   const { width, fontScale } = useWindowDimensions();
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
@@ -124,7 +133,10 @@ export const CharacterChannelScreen: React.FC = () => {
     if (characterId) {
       characterService.getCharacterById(characterId).then((result) => {
         if (!result || result.id !== characterId) throw new Error('캐릭터 상세 응답의 ID를 확인해주세요.');
-        if (active) setDetail(result);
+        if (!active) return;
+        setDetail(result);
+        // 최신 상세를 공통 목록에도 반영한다 → 돌아간 프로필 화면·아바타도 같은 사진을 쓴다 (S15P31C109-360)
+        applyDetailRef.current(result);
       }).catch(() => { if (active) setDetailError(true); });
     }
     return () => { active = false; };
@@ -146,11 +158,9 @@ export const CharacterChannelScreen: React.FC = () => {
   const localIntroduction = Object.prototype.hasOwnProperty.call(MOCK_CHARACTER_INTRODUCTIONS, contentCode)
     ? MOCK_CHARACTER_INTRODUCTIONS[contentCode] : undefined;
   const introduction = character.introduction || localIntroduction;
-  const localPhotos = getCharacterGallery(contentCode);
-  const photos: CharacterGalleryPhoto[] = character.galleryImages?.length ? character.galleryImages.map((image) => ({
+  const photos: CharacterGalleryPhoto[] = (character.galleryImages || []).map((image) => ({
     id: image.id, source: { uri: image.imageUrl, width: image.width, height: image.height },
-  })) : localPhotos.length ? localPhotos
-    : character.profileImageUrl ? [{ id: 'profile', source: { uri: character.profileImageUrl } }] : [];
+  }));
   const photo = photos.find((item) => photoChoice.characterId === character.id && item.id === photoChoice.id) || photos[0];
   const photoKey = photo ? `${character.id}:${photo.id}` : '';
   const sections: CharacterIntroductionSection[] = introduction?.sections?.length ? introduction.sections : [
@@ -192,7 +202,7 @@ export const CharacterChannelScreen: React.FC = () => {
                 photo={photo}
                 style={styles.mainPhoto}
                 contentFit="cover"
-                fallback={<CharacterImage character={{ ...character, profileImageUrl: null }} fallbackSource={localPhotos[0]?.source}
+                fallback={<CharacterImage character={character} imageUrl={null}
                   style={styles.mainPhoto} resizeMode="cover" accessibilityLabel={`${character.name} 대표 사진`} />}
               />
             </TouchableOpacity>
