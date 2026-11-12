@@ -66,6 +66,9 @@ public class Character {
     @Column(name = "voice_id", length = 50)
     private String voiceId;
 
+    @Column(name = "bgm_storage_key", length = 512)
+    private String bgmStorageKey;
+
     // 선제발화 간격 N~M시간 (V15, S15P31C109-278). 배치 스캔은 SQL로 직접 읽고, 값은 관리자 API가 바꾼다 (339)
     // DB 제약 ck_characters_proactive_hours: min >= 1, max >= min
     @Column(name = "proactive_min_hours", nullable = false)
@@ -232,6 +235,14 @@ public class Character {
 
     public Integer getPersonaVersion() {
         return personaVersion;
+    }
+
+    public String getBgmStorageKey() {
+        return bgmStorageKey;
+    }
+
+    public boolean hasBgm() {
+        return bgmStorageKey != null && !bgmStorageKey.isBlank();
     }
 
     public String getVoiceId() {

@@ -28,7 +28,8 @@ public record CharacterResponse(
         String avatarBg,
         String profileImageUrl,
         String backgroundImageUrl,
-        List<GalleryImageResponse> galleryImages
+        List<GalleryImageResponse> galleryImages,
+        boolean bgmAvailable
 ) {
     // from(...): characters 테이블에서 공개 필드만 CharacterResponse에 담고 String 변환까지 함
     // 사진 주소는 서비스가 만들어 넘긴다 (galleryImages는 sortOrder 순서로 정렬된 것)
@@ -49,7 +50,8 @@ public record CharacterResponse(
                 character.getAvatarBgColor(),
                 profileImageUrl,
                 backgroundImageUrl,
-                galleryImages
+                galleryImages,
+                character.hasBgm()
         );
     }
 }

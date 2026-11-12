@@ -324,7 +324,7 @@ async function main() {
   find(renderScreen(), 'ChatSearchModal').props.onClose();
   actions[2].onPress();
   const cinemaBgm = find(renderScreen(), 'AppHeader').props.titleAccessory;
-  assert.equal(cinemaBgm.props.characterId, 'komi');
+  assert.equal(cinemaBgm.props.characterId, '12');
   assert.equal(cinemaBgm.props.menuVisible, true);
   cinemaBgm.props.onCloseMenu();
   cinemaBgm.props.onOpenRoomSettings();

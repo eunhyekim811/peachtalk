@@ -537,7 +537,7 @@ const ChatRoomContent: React.FC = () => {
         compact
         title={roomSettings.roomName}
         titleAccessory={isCinema ? (
-          <CinemaBgmButton characterId={character.code || character.id} menuVisible={cinemaMenuTop !== null}
+          <CinemaBgmButton characterId={character.id} bgmAvailable={character.bgmAvailable} menuVisible={cinemaMenuTop !== null}
             menuTop={cinemaMenuTop ?? 0} onCloseMenu={() => setCinemaMenuTop(null)}
             onOpenRoomSettings={openRoomSettings}>
             <VolumeSlider label="대사 음량" volume={voiceVolume.volume}
