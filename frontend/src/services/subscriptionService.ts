@@ -30,7 +30,8 @@ export function describeSubscribeError(error: unknown): { kind: SubscribeErrorKi
     return { kind: 'pending', message: '결제 결과를 확인하고 있어요. 결제가 승인됐다면 잠시 후 구독에 자동으로 반영돼요. 다시 결제하지 말고 나중에 구독 화면에서 확인해 주세요.' };
   }
   if (code === 'ALREADY_SUBSCRIBED') {
-    return { kind: 'alreadySubscribed', message: '이미 유료 플랜을 이용 중이에요.' };
+    // 다른 플랜으로 바꾸려면 즉시 해지(결제 내역 화면의 '지금 해지', S15P31C109-388)부터 해야 한다
+    return { kind: 'alreadySubscribed', message: '이미 유료 플랜을 이용 중이에요. 결제 내역에서 해지 후 다시 결제해 주세요.' };
   }
   if (code === 'ORDER_NOT_FOUND' || (status === 400 && code === 'VALIDATION_FAILED')) {
     return { kind: 'restart', message: '결제 정보가 만료되었어요. 처음부터 다시 시도해 주세요.' };

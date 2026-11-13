@@ -462,6 +462,9 @@ test('subscribe errors are grouped by how the screen should react', async () => 
   assert.equal(kind('REQUEST_TIMEOUT'), 'pending');
   assert.equal(kind('NETWORK_ERROR'), 'pending');
   assert.equal(kind('ALREADY_SUBSCRIBED', 409), 'alreadySubscribed');
+  // 플랜을 바꾸려면 결제 내역에서 즉시 해지부터 하라고 안내한다 (S15P31C109-388)
+  assert.equal(describeSubscribeError(new ApiError('ALREADY_SUBSCRIBED', 'server message', 409)).message,
+    '이미 유료 플랜을 이용 중이에요. 결제 내역에서 해지 후 다시 결제해 주세요.');
   assert.equal(kind('VALIDATION_FAILED', 400), 'restart');
   assert.equal(kind('ORDER_NOT_FOUND', 404), 'restart');
   const other = describeSubscribeError(new ApiError('PLAN_NOT_FOUND', '플랜을 찾을 수 없습니다.', 404));
