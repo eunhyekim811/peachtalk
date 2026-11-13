@@ -263,7 +263,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 ## 포토카드
 
-회원이 한 캐릭터와 대화를 50번 할 때마다 그 캐릭터의 포토카드 1장을 얻는다 (에픽 S15P31C109-378). 지금은 획득 판정(379)만 있고, 사진첩 조회(380)·관리자 등록과 확률 설정(381)은 아직 없다.
+회원이 한 캐릭터와 대화를 50번 할 때마다 그 캐릭터의 포토카드 1장을 얻는다 (에픽 S15P31C109-378). 획득 판정(379)과 사진첩 조회(380)가 있고, 관리자 등록과 확률 설정(381)은 아직 없다.
 
 **테이블** (V22)
 
@@ -284,6 +284,13 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - 확률이 0%인 등급은 꺼 둔 것으로 본다. 직접 뽑히지 않고, 다른 등급 대신 주지도 않는다.
 - 확률 합이 100이 아니어도 비율대로 뽑는다. 합이 100인지는 관리자 API(381)가 저장할 때 확인한다.
 - 포토카드 판정이 실패해도 대화 응답은 그대로 보낸다(실패는 로그). 횟수 올리기와 지급은 한 트랜잭션이라, 지급이 실패하면 횟수도 되돌아간다.
+
+**사진첩 조회** (S15P31C109-380)
+
+- `GET /api/photocards/me`: 로그인한 회원이 얻은 카드를 최근에 얻은 순서로 준다. `?characterId=3`을 붙이면 그 캐릭터의 카드만 준다. 응답은 배열이고 한 장은 `{ id, characterId, gradeCode, gradeName, imageUrl, acquiredAt }`이다 (`id`·`characterId`는 문자열).
+- 이미지: `imageUrl`은 이미지 조회 API(`GET /api/images/photocards/...`) 주소다. `PhotocardImageAccessPolicy`가 그 카드를 얻은 회원에게만 열어 주고, 얻지 못한 카드·없는 카드는 404다. 키는 `photocards/`로 시작해야 한다(서버의 Spring에는 `photocards/*` 권한이 필요하다).
+- 메시지 전송 응답(`POST /api/chats/{characterId}/messages`)에 `acquiredPhotocard`가 추가됐다. 이번 답변으로 카드를 얻었으면 위와 같은 한 장, 아니면 `null`이다. 이미 답변이 끝난 재시도에는 다시 담지 않는다.
+- 관리자는 아직 포토카드 이미지를 볼 수 없다(본인이 얻은 카드만 열린다). 관리자 화면에서 보는 길은 381에서 정한다.
 
 ## 비밀번호 재설정
 
