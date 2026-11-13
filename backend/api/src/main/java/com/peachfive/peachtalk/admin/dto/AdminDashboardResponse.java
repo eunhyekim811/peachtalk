@@ -19,8 +19,11 @@ public record AdminDashboardResponse(
     public record Members(long total, long active, long suspended, long withdrawn, long joinedToday) {
     }
 
-    // plans: 플랜별 지금 이용 중인 회원 수. revenueThisMonth: 이번 달 승인된 결제 금액 합계 (원)
-    public record Subscriptions(List<PlanMembers> plans, long revenueThisMonth) {
+    // plans: 플랜별 지금 이용 중인 회원 수
+    // revenueThisMonth: 이번 달 매출 (원) = 이번 달 승인된 결제 금액 − refundedThisMonth (S15P31C109-387)
+    //   환불은 완료된 달에서 빼므로, 지난달 결제를 이번 달에 많이 환불하면 음수가 될 수 있다
+    // refundedThisMonth: 이번 달 완료된 즉시 해지 환불 금액 합계 (원). 처리 중·실패한 환불은 넣지 않는다
+    public record Subscriptions(List<PlanMembers> plans, long revenueThisMonth, long refundedThisMonth) {
     }
 
     // 유료 플랜: 살아 있는 자동 갱신 계약 수 (자동 갱신 중 + 해지 예약). 무료 플랜: 탈퇴하지 않은 회원 중 유료가 아닌 사람
