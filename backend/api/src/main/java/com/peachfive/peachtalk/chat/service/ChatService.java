@@ -19,6 +19,8 @@ import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.photocard.dto.PhotocardResponse;
+import com.peachfive.peachtalk.photocard.service.PhotocardAlbumService;
 import com.peachfive.peachtalk.photocard.service.PhotocardDrawService;
 import com.peachfive.peachtalk.subscription.entity.UsageType;
 import com.peachfive.peachtalk.subscription.service.UsageService;
@@ -54,12 +56,13 @@ public class ChatService {
     private final AiClient aiClient;
     private final UsageService usageService;
     private final PhotocardDrawService photocardDrawService;
+    private final PhotocardAlbumService photocardAlbumService;
 
     public ChatService(CharacterRepository characterRepository, CharacterGroupRepository characterGroupRepository,
                        MessageRepository messageRepository, MemberRepository memberRepository,
                        ConversationService conversationService, ChatReadService chatReadService,
                        ChatReplyLock chatReplyLock, AiClient aiClient, UsageService usageService,
-                       PhotocardDrawService photocardDrawService) {
+                       PhotocardDrawService photocardDrawService, PhotocardAlbumService photocardAlbumService) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
         this.messageRepository = messageRepository;
@@ -70,6 +73,7 @@ public class ChatService {
         this.aiClient = aiClient;
         this.usageService = usageService;
         this.photocardDrawService = photocardDrawService;
+        this.photocardAlbumService = photocardAlbumService;
     }
 
     public SendMessageResponse sendMessage(Long memberId, Long characterId, SendMessageRequest request) {
@@ -117,7 +121,8 @@ public class ChatService {
                 .findFirstByConversationIdAndIdGreaterThanOrderByIdAsc(conversation.getId(), userMessage.getId());
         if (next.isPresent() && next.get().getRole() == MessageRole.ASSISTANT) {
             int remaining = usageService.getRemaining(memberId, UsageType.CHAT);
-            return toResponse(request.clientMessageId(), character.getId(), userMessage, next.get(), remaining);
+            return toResponse(request.clientMessageId(), character.getId(), userMessage, next.get(), remaining,
+                    null);
         }
         return chargeAndAnswer(memberId, character, conversation, userMessage, request);
     }
@@ -172,32 +177,37 @@ public class ChatService {
         Message aiMessage = messageRepository.save(new Message(conversation.getId(), MessageRole.ASSISTANT,
                 response.answer().text(), MessageEmotion.from(response.answer().emotion())));
         chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId()); // 정상 응답 받고 ai 메시지 저장했으면 그 메시지는 읽음 처리
-        drawPhotocardQuietly(memberId, character.getId());
+        PhotocardResponse acquiredPhotocard = drawPhotocardQuietly(memberId, character.getId());
 
-        return toResponse(clientMessageId, character.getId(), userMessage, aiMessage, remainingQuota);
+        return toResponse(clientMessageId, character.getId(), userMessage, aiMessage, remainingQuota,
+                acquiredPhotocard);
     }
 
     // 정상 답변 1회마다 포토카드 대화 횟수를 올리고, 50번째마다 한 장을 뽑아 준다 (S15P31C109-379)
     // 재시도로 저장된 답을 다시 돌려줄 때는 부르지 않으므로 같은 메시지를 두 번 세지 않는다
     // 포토카드 쪽이 실패해도 대화는 이미 저장됐으므로 답변은 그대로 보낸다. 실패는 로그로 남긴다
-    private void drawPhotocardQuietly(Long memberId, Long characterId) {
+    // 돌려주는 값: 이번에 얻은 카드. 얻지 못했으면 null (앱의 획득 알림용, S15P31C109-380)
+    private PhotocardResponse drawPhotocardQuietly(Long memberId, Long characterId) {
         try {
-            photocardDrawService.countAndDraw(memberId, characterId)
-                    .ifPresent(photocardId -> log.info("포토카드 획득 memberId={} characterId={} photocardId={}",
-                            memberId, characterId, photocardId));
+            return photocardDrawService.countAndDraw(memberId, characterId)
+                    .flatMap(photocardId -> photocardAlbumService.getOwned(memberId, photocardId))
+                    .orElse(null);
         } catch (RuntimeException e) {
             log.error("포토카드 획득 판정 실패 memberId={} characterId={}", memberId, characterId, e);
+            return null;
         }
     }
 
     private static SendMessageResponse toResponse(String clientMessageId, Long characterId,
-                                                  Message userMessage, Message aiMessage, int remainingQuota) {
+                                                  Message userMessage, Message aiMessage, int remainingQuota,
+                                                  PhotocardResponse acquiredPhotocard) {
         // 음성 상태는 none: 방금 만든 답변이라 아직 음성을 요청할 수 없다 (재시도 응답의 답변도 앱이 ID를 처음 받는 시점이다)
         return new SendMessageResponse(
                 clientMessageId,
                 ChatMessageResponse.from(userMessage, characterId),
                 ChatMessageResponse.from(aiMessage, characterId),
-                remainingQuota);
+                remainingQuota,
+                acquiredPhotocard);
     }
 
     // INPUT: 사용자 메시지를 차단 상태로 바꾼다 (이후 대화 이력에서 빠진다)
