@@ -38,7 +38,7 @@ from app.memory import timing
 from app.memory.embedding import Embedder, EmbeddingError
 from app.memory.models import MemoryEvent, MemoryVersion
 from app.memory.schemas import ContextRequest, MemoryContext, MemoryFact
-from app.memory.service import _db_errors, _to_fact, search_events
+from app.memory.service import WITHOUT_VECTOR, _db_errors, _to_fact, search_events
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +99,7 @@ def load_candidates(session: Session, user_id: int, character_id: int, today: da
             MemoryEvent.deleted_at.is_(None),
             MemoryVersion.version_status == "current",
         )
+        .options(WITHOUT_VECTOR)  # 벡터 값은 쓰지 않는다. 같이 읽으면 건수에 비례해 느려진다(-384, -392)
         .order_by(MemoryEvent.id)
     ).all()
     candidates: list[Candidate] = []
