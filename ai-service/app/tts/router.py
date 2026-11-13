@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.tts.config import TtsSettings, get_tts_settings
-from app.tts.pipeline import TtsError, synthesize
+from app.tts.pipeline import TtsError, synthesize, synthesize_niah
 
 router = APIRouter()
 WAV_CONTENT_TYPE = "audio/wav"
@@ -52,19 +52,24 @@ async def create_voice(request: TtsRequest) -> TtsResponse:
     gms_key = get_settings().gms_api_key
     try:
         async with httpx.AsyncClient() as client:
-            wav = await synthesize(
-                request.text,
-                request.voiceId,
-                gms_url=settings.tts_gms_url,
-                gms_key=gms_key.get_secret_value() if gms_key else "",
-                gms_model=settings.tts_gms_model,
-                gms_voice=settings.tts_gms_voice,
-                runpod_url=settings.tts_runpod_url,
-                runpod_token=settings.runpod_token,
-                client=client,
-                emotion=request.emotion,
-                voice_style=settings.tts_gms_voice_styles.get(request.voiceId, ""),
-            )
+            if request.voiceId == "niah_voice" and settings.tts_niah_synthesis_url.strip():
+                wav = await synthesize_niah(
+                    request.text, settings.tts_niah_synthesis_url.strip(), settings.runpod_token, client,
+                )
+            else:
+                wav = await synthesize(
+                    request.text,
+                    request.voiceId,
+                    gms_url=settings.tts_gms_url,
+                    gms_key=gms_key.get_secret_value() if gms_key else "",
+                    gms_model=settings.tts_gms_model,
+                    gms_voice=settings.tts_gms_voice,
+                    runpod_url=settings.tts_runpod_url,
+                    runpod_token=settings.runpod_token,
+                    client=client,
+                    emotion=request.emotion,
+                    voice_style=settings.tts_gms_voice_styles.get(request.voiceId, ""),
+                )
     except TtsError as error:
         if error.code == "invalid_request":
             raise AppError("VALIDATION_ERROR", "읽을 수 있는 대사가 필요합니다.", 422) from None
