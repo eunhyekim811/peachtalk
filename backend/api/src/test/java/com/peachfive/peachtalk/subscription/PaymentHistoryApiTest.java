@@ -10,8 +10,10 @@ import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
 import com.peachfive.peachtalk.subscription.entity.BillingKey;
 import com.peachfive.peachtalk.subscription.entity.Payment;
+import com.peachfive.peachtalk.subscription.entity.PaymentRefund;
 import com.peachfive.peachtalk.subscription.repository.AutoRenewalRepository;
 import com.peachfive.peachtalk.subscription.repository.BillingKeyRepository;
+import com.peachfive.peachtalk.subscription.repository.PaymentRefundRepository;
 import com.peachfive.peachtalk.subscription.repository.PaymentRepository;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
@@ -51,6 +53,7 @@ class PaymentHistoryApiTest {
     @Autowired private BillingKeyRepository billingKeyRepository;
     @Autowired private AutoRenewalRepository autoRenewalRepository;
     @Autowired private PaymentRepository paymentRepository;
+    @Autowired private PaymentRefundRepository paymentRefundRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private EntityManager entityManager;
 
@@ -168,6 +171,41 @@ class PaymentHistoryApiTest {
         getPayments("")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].orderName").value("피치톡 Max 1개월"));
+    }
+
+    // ── 환불 상태 (S15P31C109-385) ─────────────
+
+    @Test
+    void refundedPayment_showsRefundStatusOnly_othersHaveNone() throws Exception {
+        Payment refunded = approved(1, BASE);
+        Payment notRefunded = approved(2, BASE.plusMonths(1));
+        PaymentRefund refund = paymentRefundRepository.saveAndFlush(PaymentRefund.request(refunded.getId(),
+                member.getId(), contract.getId(), 3103, 19, 30, BASE.plusMonths(1), BASE.plusDays(10)));
+        refund.complete("tx_refund_1", BASE.plusDays(10));
+        paymentRefundRepository.saveAndFlush(refund);
+
+        getPayments("")
+                .andExpect(status().isOk())
+                // 부분 환불해도 결제는 승인 상태라 목록에 그대로 있다
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].paymentId").value(notRefunded.getId()))
+                .andExpect(jsonPath("$.items[0].refundStatus").doesNotExist())
+                .andExpect(jsonPath("$.items[1].paymentId").value(refunded.getId()))
+                .andExpect(jsonPath("$.items[1].refundStatus").value("DONE"))
+                // 금액은 주지 않는다. 결제 금액은 원래대로
+                .andExpect(jsonPath("$.items[1].amount").value(4900))
+                .andExpect(jsonPath("$.items[1].refundAmount").doesNotExist());
+    }
+
+    @Test
+    void refundInProgress_showsRequested() throws Exception {
+        Payment payment = approved(1, BASE);
+        paymentRefundRepository.saveAndFlush(PaymentRefund.request(payment.getId(),
+                member.getId(), contract.getId(), 3103, 19, 30, BASE.plusMonths(1), BASE.plusDays(10)));
+
+        getPayments("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].refundStatus").value("REQUESTED"));
     }
 
     // ── 거르기·정렬 ───────────────────────────
