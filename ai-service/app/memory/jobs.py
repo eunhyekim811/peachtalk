@@ -44,11 +44,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, null, or_, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -57,7 +58,7 @@ from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
 from app.core.diagnostics import log_internal_failure
-from app.memory import extraction, timing
+from app.memory import extraction, job_cleanup, timing
 from app.memory.embedding import Embedder, get_embedder
 from app.memory.llm import MemoryLlm, get_extract_llm, get_gate_llm
 from app.memory.models import MemoryJob
@@ -277,7 +278,8 @@ async def process_job(
 
     job.status = "done"
     job.result = result
-    job.payload = None
+    # null(): JSONB 칸에 None을 넣으면 SQL NULL이 아니라 JSON null이 들어가 `payload IS NULL` 조회에 안 잡힌다(-393에서 발견).
+    job.payload = null()
     job.lease_until = None
     job.updated_at = _now()
     session.commit()
@@ -372,7 +374,15 @@ async def run_worker_loop(stop: asyncio.Event, interval_seconds: float | None = 
     """stop이 켜질 때까지 interval마다 run_once. DB 연결 실패 등은 로그만 남기고 다음 주기에 다시 한다."""
     interval = interval_seconds or get_settings().memory_worker_interval_seconds
     log.info("기억 워커 시작 (주기 %.1fs)", interval)
+    next_cleanup = time.monotonic()  # 끝난 작업 기록 정리(-393): 시작할 때 한 번, 그 뒤 설정 주기마다
     while not stop.is_set():
+        if time.monotonic() >= next_cleanup:
+            next_cleanup = time.monotonic() + get_settings().memory_job_cleanup_interval_seconds
+            try:
+                # 다른 스레드에서: 워커를 FastAPI 프로세스 안에서 돌릴 때(MEMORY_WORKER_ENABLED) 요청 처리를 막지 않게.
+                await asyncio.to_thread(job_cleanup.cleanup_with_own_session)
+            except Exception as exc:  # noqa: BLE001  정리가 실패해도 작업 처리는 계속한다
+                log_internal_failure("memory_job_cleanup", exc)
         try:
             with get_engine().connect() as connection:
                 await run_once(connection)
