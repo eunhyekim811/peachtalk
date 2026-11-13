@@ -17,10 +17,12 @@ const characterColumns: TableColumnsType<CharacterUsage> = [
 ]
 
 // 숫자 한 칸. 카드 하나에 네 칸이 한 줄로 들어간다. 한 화면에 다 보이도록 숫자 크기를 카드 높이에 맞춰 정했다 (363)
-function Stat({ title, value, suffix }: { title: string; value: number | string; suffix?: string }) {
+// note: 숫자 아래에 붙이는 짧은 보충 설명 (선택)
+function Stat({ title, value, suffix, note }: { title: string; value: number | string; suffix?: string; note?: string }) {
   return (
     <Col span={6}>
       <Statistic title={title} value={value} suffix={suffix} styles={{ content: { fontSize: 25 } }} />
+      {note && <Typography.Text type="secondary">{note}</Typography.Text>}
     </Col>
   )
 }
@@ -130,7 +132,13 @@ export function DashboardPage() {
           {subscriptions.plans.map((plan) => (
             <Stat key={plan.planCode} title={`${plan.planName} 이용`} value={plan.members} suffix="명" />
           ))}
-          <Stat title="이번 달 결제" value={subscriptions.revenueThisMonth} suffix="원" />
+          {/* 플랜 3개 + 매출로 한 줄(4칸)이 차서 환불은 칸을 따로 두지 않고 매출 아래에 적는다 (387) */}
+          <Stat
+            title="이번 달 매출"
+            value={subscriptions.revenueThisMonth}
+            suffix="원"
+            note={`환불 ${subscriptions.refundedThisMonth.toLocaleString()}원 차감`}
+          />
         </StatCard>
         <StatCard title="선제발화 (최근 7일) · 음성">
           <Stat title="보낸 선제발화" value={proactive.sentLast7Days} suffix="건" />
