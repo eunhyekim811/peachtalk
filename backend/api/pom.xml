@@ -101,6 +101,7 @@
 					<systemPropertyVariables>
 						<peachtalk.renewal.enabled>false</peachtalk.renewal.enabled>
 						<peachtalk.first-payment-recovery.enabled>false</peachtalk.first-payment-recovery.enabled>
+						<peachtalk.refund-recovery.enabled>false</peachtalk.refund-recovery.enabled>
 					</systemPropertyVariables>
 				</configuration>
 			</plugin>
