@@ -76,8 +76,32 @@ async function paymentHistory() {
   const toggle = item => nodes(entry(item)).find(node => node.props.accessibilityState).props.onPress();
   render();
   await new Promise(resolve => setImmediate(resolve));
-  return { list, entry, findText, toggle, first, second, calls };
+  const subscriptionCard = () => nodes(list().props.ListHeaderComponent).find(node => node.type === 'SubscriptionCard');
+  return { list, entry, findText, toggle, subscriptionCard, first, second, calls };
 }
+
+test('refund status shows a badge next to the payment and nothing when there is no refund', async () => {
+  const screen = await paymentHistory();
+  const badge = (refundStatus) => {
+    const row = screen.entry({ ...screen.first, refundStatus });
+    return ['환불 완료', '환불 처리 중', '환불 실패'].filter(label => screen.findText(row, label));
+  };
+  assert.deepEqual(badge('DONE'), ['환불 완료']);
+  assert.deepEqual(badge('REQUESTED'), ['환불 처리 중']);
+  assert.deepEqual(badge('FAILED'), ['환불 실패']);
+  assert.deepEqual(badge(null), []);
+  // 금액은 보여 주지 않는다 (펼치기 전 줄에는 결제 금액도 없다)
+  const row = screen.entry({ ...screen.first, refundStatus: 'DONE' });
+  assert.equal(screen.findText(row, '결제 금액 9,900원'), undefined);
+});
+
+test('finishing an immediate termination reloads the payment history from the first page', async () => {
+  const screen = await paymentHistory();
+  assert.deepEqual(screen.calls, [0]);
+  screen.subscriptionCard().props.onTerminated();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(screen.calls, [0, 0]);
+});
 
 test('payment history uses date headings, a compact payment row and an expandable details action', async () => {
   const screen = await paymentHistory();
