@@ -29,9 +29,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 
-// 로컬 DB(V21 적용)에 붙여서 환불 매핑·V21 제약·즉시 해지 저장을 확인한다 (S15P31C109-385)
+// 로컬 DB(V21 적용)에 붙여서 환불 매핑·V21 제약·즉시 해지 저장(S15P31C109-385)과 복구 대상 조회(386)를 확인한다
 // @Transactional: 테스트마다 끝나면 롤백하므로 DB에 데이터가 남지 않는다
 @SpringBootTest
 @Transactional
@@ -162,6 +163,60 @@ class PaymentRefundRepositoryTest {
                     .executeUpdate();
             entityManager.flush();
         }).rootCause().hasMessageContaining("ck_payment_refunds_complete");
+    }
+
+    // ── 복구 대상 조회 (S15P31C109-386) ──
+    // 로컬 DB는 다른 테스트·앱이 같이 쓰므로, 아주 오래된 시각(ANCIENT)에 요청한 환불만 만들어 그 범위로만 조회한다
+
+    private static final OffsetDateTime ANCIENT = NOW.minusYears(30);
+
+    // 회원·계약·결제를 새로 만들어 requestedAt 시각의 REQUESTED 환불을 저장한다 (결제 하나에 환불 하나)
+    private PaymentRefund savedRefundRequestedAt(OffsetDateTime requestedAt) {
+        Long memberId = newMemberId();
+        AutoRenewal contract = newContract(memberId);
+        Payment payment = approvedPayment(memberId, contract.getId());
+        return paymentRefundRepository.saveAndFlush(PaymentRefund.request(payment.getId(), memberId, contract.getId(),
+                3103, 19, 30, NOW.plusDays(20), requestedAt));
+    }
+
+    @Test
+    void findStaleRequestedIds_returnsOnlyRequestedBeforeCutoff_oldestFirst() {
+        PaymentRefund newer = savedRefundRequestedAt(ANCIENT.plusMinutes(2));
+        PaymentRefund older = savedRefundRequestedAt(ANCIENT.plusMinutes(1));
+        PaymentRefund notYet = savedRefundRequestedAt(ANCIENT.plusMinutes(20));   // cutoff 뒤
+        PaymentRefund done = savedRefundRequestedAt(ANCIENT.plusMinutes(3));
+        done.complete("tx_done", ANCIENT.plusMinutes(4));
+        PaymentRefund failed = savedRefundRequestedAt(ANCIENT.plusMinutes(3));
+        failed.fail("NOT_CANCELABLE_PAYMENT", "취소할 수 없는 결제", ANCIENT.plusMinutes(4));
+        flushAndClear();
+
+        List<Long> ids = paymentRefundRepository.findStaleRequestedIds(ANCIENT.plusMinutes(10), PageRequest.of(0, 50));
+
+        // 결과를 아는 DONE·FAILED와 cutoff 뒤에 요청한 건은 빠진다
+        assertThat(ids).containsExactly(older.getId(), newer.getId());
+        assertThat(ids).doesNotContain(notYet.getId(), done.getId(), failed.getId());
+    }
+
+    @Test
+    void findStaleRequestedIds_readsAtMostPageSize() {
+        PaymentRefund first = savedRefundRequestedAt(ANCIENT.plusMinutes(1));
+        PaymentRefund second = savedRefundRequestedAt(ANCIENT.plusMinutes(2));
+        savedRefundRequestedAt(ANCIENT.plusMinutes(3));
+
+        List<Long> ids = paymentRefundRepository.findStaleRequestedIds(ANCIENT.plusMinutes(10), PageRequest.of(0, 2));
+
+        // 가장 오래된 2건만. 나머지는 다음 실행에서 처리한다
+        assertThat(ids).containsExactly(first.getId(), second.getId());
+    }
+
+    @Test
+    void findByIdForUpdate_loadsRefund() {
+        PaymentRefund saved = savedRefundRequestedAt(NOW);
+        flushAndClear();
+
+        assertThat(paymentRefundRepository.findByIdForUpdate(saved.getId()))
+                .get().extracting(PaymentRefund::getStatus).isEqualTo(PaymentRefundStatus.REQUESTED);
+        assertThat(paymentRefundRepository.findByIdForUpdate(-1L)).isEmpty();
     }
 
     // ── 즉시 해지로 바뀌는 다른 테이블 (V21) ──
