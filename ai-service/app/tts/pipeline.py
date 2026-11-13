@@ -79,6 +79,20 @@ def _gms_audio(response):
     raise TtsError("gms", "invalid_audio")
 
 
+async def synthesize_niah(text, url, token, client):
+    text = text.translate(_DECORATIVE_SYMBOLS).strip()
+    if not text or len(text) > 1000:
+        raise TtsError("input", "invalid_request")
+    if not token:
+        raise TtsError("config", "not_configured")
+    response = await _post(
+        client, "runpod", url, 90,
+        headers={"Authorization": f"Bearer {token}", "Accept": "audio/wav"},
+        json={"text": text},
+    )
+    return wav_bytes(response.content, "runpod")
+
+
 async def synthesize(
     text: str,
     voice_id: str,
