@@ -1,10 +1,11 @@
 // 결제 내역: 상단의 내 구독 정보·해지(GET /subscriptions/me, POST /subscriptions/me/cancel, S15P31C109-290)와
 // 내 결제 내역 목록(GET /payments, S15P31C109-291). 목록은 끝까지 내리면 다음 페이지를 이어 붙인다
+// 즉시 해지(S15P31C109-388)가 끝나면 목록을 처음부터 다시 불러와 환불 표시를 보여 준다
 import { Text } from '../../components/common/AppText';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import type { MySubscription, PaymentHistoryItem, PlanTier, SubscriptionPlan } from '../../types/subscription';
+import type { MySubscription, PaymentHistoryItem, PlanTier, RefundStatus, SubscriptionPlan } from '../../types/subscription';
 import { formatServerDate, formatServerDateTime, subscriptionService } from '../../services/subscriptionService';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
@@ -15,6 +16,14 @@ import { useNavigation } from '../../navigation/NavigationContext';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/FeedbackStates';
 import { PrimaryButton } from '../../components/common/PrimaryButton';
 import { MySubscriptionCard } from '../../components/subscription/MySubscriptionCard';
+
+// 즉시 해지 환불 배지 (S15P31C109-388). 금액은 보여 주지 않는다 (서버도 상태만 준다)
+// 실패도 표시한다: 아무 표시 없이 두면 환불된 결제처럼 보일 수 있어서
+const REFUND_BADGE: Record<RefundStatus, { label: string; tone: 'done' | 'pending' | 'failed' }> = {
+  DONE: { label: '환불 완료', tone: 'done' },
+  REQUESTED: { label: '환불 처리 중', tone: 'pending' },
+  FAILED: { label: '환불 실패', tone: 'failed' },
+};
 
 const errorMessage = (failure: unknown) => failure instanceof Error && failure.message ? failure.message : '결제 내역을 불러오지 못했어요.';
 
@@ -118,7 +127,8 @@ export const PaymentHistoryScreen: React.FC = () => {
         <>
           <Text style={styles.sectionLabel}>내 구독</Text>
           <MySubscriptionCard subscription={subscription} planName={planName}
-            onChanged={applySubscription} onReload={refreshSubscription} />
+            onChanged={applySubscription} onReload={refreshSubscription}
+            onTerminated={() => { void loadFirstPage(); }} />
         </>
       )}
     </>
@@ -162,11 +172,13 @@ export const PaymentHistoryScreen: React.FC = () => {
         renderItem={({ item }) => {
           const card = cardText(item.card);
           const expanded = expandedPaymentId === item.paymentId;
+          const refund = item.refundStatus ? REFUND_BADGE[item.refundStatus] : null;
           return (
             <View style={styles.historyEntry}>
               <Text style={styles.dateText}>{formatServerDate(item.approvedAt)}</Text>
               <View style={styles.historyRow}>
                 <Text style={styles.typeBadge}>결제</Text>
+                {refund && <Text style={[styles.refundBadge, styles[`refund_${refund.tone}`]]}>{refund.label}</Text>}
                 <Text style={styles.planName}>{item.orderName}</Text>
                 <TouchableOpacity style={styles.detailsButton}
                   onPress={() => setExpandedPaymentId(expanded ? null : item.paymentId)}
@@ -240,6 +252,18 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
   },
+  // 환불 배지: "결제" 배지와 같은 모양, 상태별 색 (완료 초록 · 처리 중 주황 · 실패 빨강)
+  refundBadge: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.bold,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  refund_done: { color: '#047857', backgroundColor: '#D1FAE5' },
+  refund_pending: { color: '#9A3412', backgroundColor: '#FCE9DF' },
+  refund_failed: { color: '#B91C1C', backgroundColor: colors.errorLight },
   detailsButton: { minHeight: 44, justifyContent: 'center', paddingLeft: spacing.xs },
   detailsButtonText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textSecondary, textDecorationLine: 'underline' },
   paymentDetails: { marginTop: spacing.sm, gap: spacing.xs },
