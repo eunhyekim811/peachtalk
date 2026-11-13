@@ -142,6 +142,22 @@ class AutoRenewalTest {
         assertThat(renewal.isLive()).isFalse();
     }
 
+    // 즉시 해지 (S15P31C109-385): ACTIVE·CANCEL_SCHEDULED 모두 바로 끝낼 수 있다
+    @Test
+    void terminate_fromActiveOrCancelScheduled_endsWithTerminated() {
+        AutoRenewal active = active();
+        active.end(AutoRenewalEndType.TERMINATED, START.plusDays(10));
+        assertThat(active.getStatus()).isEqualTo(AutoRenewalStatus.ENDED);
+        assertThat(active.getEndType()).isEqualTo(AutoRenewalEndType.TERMINATED);
+        assertThat(active.getEndedAt()).isEqualTo(START.plusDays(10));
+
+        AutoRenewal scheduled = active();
+        scheduled.cancel(START.plusDays(1));
+        scheduled.end(AutoRenewalEndType.TERMINATED, START.plusDays(10));
+        assertThat(scheduled.getEndType()).isEqualTo(AutoRenewalEndType.TERMINATED);
+        assertThat(scheduled.getCanceledAt()).isEqualTo(START.plusDays(1));   // 해지 예약 시각은 남는다
+    }
+
     @Test
     void end_twice_orWithoutType_fails() {
         AutoRenewal renewal = active();
