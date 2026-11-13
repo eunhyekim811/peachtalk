@@ -173,7 +173,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/members/{id}/conversations` | 회원의 대화방 목록 (341). 캐릭터·메시지 수·마지막 대화 시각. 최근에 대화한 방이 먼저 |
 | `GET /api/admin/conversations/{id}/messages` | 대화방의 메시지. `page`(0부터, 0이 가장 최근)·`size`(1~100, 기본 50). 최신 메시지가 먼저. 응답 `{ conversation, items, page, size, totalElements }` |
 | `GET /api/admin/subscriptions` | 유료 구독 계약 목록 (342). `status`(없으면 이용 중인 계약만: `ACTIVE` + `CANCEL_SCHEDULED`. `ENDED`로 끝난 계약도 조회)·`page`·`size`(1~100, 기본 20). 최근 시작 순. 응답 `{ items, page, size, totalElements }` |
-| `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`) 포함 |
+| `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`refundStatus`(선택, `REQUESTED`·`DONE`·`FAILED`. 387)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`)와 즉시 해지 환불(`refund`, 없으면 null) 포함 |
 | `GET /api/admin/dashboard` | 서비스 이용 현황 숫자 (343). 회원·구독·매출·오늘 대화·캐릭터별·선제발화·음성. 아래 규칙 |
 | `GET /api/admin/proactive-plans` | 선제발화 계획·발송 내역 (362). `status`(없으면 보낼 예정 `PLANNED`. `SENT`·`SKIPPED`·`CANCELED`)·`page`·`size`(1~100, 기본 20). 아래 규칙 |
 
@@ -236,23 +236,28 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 구독·결제 현황 규칙 (`AdminSubscriptionService`, 테스트 `AdminSubscriptionApiTest`)
 
-- **읽기 전용**이다. GET만 있고 환불·해지·플랜 변경 API는 만들지 않았다.
-- "유료 구독" 한 건 = 자동 갱신 계약(`auto_renewals`) 한 행이다. `currentPeriodEnd`는 다음 결제 시각(해지 예약이면 이용이 끝나는 시각), `endType`은 끝난 이유다.
+- **읽기 전용**이다. GET만 있고 환불·해지·플랜 변경 API는 만들지 않았다. 즉시 해지 환불은 회원이 해지할 때 생기고(SUB-6), 관리자는 그 결과만 본다.
+- "유료 구독" 한 건 = 자동 갱신 계약(`auto_renewals`) 한 행이다. `currentPeriodEnd`는 다음 결제 시각(해지 예약이면 이용이 끝나는 시각), `endType`은 끝난 이유다 (`EXPIRED` 해지 후 기간 만료·`PAYMENT_FAILED` 갱신 결제 실패·`WITHDRAWN` 탈퇴·`TERMINATED` 즉시 해지).
 - 결제는 승인된 것만이 아니라 주문만 만든 것(`READY`)·실패·취소까지 보여 준다 (앱의 내 결제 내역은 승인된 결제만).
-- **빌링키와 그 ID, PG 거래 키(`providerPaymentKey`), 카드 정보(카드사·가린 번호)는 응답에 넣지 않는다.**
-- 회원 이메일·닉네임은 그 쪽에 나온 회원을 한 번에 읽어 붙인다 (행마다 따로 읽지 않는다).
-- 구독·결제 기능의 저장소는 건드리지 않고 `admin/repository/AdminSubscriptionQueryRepository`·`AdminPaymentQueryRepository`를 따로 뒀다.
+- 결제마다 즉시 해지 환불(`refund`)을 붙인다 (387). `{ status, amount, failureCode, failureMessage, requestedAt, completedAt }`, 없으면 null. 결제 하나에 환불은 최대 하나다.
+  - 부분 취소라 환불해도 결제의 `status`는 `APPROVED`, `amount`는 원래 결제 금액 그대로다.
+  - `FAILED`는 자동으로 다시 하지 않으므로 관리자가 직접 확인한다. `failureCode`가 `REFUND_UNCONFIRMED`면 토스가 거절한 게 아니라 14일 동안 결과를 확인하지 못한 것이라, 실제로는 환불됐을 수 있어 토스에서 먼저 확인한다. 그 밖의 코드는 토스가 거절한 코드다.
+  - `refundStatus`를 주면 환불이 그 상태인 결제만 나온다 (`status`와 함께 주면 둘 다 맞는 결제). 관리자 웹의 "환불 실패만" 필터가 쓴다.
+- **빌링키와 그 ID, PG 거래 키(`providerPaymentKey`), 카드 정보(카드사·가린 번호), 환불의 토스 멱등키·거래 키는 응답에 넣지 않는다.**
+- 회원 이메일·닉네임과 환불은 그 쪽에 나온 것을 한 번에 읽어 붙인다 (행마다 따로 읽지 않는다).
+- 구독·결제 기능의 저장소는 건드리지 않고 `admin/repository/AdminSubscriptionQueryRepository`·`AdminPaymentQueryRepository`·`AdminPaymentRefundQueryRepository`를 따로 뒀다.
 
 대시보드 집계 규칙 (`AdminDashboardService`·`AdminDashboardQuery`, 테스트 `AdminDashboardApiTest`)
 
-- **요청이 올 때마다 DB에서 바로 센다.** 통계 테이블·집계 배치는 없다 (아키텍처 v10). 조회 8번으로 끝나고 저장하는 것은 없다.
+- **요청이 올 때마다 DB에서 바로 센다.** 통계 테이블·집계 배치는 없다 (아키텍처 v10). 조회 9번으로 끝나고 저장하는 것은 없다.
 - "오늘"·"이번 달"·"최근 7일"은 **한국 시간** 기준이다 (`ClockConfig.KST`). 최근 7일은 오늘을 포함한 7일이다.
 
 | 묶음 | 값 | 세는 기준 |
 | --- | --- | --- |
 | `members` | `total`·`active`·`suspended`·`withdrawn`·`joinedToday` | `total`은 탈퇴를 뺀 회원. `joinedToday`는 오늘 가입한 회원(지금 상태와 상관없이) |
 | `subscriptions.plans` | 플랜별 이용 회원 수 | 유료 = 살아 있는 자동 갱신 계약 수(자동 갱신 중 + 해지 예약, 구독 목록의 "이용 중"과 같은 기준). 무료 = 탈퇴하지 않은 회원 − 유료. 플랜 목록은 `plans` 테이블에서 읽는다 |
-| `subscriptions.revenueThisMonth` | 이번 달 결제 금액 | 이번 달에 승인된(`APPROVED`) 결제의 금액 합계 |
+| `subscriptions.revenueThisMonth` | 이번 달 매출 (환불 차감) | 이번 달에 승인된(`APPROVED`) 결제의 금액 합계 − `refundedThisMonth` (387). 환불은 완료된 달에서 빼므로 지난달 결제를 이번 달에 많이 환불하면 음수가 될 수 있다 |
+| `subscriptions.refundedThisMonth` | 이번 달 환불 금액 | 이번 달에 완료된(`DONE`, `completed_at` 기준) 즉시 해지 환불의 금액 합계. 처리 중·실패는 돈이 나가지 않았으므로 넣지 않는다. V21의 부분 인덱스 `ix_payment_refunds_completed`를 쓴다 |
 | `chat` | 오늘 회원 메시지·캐릭터 답변·차단된 메시지·대화한 회원 수 | 오늘 만들어진 메시지. 회원 메시지 수에는 차단된 것도 포함 |
 | `characters` | 캐릭터마다 대화방 수·최근 7일 메시지 수 | 대화가 없는 캐릭터도 0으로 나온다 |
 | `proactive` | 최근 7일 보냄·답장 받음·건너뜀·취소, `replyRate` | 보낼 차례(`send_at`)가 최근 7일인 계획. `replyRate` = 답장 받은 수 ÷ 보낸 수, 보낸 게 없으면 null |

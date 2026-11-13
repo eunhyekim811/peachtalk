@@ -70,6 +70,18 @@ public class AdminDashboardQuery {
         return sum == null ? 0 : sum;
     }
 
+    // 완료된 환불 금액 합계 (즉시 해지 환불, S15P31C109-387). from 이상 to 미만에 완료된 것만
+    // 처리 중(REQUESTED)·실패(FAILED)는 돈이 나가지 않았으므로 빼지 않는다
+    // V21의 부분 인덱스 ix_payment_refunds_completed(completed_at) WHERE status = 'DONE'을 탄다
+    public long sumCompletedRefunds(OffsetDateTime from, OffsetDateTime to) {
+        Long sum = jdbc.queryForObject("""
+                SELECT coalesce(sum(amount), 0)
+                FROM payment_refunds
+                WHERE status = 'DONE' AND completed_at >= :from AND completed_at < :to
+                """, Map.of("from", from, "to", to), Long.class);
+        return sum == null ? 0 : sum;
+    }
+
     public Chat countChat(OffsetDateTime todayStart) {
         return jdbc.queryForObject("""
                 SELECT count(*) FILTER (WHERE m.role = 'USER')                    AS user_messages,
