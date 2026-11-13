@@ -134,7 +134,7 @@ def latest_sha():
 
 def deploy(manifest, mode):
     sha, number = manifest['source_sha'], manifest['producer_build']
-    images = validate(manifest, latest_sha(), number)
+    images = validate(manifest, sha if mode == 'deploy' else latest_sha(), number)
     for service, image in images.items():
         info = json.loads(backend.docker('image', 'inspect', image))[0]
         labels = info['Config'].get('Labels', {})
@@ -194,8 +194,6 @@ def deploy(manifest, mode):
     changed = False
     try:
         wait_until(lambda: batch_running_jobs() == 0, 180)
-        if latest_sha() != sha:
-            raise ValueError('dev advanced before service replacement')
         if any(backend.inspect(NAMES[n])['Id'] != c['Id'] for n, c in original.items()):
             raise ValueError('Deployment input changed during preflight')
         for name, source in [('ai', ai_source), ('backend', api_source), ('batch', batch_source)]:
@@ -256,6 +254,23 @@ def deploy(manifest, mode):
 
 
 if __name__ == '__main__':
+    import sys
+
+    if sys.argv[1:2] == ['isolated-switch']:
+        from deploy_candidate import deploy_candidate
+
+        isolated = argparse.ArgumentParser(description='Verify API/AI cutover with an isolated Compose stack')
+        isolated.add_argument('compose_file', type=Path)
+        isolated.add_argument('project')
+        isolated.add_argument('include', type=Path)
+        isolated.add_argument('ai_health')
+        isolated.add_argument('api_health')
+        isolated.add_argument('public_health')
+        isolated.add_argument('nginx', nargs='+')
+        elapsed = deploy_candidate(**vars(isolated.parse_args(sys.argv[2:])))
+        print(json.dumps({'result': 'SWITCH_PASSED', 'elapsed_seconds': elapsed}))
+        sys.exit(0)
+
     parser = argparse.ArgumentParser()
     parser.add_argument('manifest')
     parser.add_argument('--mode', choices=['check', 'deploy'], default='check')

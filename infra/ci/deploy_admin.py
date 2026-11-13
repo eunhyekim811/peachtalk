@@ -158,6 +158,30 @@ def source_build(incoming):
     return entries[0].name
 
 
+def admit():
+    from service_images import validate
+
+    build = source_build(STATE / 'incoming')
+    if build != os.environ.get('ADMIN_SOURCE_BUILD'):
+        raise ValueError('Copy Artifact build directory differs from selected build')
+    incoming = STATE / 'incoming' / build / '.ci-state'
+    admin = json.loads((incoming / 'admin-manifest.json').read_text())
+    sha = admin['source_sha']
+    if (not re.fullmatch(r'[0-9a-f]{40}', sha)
+            or admin['producer_job'] != 'peachtalk-dev-ci'
+            or admin['producer_build'] != build):
+        raise ValueError('Invalid admin artifact provenance')
+    validate(json.loads((incoming / 'service-manifest.json').read_text()), sha, build)
+    if sha != os.environ.get('RELEASE_SOURCE_SHA'):
+        raise ValueError('Artifact SHA differs from original CI revision')
+    head = latest_sha()
+    result = 'ADMITTED' if sha == head else 'SKIPPED_STALE'
+    write_json(STATE / 'release-admission.json', {
+        'result': result, 'source_sha': sha, 'producer_build': build, 'dev_head': head,
+    })
+    return sha if result == 'ADMITTED' else result
+
+
 def restore():
     if os.environ.get('JOB_NAME') != 'peachtalk-ec2-ci':
         raise ValueError('Only ec2-ci restores deployable artifacts')
@@ -165,7 +189,7 @@ def restore():
     if build != os.environ.get('ADMIN_SOURCE_BUILD'):
         raise ValueError('Copy Artifact build directory differs from selected build')
     incoming = STATE / 'incoming' / build / '.ci-state'
-    manifest = restore_artifact(incoming, DIST, git('rev-parse', 'HEAD'), build)
+    manifest = restore_artifact(incoming, DIST, pinned_sha(), build)
     shutil.copyfile(incoming / 'admin-dist.tar.gz', STATE / 'admin-dist.tar.gz')
     write_json(STATE / 'admin-manifest.json', manifest)
     print('Verified dev-ci #' + manifest['producer_build'] + ' artifact at ' + manifest['source_sha'])
@@ -275,6 +299,17 @@ def publish(manifest, root, current_head, check):
             'release': str(release), 'previous': str(previous)}
 
 
+def pinned_sha():
+    admission = json.loads((STATE / 'release-admission.json').read_text())
+    sha = os.environ.get('RELEASE_SOURCE_SHA', '')
+    if (not re.fullmatch('[0-9a-f]{40}', sha)
+            or admission.get('result') != 'ADMITTED'
+            or admission.get('source_sha') != sha
+            or admission.get('producer_build') != os.environ.get('ADMIN_SOURCE_BUILD')):
+        raise ValueError('A pinned, admitted source build is required')
+    return sha
+
+
 def deploy():
     import fcntl
     if os.environ.get('ADMIN_DEPLOY_AUTHORIZATION') != 'ec2-ci-success':
@@ -282,7 +317,7 @@ def deploy():
     if os.environ.get('JOB_NAME') != 'peachtalk-ec2-ci':
         raise ValueError('Job is not allowed to publish')
     manifest = json.loads((STATE / 'admin-manifest.json').read_text())
-    if manifest['source_sha'] != git('rev-parse', 'HEAD'):
+    if manifest['source_sha'] != pinned_sha():
         raise ValueError('Manifest source mismatch')
     if not re.fullmatch('[0-9a-f]{40}', manifest['source_sha']):
         raise ValueError('Invalid source SHA')
@@ -292,7 +327,7 @@ def deploy():
     with (ROOT / '.admin-deploy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            result = publish(manifest, ROOT, latest_sha, verify)
+            result = publish(manifest, ROOT, pinned_sha, verify)
         except BaseException:
             write_json(STATE / 'admin-result.json', {'result': 'DEPLOY_FAILED', 'source_sha': manifest['source_sha']})
             raise
@@ -309,9 +344,11 @@ if __name__ == '__main__':
         deploy()
     elif sys.argv[1:] == ['seal']:
         seal()
+    elif sys.argv[1:] == ['admit']:
+        print(admit())
     elif sys.argv[1:] == ['restore']:
         restore()
-    elif sys.argv[1:] == ['source-build']:
-        print(source_build(STATE / 'incoming'))
+    elif len(sys.argv) in (2, 3) and sys.argv[1] == 'source-build':
+        print(source_build(Path(sys.argv[2]) if len(sys.argv) == 3 else STATE / 'incoming'))
     else:
         raise SystemExit('Usage: deploy_admin.py prepare|seal|source-build|restore|deploy')
