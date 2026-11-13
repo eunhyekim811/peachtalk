@@ -102,6 +102,7 @@ com.peachfive.peachtalk
 │   ├── entity/Message.java
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
+├── photocard/       포토카드 획득 판정 (오양호, S15P31C109-379). 대화 50회마다 뽑기 (아래 "포토카드")
 ├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
 └── admin/           관리자 API (오양호). 주소는 /admin/...로 시작 (아래 "관리자 API"). 엔티티·저장소는 각 기능 패키지 것을 쓰고 여기에는 controller·service·dto와 관리자 전용 조회 저장소(repository)만 둔다
 ```
@@ -259,6 +260,30 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 - 여러 테이블을 세는 일이라 JPA 대신 SQL을 직접 쓴다 (`NamedParameterJdbcTemplate`). 한 테이블을 조건별로 셀 때는 `count(*) FILTER (WHERE ...)`로 한 번만 읽는다.
 - 한계: `messages.created_at`에 인덱스가 없어 메시지가 많아지면 "오늘 메시지"·"최근 7일 메시지" 집계가 느려진다. 그때는 인덱스를 추가하거나 배치가 날짜별로 집계해 둔 테이블로 바꾼다. 날짜별 추이·기간 선택은 없다.
+
+## 포토카드
+
+회원이 한 캐릭터와 대화를 50번 할 때마다 그 캐릭터의 포토카드 1장을 얻는다 (에픽 S15P31C109-378). 지금은 획득 판정(379)만 있고, 사진첩 조회(380)·관리자 등록과 확률 설정(381)은 아직 없다.
+
+**테이블** (V22)
+
+| 테이블 | 내용 |
+| --- | --- |
+| `photocard_grades` | 등급. `code`(LEGENDARY·RARE·COMMON), `name`(전설·희귀·일반), `rank`(1이 가장 높음). 코드에 고정하지 않고 여기서 관리한다 |
+| `photocards` | 포토카드. 캐릭터·등급·이미지 키(비공개 S3, 키만 저장) |
+| `photocard_grade_rates` | 캐릭터별 등급 확률(%). 행이 없는 캐릭터는 지급하지 않는다 |
+| `member_photocards` | 회원이 얻은 카드. `(member_id, photocard_id)` 고유라 같은 카드는 한 번만 |
+| `photocard_progress` | 회원·캐릭터별 대화 횟수 |
+
+**획득 규칙**
+
+- 횟수: 정상 답변을 받은 메시지만 1회로 센다 (`ChatService`가 AI 답변을 저장한 뒤 `PhotocardDrawService.countAndDraw`를 부른다). 차단·시간 초과·오류는 세지 않고, 같은 요청을 다시 보낸 재시도도 두 번 세지 않는다. 하루 대화 한도를 세는 기준과 같다. V22를 적용한 뒤의 대화부터 센다(이전 대화는 세지 않는다).
+- 횟수가 50의 배수가 되는 순간에 한 번 뽑는다. 그때 줄 카드가 없으면(전부 모음, 확률 미설정) 그 차례는 그냥 지나간다.
+- 뽑기 (`PhotocardDrawRule`, 순수 계산): ① 캐릭터의 등급 확률로 등급을 정한다 → ② 그 등급에서 회원이 아직 없는 카드 중 하나를 같은 확률로 고른다.
+- 뽑힌 등급의 카드를 다 모았으면 아래 등급(가까운 것부터), 없으면 위 등급에서 찾는다.
+- 확률이 0%인 등급은 꺼 둔 것으로 본다. 직접 뽑히지 않고, 다른 등급 대신 주지도 않는다.
+- 확률 합이 100이 아니어도 비율대로 뽑는다. 합이 100인지는 관리자 API(381)가 저장할 때 확인한다.
+- 포토카드 판정이 실패해도 대화 응답은 그대로 보낸다(실패는 로그). 횟수 올리기와 지급은 한 트랜잭션이라, 지급이 실패하면 횟수도 되돌아간다.
 
 ## 비밀번호 재설정
 

@@ -19,6 +19,7 @@ import com.peachfive.peachtalk.chat.entity.MessageStatus;
 import com.peachfive.peachtalk.chat.repository.MessageRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.photocard.service.PhotocardDrawService;
 import com.peachfive.peachtalk.subscription.entity.UsageType;
 import com.peachfive.peachtalk.subscription.service.UsageService;
 import com.peachfive.peachtalk.user.entity.Member;
@@ -52,11 +53,13 @@ public class ChatService {
     private final ChatReplyLock chatReplyLock;
     private final AiClient aiClient;
     private final UsageService usageService;
+    private final PhotocardDrawService photocardDrawService;
 
     public ChatService(CharacterRepository characterRepository, CharacterGroupRepository characterGroupRepository,
                        MessageRepository messageRepository, MemberRepository memberRepository,
                        ConversationService conversationService, ChatReadService chatReadService,
-                       ChatReplyLock chatReplyLock, AiClient aiClient, UsageService usageService) {
+                       ChatReplyLock chatReplyLock, AiClient aiClient, UsageService usageService,
+                       PhotocardDrawService photocardDrawService) {
         this.characterRepository = characterRepository;
         this.characterGroupRepository = characterGroupRepository;
         this.messageRepository = messageRepository;
@@ -66,6 +69,7 @@ public class ChatService {
         this.chatReplyLock = chatReplyLock;
         this.aiClient = aiClient;
         this.usageService = usageService;
+        this.photocardDrawService = photocardDrawService;
     }
 
     public SendMessageResponse sendMessage(Long memberId, Long characterId, SendMessageRequest request) {
@@ -168,8 +172,22 @@ public class ChatService {
         Message aiMessage = messageRepository.save(new Message(conversation.getId(), MessageRole.ASSISTANT,
                 response.answer().text(), MessageEmotion.from(response.answer().emotion())));
         chatReadService.markReadUpTo(conversation.getId(), aiMessage.getId()); // 정상 응답 받고 ai 메시지 저장했으면 그 메시지는 읽음 처리
+        drawPhotocardQuietly(memberId, character.getId());
 
         return toResponse(clientMessageId, character.getId(), userMessage, aiMessage, remainingQuota);
+    }
+
+    // 정상 답변 1회마다 포토카드 대화 횟수를 올리고, 50번째마다 한 장을 뽑아 준다 (S15P31C109-379)
+    // 재시도로 저장된 답을 다시 돌려줄 때는 부르지 않으므로 같은 메시지를 두 번 세지 않는다
+    // 포토카드 쪽이 실패해도 대화는 이미 저장됐으므로 답변은 그대로 보낸다. 실패는 로그로 남긴다
+    private void drawPhotocardQuietly(Long memberId, Long characterId) {
+        try {
+            photocardDrawService.countAndDraw(memberId, characterId)
+                    .ifPresent(photocardId -> log.info("포토카드 획득 memberId={} characterId={} photocardId={}",
+                            memberId, characterId, photocardId));
+        } catch (RuntimeException e) {
+            log.error("포토카드 획득 판정 실패 memberId={} characterId={}", memberId, characterId, e);
+        }
     }
 
     private static SendMessageResponse toResponse(String clientMessageId, Long characterId,
