@@ -65,7 +65,8 @@ public class SubscriptionWithdrawalService {
     // 결제한 적 없는 회원(구매자 키 없음)이나 계약이 없는 회원은 아무것도 하지 않는다
     // 다음 회차 갱신 결제가 READY면(자동 갱신이 토스에 결제 중이거나 결과를 모름) 409로 거절한다 (S15P31C109-226)
     // - 자동 갱신은 READY를 회원 잠금 안에서 커밋한 뒤 토스를 부르므로, 잠근 뒤 READY가 안 보이면 결제도 시작되지 않은 것이다
-    // - 환불이 없으므로 탈퇴 뒤에 갱신 결제가 승인되면 안 된다. 결과가 확인되면(보통 다음 실행) 다시 탈퇴할 수 있다
+    // - 탈퇴에는 환불이 없으므로(남은 기간 환불은 즉시 해지만, 385) 탈퇴 뒤에 갱신 결제가 승인되면 안 된다
+    //   결과가 확인되면(보통 다음 실행) 다시 탈퇴할 수 있다
     @Transactional(propagation = Propagation.MANDATORY)
     public void endContractOnWithdrawal(Long memberId) {
         if (paymentCustomerRepository.findByIdForUpdate(memberId).isEmpty()) {

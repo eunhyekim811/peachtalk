@@ -47,7 +47,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 //  5. (취소 대상만) 다시 회원 잠금 → CANCELED 기록
 // 취소 응답을 못 받으면 READY로 남고, 다음 실행의 조회에서 토스가 이미 취소했으면 그때 CANCELED로 기록한다
 //
-// 결제 취소는 사용자 환불 기능이 아니다 (환불 기능 없음). 늦게 확인한 결제를 쓸 수 없는 경우에만 시스템이 되돌린다
+// 여기의 결제 취소(전액)는 사용자 환불이 아니다. 늦게 확인한 결제를 쓸 수 없는 경우에만 시스템이 되돌린다
+// 사용자가 요청하는 환불은 즉시 해지의 부분 취소뿐이다 (SubscriptionTerminateService, S15P31C109-385)
 @Service
 public class FirstPaymentRecoveryService {
 

@@ -7,5 +7,6 @@ package com.peachfive.peachtalk.subscription.entity;
 public enum AutoRenewalEndType {
     EXPIRED,          // 해지 후 기간이 끝남
     PAYMENT_FAILED,   // 갱신 결제가 카드 거절로 실패 (재시도 없음)
-    WITHDRAWN         // 회원 탈퇴
+    WITHDRAWN,        // 회원 탈퇴
+    TERMINATED        // 즉시 해지 (남은 기간 환불, S15P31C109-385. V21에서 허용)
 }

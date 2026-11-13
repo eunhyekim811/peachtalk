@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelRequest;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelResult;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
 import com.peachfive.peachtalk.subscription.entity.BillingKey;
@@ -294,6 +296,11 @@ class SubscriptionRenewalLiveTest {
         @Override
         public void cancelPayment(String providerPaymentKey, String orderId, String reason) {
             normal().cancelPayment(providerPaymentKey, orderId, reason);
+        }
+
+        @Override
+        public PartialCancelResult cancelPartially(PartialCancelRequest request) {
+            return normal().cancelPartially(request);
         }
 
         @Override

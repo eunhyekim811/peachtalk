@@ -3,6 +3,8 @@ package com.peachfive.peachtalk.subscription.service;
 import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelRequest;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelResult;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
 import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
@@ -37,6 +39,10 @@ public class FakePaymentGateway implements PaymentGateway {
     static final String NOT_CANCELABLE_MESSAGE = "[가짜] 취소할 수 없는 결제입니다.";
     static final String NOT_FOUND_PAYMENT_CODE = "NOT_FOUND_PAYMENT";
     static final String NOT_FOUND_PAYMENT_MESSAGE = "[가짜] 존재하지 않는 결제입니다.";
+    static final String NOT_CANCELABLE_AMOUNT_CODE = "NOT_CANCELABLE_AMOUNT";
+    static final String NOT_CANCELABLE_AMOUNT_MESSAGE = "[가짜] 취소할 수 없는 금액입니다.";
+    static final String ALREADY_CANCELED_CODE = "ALREADY_CANCELED_PAYMENT";
+    static final String ALREADY_CANCELED_MESSAGE = "[가짜] 이미 취소된 결제입니다.";
 
     // 다음 호출 한 번의 결과. 테스트가 정하고, 한 번 쓰면 NORMAL로 돌아간다
     public enum NextCall {
@@ -49,6 +55,8 @@ public class FakePaymentGateway implements PaymentGateway {
     private final Clock clock;
     private final Map<String, String> billingKeys = new ConcurrentHashMap<>();       // 빌링키 → customerKey
     private final Map<String, PaymentLookup> payments = new ConcurrentHashMap<>();   // orderId → 결제 결과
+    private final Map<String, PartialCancelResult> partialCancels = new ConcurrentHashMap<>();   // 멱등키 → 부분 취소 결과
+    private final Map<String, Integer> canceledAmounts = new ConcurrentHashMap<>();   // 결제 키 → 부분 취소한 금액 합계
     private final AtomicReference<NextCall> nextCall = new AtomicReference<>(NextCall.NORMAL);
 
     public FakePaymentGateway(Clock clock) {
@@ -138,6 +146,49 @@ public class FakePaymentGateway implements PaymentGateway {
         }
     }
 
+    // 승인된 결제의 일부를 취소한다. 결제별로 취소한 금액을 쌓아 두고, 남은 금액을 넘으면 거절한다 (토스와 같은 규칙)
+    // 같은 멱등키는 첫 결과를 그대로 돌려준다. 이미 전액 취소된 결제는 거절한다
+    // 조회(findPaymentByOrderId)의 상태는 바꾸지 않는다: 부분 취소된 결제를 다시 조회하는 흐름이 없다
+    @Override
+    public PartialCancelResult cancelPartially(PartialCancelRequest request) {
+        NextCall result = takeNextCall();
+        if (result == NextCall.UNAVAILABLE) {
+            throw new PaymentGatewayUnavailableException();
+        }
+        if (result == NextCall.DECLINE) {
+            throw new PaymentCancelRejectedException(NOT_CANCELABLE_CODE, NOT_CANCELABLE_MESSAGE);
+        }
+        PartialCancelResult done = partialCancels.computeIfAbsent(request.idempotencyKey(), key -> newPartialCancel(request));
+        if (result == NextCall.APPROVE_BUT_UNAVAILABLE) {
+            throw new PaymentGatewayUnavailableException();
+        }
+        return done;
+    }
+
+    private PartialCancelResult newPartialCancel(PartialCancelRequest request) {
+        PaymentLookup payment = payments.values().stream()
+                .filter(p -> request.providerPaymentKey().equals(p.providerPaymentKey()))
+                .findFirst()
+                .orElseThrow(() -> new PaymentCancelRejectedException(NOT_FOUND_PAYMENT_CODE, NOT_FOUND_PAYMENT_MESSAGE));
+        if (payment.status() == PaymentLookup.Status.CANCELED) {
+            throw new PaymentCancelRejectedException(ALREADY_CANCELED_CODE, ALREADY_CANCELED_MESSAGE);
+        }
+        if (payment.status() != PaymentLookup.Status.APPROVED) {
+            throw new PaymentCancelRejectedException(NOT_CANCELABLE_CODE, NOT_CANCELABLE_MESSAGE);
+        }
+        int canceled = canceledAmounts.getOrDefault(request.providerPaymentKey(), 0);
+        if (request.cancelAmount() > payment.amount() - canceled) {
+            throw new PaymentCancelRejectedException(NOT_CANCELABLE_AMOUNT_CODE, NOT_CANCELABLE_AMOUNT_MESSAGE);
+        }
+        canceledAmounts.put(request.providerPaymentKey(), canceled + request.cancelAmount());
+        return new PartialCancelResult("fake_tx_" + UUID.randomUUID(), request.cancelAmount(), OffsetDateTime.now(clock));
+    }
+
+    // 테스트용: 이 결제에서 지금까지 부분 취소한 금액 합계
+    public int canceledAmount(String providerPaymentKey) {
+        return canceledAmounts.getOrDefault(providerPaymentKey, 0);
+    }
+
     @Override
     public void deleteBillingKey(String billingKey) {
         NextCall result = takeNextCall();
@@ -161,6 +212,8 @@ public class FakePaymentGateway implements PaymentGateway {
     public void reset() {
         billingKeys.clear();
         payments.clear();
+        partialCancels.clear();
+        canceledAmounts.clear();
         nextCall.set(NextCall.NORMAL);
     }
 
