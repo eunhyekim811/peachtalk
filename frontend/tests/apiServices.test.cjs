@@ -335,6 +335,75 @@ test('cancel errors reload the subscription only when the server state differs f
   assert.deepEqual(describeCancelError('oops'), { message: '구독을 해지하지 못했어요.', shouldReload: false });
 });
 
+// ===== 즉시 해지 (S15P31C109-388, 서버 SUB-6·SUB-7) =====
+
+const preview = { planCode: 'PRO', paidAmount: 4900, periodStartedAt: '2026-11-01T00:00:00+09:00',
+  periodEndsAt: '2026-12-01T00:00:00+09:00', remainingDays: 20, totalDays: 30, refundAmount: 3266 };
+const terminated = { planCode: 'FREE', status: null, startedAt: null, expiresAt: null, autoRenew: false,
+  nextBillingAt: null, card: null, renewalPending: false };
+
+test('terminate preview calls GET and reads the refund quote without changing anything', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => { calls.push({ url, options }); return response(preview); });
+  const result = await h.load('src/services/subscriptionService.ts').subscriptionService.getTerminatePreview();
+  assert.ok(calls[0].url.endsWith('/subscriptions/me/terminate/preview'));
+  assert.equal(calls[0].options.method, 'GET');
+  assert.deepEqual(result, preview);
+});
+
+test('terminate preview rejects bad numbers and impossible quotes', async () => {
+  const load = (body) => createServices(async () => response(body))
+    .load('src/services/subscriptionService.ts').subscriptionService.getTerminatePreview();
+  const invalid = error => error.code === 'INVALID_RESPONSE';
+  await assert.rejects(load({ ...preview, refundAmount: '3,266원' }), invalid);
+  await assert.rejects(load({ ...preview, remainingDays: -1 }), invalid);
+  await assert.rejects(load({ ...preview, remainingDays: 31 }), invalid);
+  await assert.rejects(load({ ...preview, refundAmount: 5000 }), invalid);
+  await assert.rejects(load({ ...preview, planCode: 'VIP' }), invalid);
+  // 남은 일수가 0이면 환불 없음 (정상 응답)
+  assert.equal((await load({ ...preview, remainingDays: 0, refundAmount: 0 })).refundAmount, 0);
+});
+
+test('terminate posts once with a long timeout and returns FREE subscription with the refund', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    return response({ subscription: terminated, refund: { refundId: 5, amount: 3266, status: 'DONE' } });
+  });
+  const { subscriptionService, TERMINATE_TIMEOUT_MS } = h.load('src/services/subscriptionService.ts');
+  const result = await subscriptionService.terminateSubscription();
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].url.endsWith('/subscriptions/me/terminate'));
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(TERMINATE_TIMEOUT_MS, 60000);
+  assert.equal(result.subscription.planCode, 'FREE');
+  assert.equal(result.subscription.status, null);
+  assert.deepEqual(result.refund, { refundId: '5', amount: 3266, status: 'DONE' });
+});
+
+test('terminate reads processing, failed and no refund, and rejects an unknown refund status', async () => {
+  const load = (refund) => createServices(async () => response({ subscription: terminated, refund }))
+    .load('src/services/subscriptionService.ts').subscriptionService.terminateSubscription();
+  assert.equal((await load({ refundId: 5, amount: 3266, status: 'REQUESTED' })).refund.status, 'REQUESTED');
+  assert.equal((await load({ refundId: 5, amount: 3266, status: 'FAILED' })).refund.status, 'FAILED');
+  assert.equal((await load(null)).refund, null);
+  await assert.rejects(load({ refundId: 5, amount: 3266, status: 'CANCELED' }), error => error.code === 'INVALID_RESPONSE');
+});
+
+test('terminate errors reload when the server state may differ, including timeouts', async () => {
+  const h = createServices();
+  const { describeTerminateError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  assert.deepEqual(describeTerminateError(new ApiError('NO_PAID_SUBSCRIPTION', 'm', 409)), { message: '해지할 유료 구독이 없어요.', shouldReload: true });
+  assert.deepEqual(describeTerminateError(new ApiError('RENEWAL_PAYMENT_IN_PROGRESS', 'm', 409)),
+    { message: '자동 갱신 결제를 확인하고 있어요. 잠시 후 다시 시도해 주세요.', shouldReload: true });
+  // 시간 초과·연결 끊김은 서버에서 해지됐을 수 있다 → 다시 해지하지 말고 다시 불러온다
+  assert.equal(describeTerminateError(new ApiError('REQUEST_TIMEOUT', 'm')).shouldReload, true);
+  assert.equal(describeTerminateError(new ApiError('NETWORK_ERROR', 'm')).shouldReload, true);
+  assert.deepEqual(describeTerminateError(new ApiError('MEMBER_SUSPENDED', '이용이 제한된 회원입니다.', 403)), { message: '이용이 제한된 회원입니다.', shouldReload: false });
+  assert.deepEqual(describeTerminateError('oops'), { message: '구독을 해지하지 못했어요.', shouldReload: false });
+});
+
 test('server dates show the +09:00 calendar date as sent, not converted to the device time zone', async () => {
   const h = createServices();
   const { formatServerDate } = h.load('src/services/subscriptionService.ts');
@@ -417,9 +486,9 @@ test('payment history calls GET /payments by page and parses items with nullable
     urls.push(url);
     return response({ page: 1, size: 20, hasNext: true, items: [
       { paymentId: 31, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'RENEWAL',
-        approvedAt: '2026-11-06T14:30:12+09:00', card: { company: '신한', maskedNumber: '1234****5678' } },
+        approvedAt: '2026-11-06T14:30:12+09:00', card: { company: '신한', maskedNumber: '1234****5678' }, refundStatus: 'DONE' },
       { paymentId: 30, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'FIRST',
-        approvedAt: '2026-10-06T09:05:00+09:00', card: null },
+        approvedAt: '2026-10-06T09:05:00+09:00', card: null, refundStatus: null },
       { paymentId: 29, orderName: '피치톡 Max 1개월', planCode: 'MAX', amount: 19900, type: 'FIRST',
         approvedAt: '2026-09-06T09:05:00+09:00', card: { company: null, maskedNumber: '1111****2222' } },
     ] });
@@ -432,6 +501,8 @@ test('payment history calls GET /payments by page and parses items with nullable
     [['31', 'RENEWAL', 9900], ['30', 'FIRST', 9900], ['29', 'FIRST', 19900]]);
   assert.equal(result.items[1].card, null);
   assert.deepEqual(result.items[2].card, { company: null, maskedNumber: '1111****2222' });
+  // 환불 상태 (S15P31C109-388). 보내지 않는 예전 서버(29번)는 환불 없음으로 본다
+  assert.deepEqual(result.items.map(item => item.refundStatus), ['DONE', null, null]);
 });
 
 test('payment history rejects unknown type, bad amount, missing hasNext and a bad page', async () => {
@@ -443,6 +514,7 @@ test('payment history rejects unknown type, bad amount, missing hasNext and a ba
   await assert.rejects(load({ items: [{ ...item, type: 'REFUND' }], hasNext: false }), invalid);
   await assert.rejects(load({ items: [{ ...item, amount: '9,900원' }], hasNext: false }), invalid);
   await assert.rejects(load({ items: [item] }), invalid);
+  await assert.rejects(load({ items: [{ ...item, refundStatus: 'REFUNDED' }], hasNext: false }), invalid);
   const empty = await load({ items: [], page: 0, size: 20, hasNext: false });
   assert.deepEqual(empty, { items: [], page: 0, hasNext: false });
   const h = createServices(async () => assert.fail('must not call the server'));

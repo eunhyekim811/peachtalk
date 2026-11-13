@@ -1,4 +1,4 @@
-import type { MySubscription, PaymentHistoryItem, PaymentHistoryPage, PaymentOrder, PlanTier, SavedCard, StartSubscription, SubscriptionPlan, TodayUsage } from '../types/subscription';
+import type { MySubscription, PaymentHistoryItem, PaymentHistoryPage, PaymentOrder, PlanTier, RefundStatus, SavedCard, StartSubscription, SubscriptionPlan, TerminatePreview, TerminateResult, TodayUsage } from '../types/subscription';
 import { ApiError, apiRequest } from './apiClient';
 import { id, invalidResponse, record, string } from './apiValidation';
 
@@ -8,6 +8,9 @@ export const PAYMENT_HISTORY_PAGE_SIZE = 20;
 // 구독 시작은 서버가 토스에 빌링키 발급·결제를 차례로 요청한다 (토스 읽기 대기 각 60초).
 // 앱이 먼저 시간 초과로 끊어도 결제는 서버에서 계속될 수 있으므로 "결제 확인 중"으로 안내한다
 export const START_SUBSCRIPTION_TIMEOUT_MS = 60000;
+
+// 즉시 해지도 서버가 토스에 부분 취소를 요청한다 (토스 읽기 대기 60초). 구독 시작과 같은 이유로 길게 기다린다
+export const TERMINATE_TIMEOUT_MS = 60000;
 
 // 구독 시작(주문 생성 포함) 실패를 화면 처리 방식별로 나눈다 (S15P31C109-289)
 // - cardRejected: 카드 거절. 다른 카드로 새 주문부터 다시
@@ -72,6 +75,43 @@ export function describeCancelError(error: unknown): { message: string; shouldRe
   return { message: error instanceof Error && error.message ? error.message : '구독을 해지하지 못했어요.', shouldReload: false };
 }
 
+// 즉시 해지·환불 미리보기 실패 안내 (S15P31C109-388)
+// - shouldReload: 서버 상태가 화면과 달라졌을 수 있다. 구독 정보를 다시 불러온다
+//   시간 초과·연결 끊김은 서버에서 해지가 끝났을 수 있으므로 다시 해지하지 말고 다시 불러와 확인한다
+export function describeTerminateError(error: unknown): { message: string; shouldReload: boolean } {
+  const code = error instanceof ApiError ? error.code : '';
+  if (code === 'NO_PAID_SUBSCRIPTION') return { message: '해지할 유료 구독이 없어요.', shouldReload: true };
+  if (code === 'RENEWAL_PAYMENT_IN_PROGRESS') {
+    return { message: '자동 갱신 결제를 확인하고 있어요. 잠시 후 다시 시도해 주세요.', shouldReload: true };
+  }
+  if (code === 'REQUEST_TIMEOUT' || code === 'NETWORK_ERROR') {
+    return { message: '해지 결과를 확인하지 못했어요. 다시 해지하지 말고 잠시 후 내 구독을 확인해 주세요.', shouldReload: true };
+  }
+  return { message: error instanceof Error && error.message ? error.message : '구독을 해지하지 못했어요.', shouldReload: false };
+}
+
+const refundStatus = (value: unknown): RefundStatus =>
+  ['REQUESTED', 'DONE', 'FAILED'].includes(string(value)) ? value as RefundStatus : invalidResponse();
+const count = (value: unknown): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : invalidResponse();
+
+function parseTerminatePreview(value: unknown): TerminatePreview {
+  const data = record(value);
+  const preview = { planCode: planCode(data.planCode), paidAmount: count(data.paidAmount),
+    periodStartedAt: string(data.periodStartedAt), periodEndsAt: string(data.periodEndsAt),
+    remainingDays: count(data.remainingDays), totalDays: count(data.totalDays), refundAmount: count(data.refundAmount) };
+  if (preview.remainingDays > preview.totalDays || preview.refundAmount > preview.paidAmount) return invalidResponse();
+  return preview;
+}
+
+function parseTerminateResult(value: unknown): TerminateResult {
+  const data = record(value);
+  const refund = data.refund === null ? null : record(data.refund);
+  return { subscription: parseSubscription(data.subscription), refund: refund ? {
+    refundId: id(refund.refundId), amount: count(refund.amount), status: refundStatus(refund.status),
+  } : null };
+}
+
 // 서버 시각(+09:00)의 날짜 부분을 그대로 쓴다. 기기 시간대로 바꾸지 않는다 (예: 2026-11-06T00:00:00+09:00 → 2026.11.06)
 export function formatServerDate(value: string | null): string {
   const match = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
@@ -93,7 +133,9 @@ function parsePaymentHistoryItem(value: unknown): PaymentHistoryItem {
   const card = item.card === null ? null : record(item.card);
   return { paymentId: id(item.paymentId), orderName: string(item.orderName), planCode: planCode(item.planCode),
     amount: item.amount, type: item.type, approvedAt: string(item.approvedAt),
-    card: card ? { company: nullableString(card.company), maskedNumber: nullableString(card.maskedNumber) } : null };
+    card: card ? { company: nullableString(card.company), maskedNumber: nullableString(card.maskedNumber) } : null,
+    // refundStatus는 385에서 추가됐다. 그 전 서버는 보내지 않으므로 없으면 환불 없음(null)으로 본다
+    refundStatus: item.refundStatus === undefined || item.refundStatus === null ? null : refundStatus(item.refundStatus) };
 }
 
 export const subscriptionService = {
@@ -139,6 +181,15 @@ export const subscriptionService = {
   },
   async cancelSubscription(): Promise<MySubscription> {
     return parseSubscription(await apiRequest('/subscriptions/me/cancel', { method: 'POST' }));
+  },
+  // 즉시 해지 환불 미리보기 (S15P31C109-388, 서버 SUB-7). 아무것도 바꾸지 않는다
+  async getTerminatePreview(): Promise<TerminatePreview> {
+    return parseTerminatePreview(await apiRequest('/subscriptions/me/terminate/preview'));
+  },
+  // 즉시 해지 (S15P31C109-388, 서버 SUB-6). 계약을 바로 끝내고 남은 기간을 환불한다
+  // 실패해도 자동으로 다시 보내지 않는다 (POST는 자동 재시도하지 않는다. 결과는 describeTerminateError로 안내)
+  async terminateSubscription(): Promise<TerminateResult> {
+    return parseTerminateResult(await apiRequest('/subscriptions/me/terminate', { method: 'POST', timeoutMs: TERMINATE_TIMEOUT_MS }));
   },
   async getCards(): Promise<SavedCard[]> {
     const data = record(await apiRequest('/cards'));
