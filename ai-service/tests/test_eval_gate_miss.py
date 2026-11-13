@@ -76,6 +76,12 @@ def test_shipped_case_set_is_well_formed():
     assert sum(item["label"] for item in items) == 70 and len(items) == 110
 
 
+def test_name_fix_case_set_is_well_formed():
+    items = tool.load_set(ROOT / "eval" / "scenarios" / "gate_name.yaml")
+    assert sum(item["label"] for item in items) == 20 and len(items) == 30
+    assert {item["type"] for item in items} == {"name", "lookalike"}
+
+
 class _FakeGate:
     """'응'으로 시작하면 아니오, 그 밖은 예라고 답하는 가짜 게이트."""
 
