@@ -3,6 +3,8 @@ package com.peachfive.peachtalk.subscription.service;
 import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelRequest;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelResult;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
 import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
@@ -11,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -29,7 +32,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 // 토스페이먼츠 자동결제(빌링) 연결부. peachtalk.payment.gateway=toss 일 때 등록된다 (S15P31C109-223)
-// API: https://docs.tosspayments.com/reference (빌링키 발급·자동결제 승인·주문번호 조회·결제 취소·빌링키 삭제)
+// API: https://docs.tosspayments.com/reference (빌링키 발급·자동결제 승인·주문번호 조회·결제 취소(전액·부분)·빌링키 삭제)
 //
 // 실패 분류
 // - 카드 문제 4xx (DECLINE_CODES)                → PaymentDeclinedException (402)
@@ -197,6 +200,44 @@ public class TossPaymentGateway implements PaymentGateway {
         }
     }
 
+    // 부분 취소 (cancelAmount를 보내면 그 금액만 취소). 응답은 결제 객체이고 이번 취소는 cancels 목록에 들어 있다
+    // 같은 멱등키 재요청에는 토스가 첫 응답을 그대로 돌려주므로, 응답 안에서 이번 금액의 완료된 취소를 찾는다
+    // 이미 전액 취소된 결제는 성공으로 보지 않는다 (우리 환불이 들어갔는지 알 수 없어 사람이 확인해야 한다)
+    @Override
+    public PartialCancelResult cancelPartially(PartialCancelRequest request) {
+        String key = request.idempotencyKey();
+        PaymentResponse response = call(Operation.PARTIAL_CANCEL, key, () -> restClient.post()
+                .uri("/v1/payments/{paymentKey}/cancel", request.providerPaymentKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("Idempotency-Key", key)
+                .body(new PartialCancelBody(request.reason(), request.cancelAmount()))
+                .retrieve()
+                .body(PaymentResponse.class));
+        CancelResponse cancel = response == null ? null : findDoneCancel(response.cancels(), request.cancelAmount());
+        if (cancel == null || !StringUtils.hasText(cancel.transactionKey())) {
+            // 취소가 끝났는지 확정할 수 없다. 부른 쪽이 같은 멱등키로 다시 요청한다
+            log.warn("토스 부분 취소 응답에서 완료된 취소를 찾지 못했습니다. idempotencyKey={}, status={}",
+                    key, response == null ? null : response.status());
+            throw new PaymentGatewayUnavailableException();
+        }
+        return new PartialCancelResult(cancel.transactionKey(), cancel.cancelAmount(), cancel.canceledAt());
+    }
+
+    // 뒤에서부터(최근 취소부터) 이번 금액으로 완료된 취소를 찾는다
+    private static CancelResponse findDoneCancel(List<CancelResponse> cancels, int amount) {
+        if (cancels == null) {
+            return null;
+        }
+        for (int i = cancels.size() - 1; i >= 0; i--) {
+            CancelResponse cancel = cancels.get(i);
+            if (cancel != null && "DONE".equals(cancel.cancelStatus())
+                    && cancel.cancelAmount() != null && cancel.cancelAmount() == amount) {
+                return cancel;
+            }
+        }
+        return null;
+    }
+
     @Override
     public void deleteBillingKey(String billingKey) {
         try {
@@ -246,9 +287,13 @@ public class TossPaymentGateway implements PaymentGateway {
         if (operation == Operation.LOOKUP && NOT_FOUND_PAYMENT.equals(code)) {
             return new NotFoundPayment();
         }
-        if (operation == Operation.CANCEL) {
+        if (operation == Operation.CANCEL || operation == Operation.PARTIAL_CANCEL) {
             if (ALREADY_CANCELED_CODES.contains(code)) {
-                return new AlreadyCanceled();
+                if (operation == Operation.CANCEL) {
+                    return new AlreadyCanceled();
+                }
+                log.error("이미 전액 취소된 결제의 부분 취소(사람 확인 필요). idempotencyKey={}, code={}", orderId, code);
+                return new PaymentCancelRejectedException(code, message);
             }
             if (status >= 400 && status < 500 && CANCEL_REJECT_CODES.contains(code)) {
                 log.error("토스 결제 취소 거절(사람 확인 필요). orderId={}, status={}, code={}, message={}",
@@ -332,7 +377,7 @@ public class TossPaymentGateway implements PaymentGateway {
         return cause.getClass().getSimpleName();
     }
 
-    private enum Operation { ISSUE, PAY, LOOKUP, CANCEL, DELETE }
+    private enum Operation { ISSUE, PAY, LOOKUP, CANCEL, PARTIAL_CANCEL, DELETE }
 
     @FunctionalInterface
     private interface TossCall<T> {
@@ -368,11 +413,19 @@ public class TossPaymentGateway implements PaymentGateway {
     private record CancelRequest(String cancelReason) {
     }
 
+    private record PartialCancelBody(String cancelReason, int cancelAmount) {
+    }
+
     private record BillingResponse(String billingKey, Card card) {
     }
 
     private record PaymentResponse(String paymentKey, String status, OffsetDateTime approvedAt,
-                                   Integer totalAmount, Card card) {
+                                   Integer totalAmount, Card card, List<CancelResponse> cancels) {
+    }
+
+    // 결제 객체의 cancels 항목 (취소 한 번)
+    private record CancelResponse(String transactionKey, Integer cancelAmount, OffsetDateTime canceledAt,
+                                  String cancelStatus) {
     }
 
     private record Card(String issuerCode, String number) {

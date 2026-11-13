@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelRequest;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelResult;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
 import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
@@ -226,6 +228,66 @@ class TossPaymentGatewayLiveTest {
                         e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_PAYMENT"));
         // 남은 테스트 결제는 정리한다 (멱등키를 바꿔 실제로 취소)
         gateway.cancelPayment(paid.providerPaymentKey(), newOrderId(), "테스트 정리");
+    }
+
+    // ===== 부분 취소 (S15P31C109-385: 테스트 키·빌링 결제에서 부분 취소가 되는지 확인) =====
+
+    private static String newRefundKey() {
+        return "refund_" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    @Test
+    @Order(12)
+    void pay_thenPartialCancel_thenSameKeyAgain_returnsSameTransaction() {
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(payRequest(orderId));
+        String refundKey = newRefundKey();
+        PartialCancelRequest request = new PartialCancelRequest(paid.providerPaymentKey(), 1000, refundKey, "즉시 해지 남은 기간 환불");
+
+        PartialCancelResult first = gateway.cancelPartially(request);
+        PartialCancelResult again = gateway.cancelPartially(request);
+
+        assertThat(first.transactionKey()).isNotBlank();
+        assertThat(first.cancelAmount()).isEqualTo(1000);
+        assertThat(first.canceledAt()).isNotNull();
+        // 멱등키: 같은 키로 다시 보내도 한 번만 취소되고 같은 거래가 온다
+        assertThat(again.transactionKey()).isEqualTo(first.transactionKey());
+        // 남은 3,900원을 새 키로 한 번 더 부분 취소할 수 있다 (= 실제로 1,000원만 취소됐다) → 테스트 결제 정리도 겸한다
+        PartialCancelResult rest = gateway.cancelPartially(
+                new PartialCancelRequest(paid.providerPaymentKey(), AMOUNT - 1000, newRefundKey(), "테스트 정리"));
+        assertThat(rest.transactionKey()).isNotEqualTo(first.transactionKey());
+    }
+
+    @Test
+    @Order(13)
+    void partialCancel_overRemainingAmount_isRejected() {
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(payRequest(orderId));
+        gateway.cancelPartially(new PartialCancelRequest(paid.providerPaymentKey(), 4000, newRefundKey(), "즉시 해지 남은 기간 환불"));
+
+        // 남은 900원보다 많이 취소: 토스가 어떤 코드로 거절하는지 확인한다 (거절로 분류되지 않으면 이 테스트가 실패한다)
+        assertThatThrownBy(() -> gateway.cancelPartially(
+                new PartialCancelRequest(paid.providerPaymentKey(), 901, newRefundKey(), "즉시 해지 남은 기간 환불")))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_AMOUNT"));
+        // 남은 900원 정리. 부분 취소한 결제는 전액 취소(cancelPayment)로 남은 금액을 취소해도
+        // 토스가 PARTIAL_CANCELED로 답해 cancelPayment가 결과 모름으로 본다 (2026-11-13 테스트 키로 확인) → 부분 취소로 정리
+        gateway.cancelPartially(new PartialCancelRequest(paid.providerPaymentKey(), AMOUNT - 4000, newRefundKey(), "테스트 정리"));
+    }
+
+    @Test
+    @Order(14)
+    void partialCancel_afterFullCancel_isRejected() {
+        TossPaymentGateway gateway = gateway();
+        String orderId = newOrderId();
+        ApprovedPayment paid = gateway.payWithBillingKey(payRequest(orderId));
+        gateway.cancelPayment(paid.providerPaymentKey(), orderId, "테스트 정리");
+
+        assertThatThrownBy(() -> gateway.cancelPartially(
+                new PartialCancelRequest(paid.providerPaymentKey(), 1000, newRefundKey(), "즉시 해지 남은 기간 환불")))
+                .isInstanceOf(PaymentCancelRejectedException.class);
     }
 
     // 첫 결제 복구는 토스 조회의 카드사·마스킹 번호로 회원 카드를 찾는다

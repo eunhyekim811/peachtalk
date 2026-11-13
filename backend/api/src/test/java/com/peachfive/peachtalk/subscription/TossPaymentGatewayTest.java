@@ -13,6 +13,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelRequest;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelResult;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
 import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
@@ -379,6 +381,131 @@ class TossPaymentGatewayTest {
 
         assertThatThrownBy(() -> gateway.cancelPayment(PAYMENT_KEY, "ord_1", "중복 결제 자동 취소"))
                 .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    // ── 부분 취소 (S15P31C109-385) ───────────────────────
+
+    private static final String REFUND_KEY = "refund_0000000000000000000000000001";
+
+    private static PartialCancelRequest partialRequest(int amount) {
+        return new PartialCancelRequest(PAYMENT_KEY, amount, REFUND_KEY, "즉시 해지 남은 기간 환불");
+    }
+
+    // 토스 결제 객체에 cancels 목록을 붙인 응답. 취소 항목은 (거래 키, 금액, 상태) 순
+    private static String partiallyCanceled(String status, String... cancels) {
+        StringBuilder items = new StringBuilder();
+        for (int i = 0; i < cancels.length; i += 3) {
+            if (items.length() > 0) {
+                items.append(',');
+            }
+            items.append("""
+                    {"transactionKey":"%s","cancelReason":"즉시 해지 남은 기간 환불","taxExemptionAmount":0,
+                     "canceledAt":"2026-11-13T10:00:00+09:00","cancelAmount":%s,"taxFreeAmount":0,
+                     "refundableAmount":0,"cancelStatus":"%s","cancelRequestId":null}
+                    """.formatted(cancels[i], cancels[i + 1], cancels[i + 2]));
+        }
+        return """
+                {"mId":"tvivarepublica2","paymentKey":"tviva_dummy_paykey","orderId":"ord_1","status":"%s",
+                 "approvedAt":"2026-11-01T00:00:03+09:00","type":"BILLING","totalAmount":4900,"balanceAmount":1797,
+                 "card":{"issuerCode":"15","number":"53651093****123*"},"cancels":[%s]}
+                """.formatted(status, items);
+    }
+
+    @Test
+    void partialCancel_sendsAmountAndRefundKey_andReturnsTransaction() {
+        server.expect(requestTo(CANCEL_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Idempotency-Key", REFUND_KEY))
+                .andExpect(content().json("{\"cancelReason\":\"즉시 해지 남은 기간 환불\",\"cancelAmount\":3103}"))
+                .andRespond(withSuccess(partiallyCanceled("PARTIAL_CANCELED", "tx_refund_1", "3103", "DONE"),
+                        MediaType.APPLICATION_JSON));
+
+        PartialCancelResult result = gateway.cancelPartially(partialRequest(3103));
+
+        assertThat(result.transactionKey()).isEqualTo("tx_refund_1");
+        assertThat(result.cancelAmount()).isEqualTo(3103);
+        assertThat(result.canceledAt()).isEqualTo(OffsetDateTime.parse("2026-11-13T10:00:00+09:00"));
+        server.verify();
+    }
+
+    @Test
+    void partialCancel_picksLatestDoneCancelOfSameAmount() {
+        // 앞선 다른 취소가 있어도 이번 금액의 최근 완료 취소를 고른다
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(partiallyCanceled("PARTIAL_CANCELED",
+                        "tx_old", "1000", "DONE",
+                        "tx_refund_1", "3103", "DONE"), MediaType.APPLICATION_JSON));
+
+        assertThat(gateway.cancelPartially(partialRequest(3103)).transactionKey()).isEqualTo("tx_refund_1");
+    }
+
+    @Test
+    void partialCancel_noDoneCancelInResponse_isUnavailable() {
+        // 응답에 이번 취소가 완료 상태로 없으면 끝났는지 모른다 → 같은 키로 다시 요청할 수 있게 결과 모름
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(partiallyCanceled("PARTIAL_CANCELED", "tx_refund_1", "3103", "IN_PROGRESS"),
+                        MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partialRequest(3103)))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    @Test
+    void partialCancel_responseWithoutCancels_isUnavailable() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(payment("ord_1", "DONE", "15"), MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partialRequest(3103)))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    @Test
+    void partialCancel_alreadyFullyCanceled_isRejected_notSuccess() {
+        // 전액 취소와 달리 성공으로 보지 않는다: 우리 환불이 들어갔는지 알 수 없다
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("ALREADY_CANCELED_PAYMENT", "이미 취소된 결제 입니다.")));
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partialRequest(3103)))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("ALREADY_CANCELED_PAYMENT"));
+    }
+
+    @Test
+    void partialCancel_notCancelableAmount_isRejected() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("NOT_CANCELABLE_AMOUNT", "취소 할 수 없는 금액 입니다.")));
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partialRequest(9999)))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_AMOUNT"));
+    }
+
+    @Test
+    void partialCancel_stillProcessing_isUnavailable() {
+        // 같은 멱등키 요청이 아직 처리 중 → 잠시 뒤 같은 키로 다시
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
+                        .body(error("IDEMPOTENT_REQUEST_PROCESSING", "이전 멱등 요청이 처리 중입니다.")));
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partialRequest(3103)))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    @Test
+    void partialCancel_timeout_isUnavailable() {
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partialRequest(3103)))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+    }
+
+    @Test
+    void partialCancelRequest_rejectsZeroOrNegativeAmount() {
+        assertThatThrownBy(() -> partialRequest(0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> partialRequest(-1)).isInstanceOf(IllegalArgumentException.class);
     }
 
     // ── 빌링키 삭제 ─────────────────────────────────────
