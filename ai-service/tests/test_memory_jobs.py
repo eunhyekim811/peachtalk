@@ -139,6 +139,8 @@ def test_run_once_processes_job_applies_memories_and_clears_payload(db_session: 
     assert processed == 1
     done = _job(db_session, job.id)
     assert done.status == "done" and done.payload is None and done.lease_until is None and done.attempts == 1
+    # DB에서도 진짜 NULL이어야 한다. JSON null이면 `payload IS NULL` 조회에 안 잡힌다(-393).
+    assert db_session.scalar(select(MemoryJob.id).where(MemoryJob.id == done.id, MemoryJob.payload.is_(None))) == done.id
     assert done.result["stage"] == "extract" and done.result["applied"][0].startswith("create -> event")
     assert [u["stage"] for u in done.result["usage"]] == ["gate", "extract"]
     facts = service.list_active_events(db_session, USER_A, CHAR_1).facts
