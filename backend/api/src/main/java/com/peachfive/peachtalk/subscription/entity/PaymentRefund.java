@@ -124,7 +124,7 @@ public class PaymentRefund {
         this.completedAt = completedAt;
     }
 
-    // 토스가 거절함. 코드·메시지는 컬럼 길이에 맞춰 자른다
+    // 토스가 거절함, 또는 복구가 결과 확인을 포기함(RefundRecoveryService.UNCONFIRMED_CODE). 코드·메시지는 컬럼 길이에 맞춰 자른다
     public void fail(String failureCode, String failureMessage, OffsetDateTime now) {
         requireRequested();
         Objects.requireNonNull(failureCode, "failureCode");

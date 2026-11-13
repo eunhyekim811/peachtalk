@@ -3,8 +3,6 @@ package com.peachfive.peachtalk.subscription.service;
 import com.peachfive.peachtalk.common.config.ClockConfig;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
-import com.peachfive.peachtalk.subscription.dto.PartialCancelRequest;
-import com.peachfive.peachtalk.subscription.dto.PartialCancelResult;
 import com.peachfive.peachtalk.subscription.dto.TerminatePreviewResponse;
 import com.peachfive.peachtalk.subscription.dto.TerminateResponse;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
@@ -15,8 +13,6 @@ import com.peachfive.peachtalk.subscription.entity.PaymentRefund;
 import com.peachfive.peachtalk.subscription.entity.PaymentRefundStatus;
 import com.peachfive.peachtalk.subscription.entity.PaymentStatus;
 import com.peachfive.peachtalk.subscription.entity.Subscription;
-import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
-import com.peachfive.peachtalk.subscription.exception.PaymentGatewayUnavailableException;
 import com.peachfive.peachtalk.subscription.repository.AutoRenewalRepository;
 import com.peachfive.peachtalk.subscription.repository.PaymentCustomerRepository;
 import com.peachfive.peachtalk.subscription.repository.PaymentRefundRepository;
@@ -40,24 +36,23 @@ import org.springframework.transaction.support.TransactionTemplate;
 //  1. 해지 (트랜잭션 안, 회원 잠금): 계약 ENDED(TERMINATED) · 이용 기간 끝을 지금으로 · 환불 REQUESTED 저장 → 커밋
 //     계약을 먼저 끝내므로 이 뒤로는 갱신 결제가 생기지 않고, 해지를 다시 눌러도 409라 두 번 환불할 수 없다
 //  2. 환불 (트랜잭션 밖, 잠금 없음): 토스 부분 취소 (환불 기록의 멱등키)
-//  3. 반영 (트랜잭션 안): 완료 DONE / 거절 FAILED. 응답을 모르면 REQUESTED로 두고 복구 스케줄러(386)가 같은 키로 다시 요청한다
+//  3. 반영 (새 트랜잭션, 환불 행 잠금): 완료 DONE / 거절 FAILED. 응답을 모르면 REQUESTED로 두고 RefundRecoveryService(386)가 같은 키로 다시 요청한다
+//  2·3단계는 PaymentRefundProcessor가 맡는다 (RefundRecoveryService와 같은 코드)
 // 토스 쪽 결과는 오류로 돌려주지 않고 응답의 refund.status로 알린다 (계약은 이미 끝났다)
 @Service
 public class SubscriptionTerminateService {
 
     private static final Logger log = LoggerFactory.getLogger(SubscriptionTerminateService.class);
 
-    static final String REFUND_REASON = "즉시 해지 남은 기간 환불";
-
     private final PaymentCustomerRepository paymentCustomerRepository;
     private final AutoRenewalRepository autoRenewalRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final PaymentRepository paymentRepository;
     private final PaymentRefundRepository paymentRefundRepository;
-    private final PaymentGateway paymentGateway;
+    private final PaymentRefundProcessor paymentRefundProcessor;
     private final SubscriptionService subscriptionService;
     private final Clock clock;
-    // 1·3단계를 각자 커밋한다 (토스를 부르는 동안 회원 잠금을 쥐지 않도록). 갱신·탈퇴 정리와 같은 방식
+    // 1단계를 따로 커밋한다 (토스를 부르는 동안 회원 잠금을 쥐지 않도록). 갱신·탈퇴 정리와 같은 방식
     private final TransactionTemplate newTransaction;
 
     public SubscriptionTerminateService(PaymentCustomerRepository paymentCustomerRepository,
@@ -65,7 +60,7 @@ public class SubscriptionTerminateService {
                                         SubscriptionRepository subscriptionRepository,
                                         PaymentRepository paymentRepository,
                                         PaymentRefundRepository paymentRefundRepository,
-                                        PaymentGateway paymentGateway,
+                                        PaymentRefundProcessor paymentRefundProcessor,
                                         SubscriptionService subscriptionService,
                                         Clock clock,
                                         PlatformTransactionManager transactionManager) {
@@ -74,7 +69,7 @@ public class SubscriptionTerminateService {
         this.subscriptionRepository = subscriptionRepository;
         this.paymentRepository = paymentRepository;
         this.paymentRefundRepository = paymentRefundRepository;
-        this.paymentGateway = paymentGateway;
+        this.paymentRefundProcessor = paymentRefundProcessor;
         this.subscriptionService = subscriptionService;
         this.clock = clock;
         this.newTransaction = new TransactionTemplate(transactionManager);
@@ -99,18 +94,9 @@ public class SubscriptionTerminateService {
             return new TerminateResponse(subscriptionService.getMySubscription(memberId), null);
         }
 
-        // 2. 환불
-        RefundResult result = requestRefund(prepared);
-
-        // 3. 반영. 실패해도 토스 쪽은 끝났을 수 있으므로 REQUESTED로 두고 복구 스케줄러에 맡긴다
-        TerminateResponse.Refund refund;
-        try {
-            refund = newTransaction.execute(status -> apply(prepared, result));
-        } catch (RuntimeException e) {
-            log.error("즉시 해지 환불 결과 저장 실패(복구 스케줄러가 다시 확인) memberId={} refundId={}",
-                    memberId, prepared.refundId(), e);
-            refund = prepared.requestedRefund();
-        }
+        // 2·3. 환불 요청과 반영 (RefundRecoveryService와 같은 처리)
+        PaymentRefundStatus status = paymentRefundProcessor.process(prepared.refundTarget());
+        TerminateResponse.Refund refund = new TerminateResponse.Refund(prepared.refundId(), prepared.amount(), status);
         return new TerminateResponse(subscriptionService.getMySubscription(memberId), refund);
     }
 
@@ -165,47 +151,6 @@ public class SubscriptionTerminateService {
                 refund.getIdempotencyKey());
     }
 
-    // 2단계. 예외는 결과로 바꿔 돌려준다. 예상 못 한 오류도 결과 모름으로 본다 (토스에서는 처리됐을 수 있다)
-    private RefundResult requestRefund(Prepared prepared) {
-        try {
-            PartialCancelResult done = paymentGateway.cancelPartially(new PartialCancelRequest(
-                    prepared.providerPaymentKey(), prepared.amount(), prepared.idempotencyKey(), REFUND_REASON));
-            return RefundResult.done(done);
-        } catch (PaymentCancelRejectedException e) {
-            return RefundResult.rejected(e.getProviderCode(), e.getProviderMessage());
-        } catch (PaymentGatewayUnavailableException e) {
-            log.warn("즉시 해지 환불 결과 모름(복구 스케줄러가 다시 요청) refundId={}", prepared.refundId());
-            return RefundResult.unknown();
-        } catch (RuntimeException e) {
-            log.error("즉시 해지 환불 요청 중 예상 못 한 오류(복구 스케줄러가 다시 요청) refundId={}", prepared.refundId(), e);
-            return RefundResult.unknown();
-        }
-    }
-
-    // 3단계. 환불 기록을 다시 읽어 아직 REQUESTED일 때만 바꾼다 (복구 스케줄러가 먼저 반영했을 수 있다)
-    private TerminateResponse.Refund apply(Prepared prepared, RefundResult result) {
-        PaymentRefund refund = paymentRefundRepository.findById(prepared.refundId())
-                .orElseThrow(() -> new IllegalStateException("환불 기록이 없습니다. refundId=" + prepared.refundId()));
-        if (refund.isRequested()) {
-            switch (result.kind()) {
-                case DONE -> {
-                    OffsetDateTime completedAt = result.done().canceledAt() != null
-                            ? result.done().canceledAt() : OffsetDateTime.now(clock);
-                    refund.complete(result.done().transactionKey(), completedAt);
-                    log.info("즉시 해지 환불 완료 refundId={} 환불액={}", refund.getId(), refund.getAmount());
-                }
-                case REJECTED -> {
-                    refund.fail(result.failureCode(), result.failureMessage(), OffsetDateTime.now(clock));
-                    log.error("즉시 해지 환불 거절(관리자 확인 필요) refundId={} code={}", refund.getId(), result.failureCode());
-                }
-                case UNKNOWN -> {
-                    // REQUESTED 그대로
-                }
-            }
-        }
-        return new TerminateResponse.Refund(refund.getId(), refund.getAmount(), refund.getStatus());
-    }
-
     // 해지 대상: 살아 있는 계약 + 가장 늦게 끝나는 유료 이용 기간 + 그 기간의 결제
     // 기간이 이미 끝났으면(갱신 대기 중, 299) 그 기간으로 계산해 남은 일수 0 → 환불 없음
     // 살아 있는 계약에는 항상 이용 기간이 있다 (구독 시작·갱신·첫 결제 복구가 같은 트랜잭션에서 만든다).
@@ -236,26 +181,8 @@ public class SubscriptionTerminateService {
             return new Prepared(null, 0, null, null);
         }
 
-        TerminateResponse.Refund requestedRefund() {
-            return new TerminateResponse.Refund(refundId, amount, PaymentRefundStatus.REQUESTED);
-        }
-    }
-
-    // 2단계 결과
-    private record RefundResult(Kind kind, PartialCancelResult done, String failureCode, String failureMessage) {
-
-        enum Kind { DONE, REJECTED, UNKNOWN }
-
-        static RefundResult done(PartialCancelResult done) {
-            return new RefundResult(Kind.DONE, done, null, null);
-        }
-
-        static RefundResult rejected(String code, String message) {
-            return new RefundResult(Kind.REJECTED, null, code, message);
-        }
-
-        static RefundResult unknown() {
-            return new RefundResult(Kind.UNKNOWN, null, null, null);
+        PaymentRefundProcessor.Target refundTarget() {
+            return new PaymentRefundProcessor.Target(refundId, amount, providerPaymentKey, idempotencyKey);
         }
     }
 
