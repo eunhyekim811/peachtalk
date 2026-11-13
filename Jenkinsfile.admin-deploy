@@ -29,9 +29,17 @@ pipeline {
                     def causes = currentBuild.getBuildCauses()
                     env.ADMIN_TRIGGER_BUILD = policy.sourceBuild(causes)
                     def superseded = causes.findAll { it.upstreamBuild && it.upstreamBuild.toString() != env.ADMIN_TRIGGER_BUILD }
-                    def records = superseded.collect { [result: 'SKIPPED_STALE', producer_build: it.upstreamBuild.toString()] }
                     sh 'mkdir -p .ci-state'
-                    writeFile file: '.ci-state/queued-skips.json', text: groovy.json.JsonOutput.toJson(records.unique())
+                    writeFile file: '.ci-state/queued-skips.txt',
+                        text: superseded.collect { it.upstreamBuild.toString() }.unique().join('\n')
+                    sh '''python3.11 - <<'PY'
+import json
+from pathlib import Path
+numbers = Path('.ci-state/queued-skips.txt').read_text().splitlines()
+assert all(number.isdecimal() and int(number) > 0 for number in numbers)
+records = [dict(result='SKIPPED_STALE', producer_build=number) for number in numbers]
+Path('.ci-state/queued-skips.json').write_text(json.dumps(records) + '\\n')
+PY'''
                 }
             }
         }
