@@ -26,6 +26,7 @@ class TtsSettings(BaseSettings):
 
     # RunPod 음색 변환 워커의 /convert 전체 주소와 공유 토큰
     tts_runpod_url: str = ""
+    tts_niah_synthesis_url: str = ""
     tts_runpod_token: SecretStr | None = None
 
     # 합성한 WAV를 올리는 비공개 S3. 버킷이 비어 있으면 /tts는 503 TTS_UNAVAILABLE

@@ -252,3 +252,22 @@ def test_get_tts_settings_is_cached():
         assert get_tts_settings() is get_tts_settings()
     finally:
         get_tts_settings.cache_clear()
+
+@pytest.mark.parametrize("voice_id", ["niah_voice", "ayaa_voice", "komi_voice"])
+def test_optional_niah_endpoint_only_routes_niah(voice_request, tts_settings, monkeypatch, voice_id):
+    body, gemini, store = voice_request
+    tts_settings.tts_niah_synthesis_url = "https://runpod.test/synthesize"
+    direct = AsyncMock(return_value=b"niah-wav")
+    monkeypatch.setattr(router, "synthesize_niah", direct)
+
+    response = TestClient(app).post("/tts", json={**body, "voiceId": voice_id})
+
+    assert response.status_code == 200
+    if voice_id == "niah_voice":
+        gemini.assert_not_awaited()
+        direct.assert_awaited_once()
+        assert direct.await_args.args[:3] == (body["text"], tts_settings.tts_niah_synthesis_url, "worker-token")
+        store.assert_called_once_with("test-audio", "chat-audio/2/3.wav", b"niah-wav", tts_settings)
+    else:
+        direct.assert_not_awaited()
+        gemini.assert_awaited_once()
