@@ -29,6 +29,11 @@ async def serve(jobs):
 
 
 if __name__ == '__main__':
+    import sys
+    from pathlib import Path
+    # This entry point is mounted outside the image's WORKDIR. Match python -m
+    # by resolving the application package from the preserved working directory.
+    sys.path.insert(0, str(Path.cwd()))
     from app.memory import jobs
     logging.basicConfig(level=logging.INFO)
     asyncio.run(serve(jobs))
