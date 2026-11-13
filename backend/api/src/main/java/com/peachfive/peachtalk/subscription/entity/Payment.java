@@ -139,7 +139,8 @@ public class Payment {
 
     // 결제 취소 기록. READY일 때만 (S15P31C109-233 첫 결제 복구)
     // 토스에서는 승인됐지만 우리가 늦게 확인한 결제를 시스템이 취소한 경우다 (중복 결제, 확인 전 탈퇴·이용 제한)
-    // 사용자 환불 기능은 없으므로 APPROVED → CANCELED 전환은 만들지 않는다
+    // APPROVED → CANCELED 전환은 만들지 않는다. 사용자 환불은 즉시 해지의 부분 취소뿐이고(S15P31C109-385),
+    // 그때도 결제는 APPROVED 그대로 두고 환불은 payment_refunds에 남긴다
     // 승인 정보(결제 키·승인 시각·카드)는 남겨서 토스 기록과 맞춰 볼 수 있게 한다. 계약에는 연결하지 않는다
     // reasonCode·reasonMessage: 취소한 이유. failure_code·failure_message 칸에 남긴다
     public void cancel(String providerPaymentKey, OffsetDateTime approvedAt, String cardCompany,
