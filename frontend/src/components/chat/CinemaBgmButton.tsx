@@ -8,6 +8,7 @@ import type { CharacterId } from '../../types/character';
 import { Text } from '../common/AppText';
 import { PopupMenu } from '../common/PopupMenu';
 import { getBgmSource } from '../../services/bgmService';
+import { getDevelopmentBgmSource } from '../../assets/developmentBgm';
 import { ApiError } from '../../services/apiClient';
 import { showNotice } from '../../state/noticeStore';
 
@@ -42,17 +43,25 @@ interface MenuProps {
   children?: React.ReactNode;
 }
 
-export function CinemaBgmButton({ characterId, bgmAvailable, ...menu }: MenuProps & { characterId: CharacterId; bgmAvailable?: boolean }) {
+export function CinemaBgmButton({ characterId, characterCode, bgmAvailable, ...menu }: MenuProps & {
+  characterId: CharacterId;
+  characterCode?: string;
+  bgmAvailable?: boolean;
+}) {
   const isFocused = useIsFocused();
   if (!isFocused) return null;
-  if (!bgmAvailable) {
+  const localSource = getDevelopmentBgmSource(characterCode);
+  if (!bgmAvailable && localSource === undefined) {
     return <PopupMenu visible={menu.menuVisible} top={menu.menuTop} onClose={menu.onCloseMenu}
       options={[{ key: 'settings', label: '채팅방 설정', icon: 'settings', onPress: menu.onOpenRoomSettings }]}>{menu.children}</PopupMenu>;
   }
-  return <BgmToggle key={characterId} characterId={characterId} {...menu} />;
+  return <BgmToggle key={characterId} characterId={characterId} localSource={localSource} {...menu} />;
 }
 
-function BgmToggle({ characterId, menuVisible, menuTop, onCloseMenu, onOpenRoomSettings, children }: MenuProps & { characterId: CharacterId }) {
+function BgmToggle({ characterId, localSource, menuVisible, menuTop, onCloseMenu, onOpenRoomSettings, children }: MenuProps & {
+  characterId: CharacterId;
+  localSource?: number;
+}) {
   const player = useAudioPlayer(null);
   const { playing, isBuffering, error } = useAudioPlayerStatus(player);
   const bgm = useSavedVolume('cinema-bgm-volume', 60);
@@ -75,7 +84,7 @@ function BgmToggle({ characterId, menuVisible, menuTop, onCloseMenu, onOpenRoomS
     pending.current = controller;
     setLoading(true);
     try {
-      const source = await getBgmSource(characterId, controller.signal);
+      const source = localSource ?? await getBgmSource(characterId, controller.signal);
       if (controller.signal.aborted) return;
       player.replace(source);
       player.volume = bgm.volume / 100;

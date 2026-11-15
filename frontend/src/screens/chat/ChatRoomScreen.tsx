@@ -536,15 +536,15 @@ const ChatRoomContent: React.FC = () => {
         <AppHeader
         compact
         title={roomSettings.roomName}
-        titleAccessory={isCinema ? (
-          <CinemaBgmButton characterId={character.id} bgmAvailable={character.bgmAvailable} menuVisible={cinemaMenuTop !== null}
+        titleAccessory={(
+          <CinemaBgmButton characterId={character.id} characterCode={character.code} bgmAvailable={character.bgmAvailable} menuVisible={cinemaMenuTop !== null}
             menuTop={cinemaMenuTop ?? 0} onCloseMenu={() => setCinemaMenuTop(null)}
             onOpenRoomSettings={openRoomSettings}>
             <VolumeSlider label="대사 음량" volume={voiceVolume.volume}
               onChange={(next) => { voicePlayer.volume = next / 100; }}
               onCommit={voiceVolume.saveVolume} />
           </CinemaBgmButton>
-        ) : undefined}
+        )}
         textColor={colors.chatTitle}
         backgroundColor={colors.backgroundSecondary}
         onBack={() => navigation.goBack()}
@@ -565,9 +565,9 @@ const ChatRoomContent: React.FC = () => {
             accessibilityLabel: '대화 검색',
           },
           {
-            icon: isCinema ? 'more-vertical' : 'settings',
-            onPress: isCinema ? openCinemaMenu : openRoomSettings,
-            accessibilityLabel: isCinema ? '시네마 더보기' : '채팅방 설정',
+            icon: 'more-vertical',
+            onPress: openCinemaMenu,
+            accessibilityLabel: '채팅방 더보기',
           },
         ]}
       />

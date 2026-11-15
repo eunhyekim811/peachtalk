@@ -34,7 +34,6 @@ const screenTopBackgrounds: Record<string, string> = {
   CharacterChannel: colors.backgroundTertiary,
   ChatRoom: colors.backgroundSecondary,
   Settings: colors.membershipBackground,
-  NotificationSettings: colors.membershipBackground,
   CustomerSupport: colors.membershipBackground,
   PaymentHistory: colors.white,
   ChatRoomSettings: colors.backgroundSecondary,

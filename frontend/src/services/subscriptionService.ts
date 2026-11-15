@@ -150,7 +150,7 @@ export const subscriptionService = {
       const benefits = Object.entries(limits).flatMap(([key, value]) => {
         if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return invalidResponse();
         // 한도 키는 서버 PlanService 기준 (chatDaily·ttsDaily). 모르는 키는 표시하지 않는다
-        const label = key === 'chatDaily' ? '하루 채팅' : key === 'ttsDaily' ? '하루 음성' : null;
+        const label = key === 'chatDaily' ? '월 채팅' : key === 'ttsDaily' ? '월 음성' : null;
         return label ? [label + ' ' + value + '회'] : [];
       });
       return { id: planCode(plan.planCode), name: string(plan.name), priceText: plan.monthlyPrice.toLocaleString('ko-KR') + '원',

@@ -168,3 +168,27 @@ test('409 CHAT_PROACTIVE_IN_PROGRESS waits and resends with the retry path; othe
     { sleep: async () => { active = false; }, isActive: () => active }), (error) => error === busy);
   assert.equal(left, 1);
 });
+
+test('notification switch mounts with the loaded value and reserves its space while loading', () => {
+  const React = require('react');
+  const h = createServices(undefined, 'android', {
+    react: React,
+    'react-native': { View: 'View', TouchableOpacity: 'Button', Switch: 'Switch', ActivityIndicator: 'Spinner',
+      Platform: { OS: 'android' }, StyleSheet: { create: value => value } },
+    './AppText': { Text: 'Text' },
+    './Icon': { Icon: 'Icon' },
+  });
+  const { SettingsRow } = h.load('src/components/common/SettingsRow.tsx');
+  const nodes = node => React.isValidElement(node)
+    ? [node, ...React.Children.toArray(node.props.children).flatMap(nodes)] : [];
+  const props = { label: '알림 일시정지 설정', hasSwitch: true, switchValue: true };
+  const loading = nodes(SettingsRow({ ...props, switchLoading: true, disabled: true }));
+  assert.equal(loading.find(node => node.type === 'Switch'), undefined);
+  assert.equal(loading.find(node => node.type === 'Spinner').props.accessibilityLabel, '알림 일시정지 설정 불러오는 중');
+  const ready = nodes(SettingsRow(props));
+  assert.equal(ready.find(node => node.type === 'Spinner'), undefined);
+  assert.equal(ready.find(node => node.type === 'Switch').props.value, true);
+  const switchArea = list => list.find(node => Array.isArray(node.props.style) && node.props.style[1]?.minWidth === 52);
+  assert.deepEqual(switchArea(loading).props.style, switchArea(ready).props.style);
+  assert.equal(switchArea(loading).props.style[1].minHeight, 32);
+});

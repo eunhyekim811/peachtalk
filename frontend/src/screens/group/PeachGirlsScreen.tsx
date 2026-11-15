@@ -1,6 +1,6 @@
 // 이 페이지는 API 연결 필수 — 그룹 소개·게시글은 기존 정적 콘텐츠이며 멤버 기본 정보만 API로 받는다.
 import { Text } from '../../components/common/AppText';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigation as useStackNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { CharacterStackParamList } from '../../types/navigation';
@@ -85,7 +85,6 @@ const GROUP_PHOTO = require('../../../assets/group/peach-girls.png');
 const GROUP_LOGO = require('../../../assets/group/peach-girls-logo.png');
 // 첨부된 그룹 소개 자료의 임시 표시값. 그룹 정보 API 연동 시 교체한다.
 const GROUP_DETAILS = [
-  { label: '크레딧', value: '발매곡 4' },
   { label: '데뷔', value: '2025.12.01' },
   { label: '유형', value: '그룹' },
   { label: '소속사', value: '피치파이브' },
@@ -109,6 +108,11 @@ export const PeachGirlsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const memberSize = Math.min(112, Math.max(0, (width - 68) / 3));
   const [selectedTab, setSelectedTab] = useState<typeof CHANNEL_TABS[number]>('Artist');
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollOffset = useRef(0);
+  const heroHeight = useRef(300);
+  const [tabsPinned, setTabsPinned] = useState(false);
+  const [tabBarHeight, setTabBarHeight] = useState(50);
   // 게시글 API 연동 전 화면 내에서만 사용하는 찜·댓글 상태.
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [isPostImageVisible, setIsPostImageVisible] = useState(false);
@@ -134,170 +138,188 @@ export const PeachGirlsScreen: React.FC = () => {
     }
   };
 
+  // 고정 탭은 세로 스크롤 밖에서 터치를 받아 스크롤·관성 이동 중에도 선택할 수 있다.
+  const tabBar = (
+    <View style={styles.tabBar} accessibilityRole="tablist"
+      onLayout={({ nativeEvent }) => setTabBarHeight(nativeEvent.layout.height)}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabTrack}
+        keyboardShouldPersistTaps="always">
+        {CHANNEL_TABS.map((tab) => (
+          <TouchableOpacity key={tab}
+            style={[styles.tab, selectedTab === tab && styles.selectedTab]}
+            onPress={() => {
+              Keyboard.dismiss();
+              scrollRef.current?.scrollTo({ y: Math.min(scrollOffset.current, heroHeight.current), animated: false });
+              setSelectedTab(tab);
+            }}
+            accessibilityRole="tab" accessibilityLabel={tab}
+            accessibilityState={{ selected: selectedTab === tab }}>
+            <Text style={[styles.tabText, selectedTab === tab && styles.selectedTabText]}>{tab}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
+  );
+
   return (
     <KeyboardScreen style={styles.container}>
       <AppHeader title="피치걸스" onBack={() => characterNavigation.goBack()} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} stickyHeaderIndices={[1]}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        <ImageBackground
-          source={GROUP_PHOTO}
-          style={styles.hero}
-          imageStyle={styles.heroImage}
-          resizeMode="cover"
-        >
-          <View style={styles.heroShade} />
-          <Image source={GROUP_LOGO} style={styles.heroLogo} resizeMode="contain" accessibilityRole="image" accessibilityLabel="피치걸스 로고" />
-        </ImageBackground>
+      <View style={styles.channelContent}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16} onScroll={({ nativeEvent }) => {
+            scrollOffset.current = Math.max(0, nativeEvent.contentOffset.y);
+            setTabsPinned(scrollOffset.current >= heroHeight.current);
+          }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          <ImageBackground
+            source={GROUP_PHOTO}
+            style={styles.hero}
+            onLayout={({ nativeEvent }) => { heroHeight.current = nativeEvent.layout.height; }}
+            imageStyle={styles.heroImage}
+            resizeMode="cover"
+          >
+            <View style={styles.heroShade} />
+            <Image source={GROUP_LOGO} style={styles.heroLogo} resizeMode="contain" accessibilityRole="image" accessibilityLabel="피치걸스 로고" />
+          </ImageBackground>
 
-        <View style={styles.tabBar} accessibilityRole="tablist">
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabTrack}>
-            {CHANNEL_TABS.map((tab) => (
-              <TouchableOpacity key={tab}
-                style={[styles.tab, selectedTab === tab && styles.selectedTab]}
-                onPress={() => setSelectedTab(tab)}
-                accessibilityRole="tab" accessibilityLabel={tab}
-                accessibilityState={{ selected: selectedTab === tab }}>
-                <Text style={[styles.tabText, selectedTab === tab && styles.selectedTabText]}>{tab}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
+          {tabsPinned ? <View style={{ height: tabBarHeight }} /> : tabBar}
 
-        {selectedTab === 'Artist' && <View style={styles.section}>
-          <Text style={styles.sectionTitle}>상세정보</Text>
-          <View style={styles.details}>
-            {GROUP_DETAILS.slice(0, 2).map((detail) => <View key={detail.label} style={styles.detailRow}>
-              <Text style={styles.detailLabel}>{detail.label}</Text>
-              <Text style={styles.detailValue}>{detail.value}</Text>
-            </View>)}
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>데뷔곡</Text>
-              <TouchableOpacity style={styles.debutSong} onPress={() => openLink(DEBUT_RELEASE.url)}
-                hitSlop={{ top: 11, bottom: 11 }}
-                accessibilityRole="link" accessibilityLabel="유튜브에서 데뷔곡 보기">
-                <Text style={styles.detailValue}>{DEBUT_RELEASE.title}</Text>
-                <Icon name="link" size={styles.detailValue.fontSize * fontScale} color={colors.textPrimary} />
-              </TouchableOpacity>
-            </View>
-            {GROUP_DETAILS.slice(2).map((detail) => <View key={detail.label} style={styles.detailRow}>
-              <Text style={styles.detailLabel}>{detail.label}</Text>
-              <Text style={styles.detailValue}>{detail.value}</Text>
-            </View>)}
-          </View>
-          <View style={styles.groupIntroduction}>
-            <Text style={styles.description}>
-              음악으로 마음을 전하는 17살 3인조 걸그룹, 피치걸스.
-              {'\n'}우정과 꿈을 나누며 함께 성장해요.
-            </Text>
-          </View>
-          <Text style={[styles.sectionTitle, styles.membersTitle]}>멤버</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.memberScroll}
-            contentContainerStyle={styles.members} accessibilityLabel="멤버 목록">
-            {characters.map((character) => (
-              <TouchableOpacity
-                key={character.id}
-                style={[styles.member, { width: memberSize }]}
-                onPress={() => navigation.navigate('CharacterProfile', { characterId: character.id })}
-                accessibilityRole="button"
-                accessibilityLabel={`${character.name} 프로필 보기`}
-              >
-                <Avatar
-                  size={memberSize}
-                  name={character.name}
-                  imageUrl={character.profileImageUrl}
-                  textColor={character.themeColor}
-                />
-                <Text style={styles.memberName}>{character.englishName ? `${character.name}(${character.englishName})` : character.name}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>}
-
-        {selectedTab === 'Video' && <View style={styles.section}>
-          <Text style={styles.sectionTitle}>영상</Text>
-          {CHANNEL_VIDEOS.map((video) => (
-            <TouchableOpacity
-              key={video.id}
-              style={styles.videoPreview}
-              onPress={() => openLink(`https://www.youtube.com/watch?v=${video.id}`)}
-              accessibilityRole="link"
-              accessibilityLabel={`${video.title} 영상 보기`}
-            >
-              <View style={styles.thumbnailWrap}>
-                <Image source={{ uri: `https://i.ytimg.com/vi/${video.id}/maxresdefault.jpg` }} style={styles.thumbnail} resizeMode="cover" />
-                <View style={styles.videoPlatform} pointerEvents="none">
-                  <SocialLogo brand="YouTube" />
-                </View>
-              </View>
-              <Text style={styles.videoTitle} numberOfLines={2}>{video.title}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>}
-
-        {selectedTab === 'Media' && <View style={[styles.section, styles.mediaSection]}>
-          <View style={styles.socialLinks}>
-            {SOCIAL_LINKS.map((link) => (
-              <TouchableOpacity
-                key={link.label}
-                style={styles.socialButton}
-                onPress={() => openLink(link.url)}
-                accessibilityRole="link"
-                accessibilityLabel={`${link.label} 열기`}
-              >
-                <SocialLogo brand={link.label} size={28} />
-              </TouchableOpacity>
-            ))}
-          </View>
-          <Text style={[styles.sectionTitle, styles.postsTitle]}>게시글</Text>
-          <View style={styles.post}>
-            <View style={styles.postHeader}>
-              <Avatar size={42} name={WELCOME_POST.author} imageSource={GROUP_PHOTO} />
-              <View style={styles.authorDetails}>
-                <Text style={styles.authorName}>{WELCOME_POST.author}</Text>
-                <Text style={styles.authorLabel}>공식 채널</Text>
-              </View>
-            </View>
-            <Text style={styles.postTitle}>{WELCOME_POST.title}</Text>
-            <Text style={styles.postText}>{WELCOME_POST.body}</Text>
-            <TouchableOpacity style={styles.postImageFrame}
-              onPress={() => { Keyboard.dismiss(); setIsPostImageVisible(true); }}
-              activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="게시글 이미지 확대 보기">
-              <Image source={WELCOME_POST.image} style={styles.postImage} resizeMode="contain" accessibilityLabel="피치걸스 단체사진" />
-            </TouchableOpacity>
-            <View style={styles.postActions}>
-              <TouchableOpacity style={styles.postAction}
-                onPress={() => setIsBookmarked((previous) => !previous)}
-                accessibilityRole="button" accessibilityLabel="좋아요" accessibilityState={{ selected: isBookmarked }}>
-                <Heart size={22} color={isBookmarked ? colors.peachPrimary : colors.textSecondary} fill={isBookmarked ? colors.peachPrimary : 'none'} />
-                <Text style={styles.postActionText}>좋아요</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.postAction} onPress={() => setCommentsVisible((visible) => !visible)}
-                accessibilityRole="button" accessibilityLabel="댓글" accessibilityState={{ expanded: commentsVisible }}>
-                <Icon name="chat" size={20} color={commentsVisible ? colors.peachPrimary : colors.textSecondary} />
-                <Text style={styles.postActionText}>댓글 {comments.length}</Text>
-              </TouchableOpacity>
-            </View>
-            {commentsVisible && <View style={styles.comments}>
-              {comments.length === 0 && <Text style={styles.emptyComments}>첫 번째 인사를 남겨주세요.</Text>}
-              {comments.map((comment) => <View key={comment.id} style={styles.comment}>
-                <Avatar size={30} name={comment.author} imageUrl={comment.avatarImageUri} isUserPlaceholder />
-                <View style={styles.commentBody}>
-                  <Text style={styles.commentAuthor}>{comment.author}</Text>
-                  <Text preserveEmoji style={styles.commentText}>{comment.text}</Text>
-                </View>
+          {selectedTab === 'Artist' && <View style={styles.section}>
+            <Text style={styles.sectionTitle}>상세정보</Text>
+            <View style={styles.details}>
+              {GROUP_DETAILS.slice(0, 1).map((detail) => <View key={detail.label} style={styles.detailRow}>
+                <Text style={styles.detailLabel}>{detail.label}</Text>
+                <Text style={styles.detailValue}>{detail.value}</Text>
               </View>)}
-              <View style={styles.commentComposer}>
-                <TextInput style={styles.commentInput} value={commentDraft} onChangeText={setCommentDraft}
-                  placeholder="댓글을 입력하세요" placeholderTextColor={colors.textMuted} multiline accessibilityLabel="댓글 입력" />
-                <TouchableOpacity style={styles.commentSubmit} onPress={submitComment} disabled={!commentDraft.trim()}
-                  accessibilityRole="button" accessibilityLabel="댓글 등록" accessibilityState={{ disabled: !commentDraft.trim() }}>
-                  <Icon name="send" size={20} color={commentDraft.trim() ? colors.peachPrimary : colors.textMuted} />
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>데뷔곡</Text>
+                <TouchableOpacity style={styles.debutSong} onPress={() => openLink(DEBUT_RELEASE.url)}
+                  hitSlop={{ top: 11, bottom: 11 }}
+                  accessibilityRole="link" accessibilityLabel="유튜브에서 데뷔곡 보기">
+                  <Text style={styles.detailValue}>{DEBUT_RELEASE.title}</Text>
+                  <Icon name="link" size={styles.detailValue.fontSize * fontScale} color={colors.textPrimary} />
                 </TouchableOpacity>
               </View>
-            </View>}
-          </View>
-        </View>}
-      </ScrollView>
+              {GROUP_DETAILS.slice(1).map((detail) => <View key={detail.label} style={styles.detailRow}>
+                <Text style={styles.detailLabel}>{detail.label}</Text>
+                <Text style={styles.detailValue}>{detail.value}</Text>
+              </View>)}
+            </View>
+            <View style={styles.groupIntroduction}>
+              <Text style={styles.description}>
+                음악으로 마음을 전하는 17살 3인조 걸그룹, 피치걸스.
+                {'\n'}우정과 꿈을 나누며 함께 성장해요.
+              </Text>
+            </View>
+            <Text style={[styles.sectionTitle, styles.membersTitle]}>멤버</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.memberScroll}
+              contentContainerStyle={styles.members} accessibilityLabel="멤버 목록">
+              {characters.map((character) => (
+                <TouchableOpacity
+                  key={character.id}
+                  style={[styles.member, { width: memberSize }]}
+                  onPress={() => navigation.navigate('CharacterProfile', { characterId: character.id })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${character.name} 프로필 보기`}
+                >
+                  <Avatar
+                    size={memberSize}
+                    name={character.name}
+                    imageUrl={character.profileImageUrl}
+                    textColor={character.themeColor}
+                  />
+                  <Text style={styles.memberName}>{character.englishName ? `${character.name}(${character.englishName})` : character.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>}
+
+          {selectedTab === 'Video' && <View style={styles.section}>
+            <Text style={styles.sectionTitle}>영상</Text>
+            {CHANNEL_VIDEOS.map((video) => (
+              <TouchableOpacity
+                key={video.id}
+                style={styles.videoPreview}
+                onPress={() => openLink(`https://www.youtube.com/watch?v=${video.id}`)}
+                accessibilityRole="link"
+                accessibilityLabel={`${video.title} 영상 보기`}
+              >
+                <View style={styles.thumbnailWrap}>
+                  <Image source={{ uri: `https://i.ytimg.com/vi/${video.id}/maxresdefault.jpg` }} style={styles.thumbnail} resizeMode="cover" />
+                  <View style={styles.videoPlatform} pointerEvents="none">
+                    <SocialLogo brand="YouTube" />
+                  </View>
+                </View>
+                <Text style={styles.videoTitle} numberOfLines={2}>{video.title}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>}
+
+          {selectedTab === 'Media' && <View style={[styles.section, styles.mediaSection]}>
+            <View style={styles.socialLinks}>
+              {SOCIAL_LINKS.map((link) => (
+                <TouchableOpacity
+                  key={link.label}
+                  style={styles.socialButton}
+                  onPress={() => openLink(link.url)}
+                  accessibilityRole="link"
+                  accessibilityLabel={`${link.label} 열기`}
+                >
+                  <SocialLogo brand={link.label} size={28} />
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={[styles.sectionTitle, styles.postsTitle]}>게시글</Text>
+            <View style={styles.post}>
+              <View style={styles.postHeader}>
+                <Avatar size={42} name={WELCOME_POST.author} imageSource={GROUP_PHOTO} />
+                <View style={styles.authorDetails}>
+                  <Text style={styles.authorName}>{WELCOME_POST.author}</Text>
+                  <Text style={styles.authorLabel}>공식 채널</Text>
+                </View>
+              </View>
+              <Text style={styles.postTitle}>{WELCOME_POST.title}</Text>
+              <Text style={styles.postText}>{WELCOME_POST.body}</Text>
+              <TouchableOpacity style={styles.postImageFrame}
+                onPress={() => { Keyboard.dismiss(); setIsPostImageVisible(true); }}
+                activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="게시글 이미지 확대 보기">
+                <Image source={WELCOME_POST.image} style={styles.postImage} resizeMode="contain" accessibilityLabel="피치걸스 단체사진" />
+              </TouchableOpacity>
+              <View style={styles.postActions}>
+                <TouchableOpacity style={styles.postAction}
+                  onPress={() => setIsBookmarked((previous) => !previous)}
+                  accessibilityRole="button" accessibilityLabel="좋아요" accessibilityState={{ selected: isBookmarked }}>
+                  <Heart size={22} color={isBookmarked ? colors.peachPrimary : colors.textSecondary} fill={isBookmarked ? colors.peachPrimary : 'none'} />
+                  <Text style={styles.postActionText}>좋아요</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.postAction} onPress={() => setCommentsVisible((visible) => !visible)}
+                  accessibilityRole="button" accessibilityLabel="댓글" accessibilityState={{ expanded: commentsVisible }}>
+                  <Icon name="chat" size={20} color={commentsVisible ? colors.peachPrimary : colors.textSecondary} />
+                  <Text style={styles.postActionText}>댓글 {comments.length}</Text>
+                </TouchableOpacity>
+              </View>
+              {commentsVisible && <View style={styles.comments}>
+                {comments.length === 0 && <Text style={styles.emptyComments}>첫 번째 인사를 남겨주세요.</Text>}
+                {comments.map((comment) => <View key={comment.id} style={styles.comment}>
+                  <Avatar size={30} name={comment.author} imageUrl={comment.avatarImageUri} isUserPlaceholder />
+                  <View style={styles.commentBody}>
+                    <Text style={styles.commentAuthor}>{comment.author}</Text>
+                    <Text preserveEmoji style={styles.commentText}>{comment.text}</Text>
+                  </View>
+                </View>)}
+                <View style={styles.commentComposer}>
+                  <TextInput style={styles.commentInput} value={commentDraft} onChangeText={setCommentDraft}
+                    placeholder="댓글을 입력하세요" placeholderTextColor={colors.textMuted} multiline accessibilityLabel="댓글 입력" />
+                  <TouchableOpacity style={styles.commentSubmit} onPress={submitComment} disabled={!commentDraft.trim()}
+                    accessibilityRole="button" accessibilityLabel="댓글 등록" accessibilityState={{ disabled: !commentDraft.trim() }}>
+                    <Icon name="send" size={20} color={commentDraft.trim() ? colors.peachPrimary : colors.textMuted} />
+                  </TouchableOpacity>
+                </View>
+              </View>}
+            </View>
+          </View>}
+        </ScrollView>
+        {tabsPinned && <View style={styles.pinnedTabBar}>{tabBar}</View>}
+      </View>
       {isPostImageVisible && (
         <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
           onRequestClose={() => setIsPostImageVisible(false)}>
@@ -320,6 +342,8 @@ export const PeachGirlsScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
+  channelContent: { flex: 1 },
+  pinnedTabBar: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, elevation: 1 },
   content: { paddingBottom: 36 },
   hero: { height: 300, justifyContent: 'flex-end', backgroundColor: '#22242A' },
   heroImage: { width: '100%' },
