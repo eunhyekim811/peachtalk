@@ -31,7 +31,6 @@ export type RootStackParamList = {
   ChatRoomSettings: { characterId: CharacterId };
   Settings: undefined;
   ProfileEdit: undefined;
-  NotificationSettings: undefined;
   PaymentHistory: undefined;
   Notices: undefined;
   CustomerSupport: undefined;

@@ -309,7 +309,20 @@ async function main() {
   assert.equal(find(completedBubble, 'ReplyPendingIndicator'), undefined);
   const beforeSwitch = find(renderScreen(), 'FlatList').props.data.map(message => message.id);
   let actions = find(renderScreen(), 'AppHeader').props.rightActions;
-  assert.deepEqual(actions.map(action => action.icon), ['film', 'search', 'settings']);
+  assert.deepEqual(actions.map(action => action.icon), ['film', 'search', 'more-vertical']);
+  assert.equal(actions[2].accessibilityLabel, '채팅방 더보기');
+  const chatMenu = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(chatMenu.props.menuVisible, false);
+  actions[2].onPress();
+  const openedChatMenu = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(openedChatMenu.props.characterId, '12');
+  assert.equal(openedChatMenu.props.menuVisible, true);
+  assert.equal(openedChatMenu.children[0].props.label, '대사 음량');
+  assert.deepEqual(navigationCalls, []);
+  openedChatMenu.props.onCloseMenu();
+  assert.equal(find(renderScreen(), 'AppHeader').props.titleAccessory.props.menuVisible, false);
+  openedChatMenu.props.onOpenRoomSettings();
+  assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: '12' }]]);
   actions[0].onPress();
   preferences.textSize = '작게';
   assert.equal(find(renderScreen(), 'CinemaChatView').props.textScale, 0.9);
@@ -324,11 +337,18 @@ async function main() {
   find(renderScreen(), 'ChatSearchModal').props.onClose();
   actions[2].onPress();
   const cinemaBgm = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(cinemaBgm.type, chatMenu.type);
   assert.equal(cinemaBgm.props.characterId, '12');
+  assert.equal(cinemaBgm.props.characterCode, 'komi');
+  assert.equal(cinemaBgm.props.bgmAvailable, chatMenu.props.bgmAvailable);
+  assert.equal(cinemaBgm.children[0].props.label, '대사 음량');
   assert.equal(cinemaBgm.props.menuVisible, true);
   cinemaBgm.props.onCloseMenu();
   cinemaBgm.props.onOpenRoomSettings();
-  assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: '12' }]]);
+  assert.deepEqual(navigationCalls, [
+    ['ChatRoomSettings', { characterId: '12' }],
+    ['ChatRoomSettings', { characterId: '12' }],
+  ]);
   actions[0].onPress();
   assert.equal(savedModes.get('chat-view-mode:7:12'), 'chat');
   assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(message => message.id), beforeSwitch);

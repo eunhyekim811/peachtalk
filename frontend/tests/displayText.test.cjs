@@ -65,7 +65,7 @@ test('status bar backgrounds follow every screen and restore icon contrast on na
     Subscription: colors.membershipBackground, SubscriptionCheckout: colors.membershipBackground,
     CharacterProfile: '#05080D', CharacterChannel: colors.backgroundTertiary,
     ChatRoom: colors.backgroundSecondary, ChatRoomSettings: colors.backgroundSecondary,
-    Settings: colors.membershipBackground, NotificationSettings: colors.membershipBackground,
+    Settings: colors.membershipBackground,
     CustomerSupport: colors.membershipBackground, PaymentHistory: colors.white,
     ProfileEdit: colors.white, Notices: colors.membershipBackground, PrivacyPolicy: colors.white,
   };

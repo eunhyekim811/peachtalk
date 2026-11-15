@@ -94,9 +94,8 @@ export const ChatRoomSettingsScreen: React.FC = () => {
             style={styles.settingRow} labelStyle={styles.settingLabel} valueTextStyle={styles.settingValue}
             valueText={chatPreferences.textSize} onPress={changeTextSize}
             disabled={!chatPreferencesReady} borderBottom={false} />
-          <SettingsRow label="Enter 키로 전송"
+          <SettingsRow label={chatPreferences.enterToSend ? 'Enter 키로 전송' : 'Enter 키로 줄바꿈'}
             style={styles.settingRow} labelStyle={styles.settingLabel}
-            subLabel={chatPreferences.enterToSend ? 'Enter 키로 메시지를 전송합니다' : 'Enter 키로 줄을 바꿉니다'}
             hasSwitch switchValue={chatPreferences.enterToSend}
             onSwitchChange={(enterToSend) => updateChatPreferences({ enterToSend })}
             disabled={!chatPreferencesReady} borderBottom={false} />

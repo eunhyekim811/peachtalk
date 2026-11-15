@@ -23,7 +23,6 @@ import { SubscriptionCheckoutScreen } from '../screens/subscription/Subscription
 import { MoreScreen } from '../screens/more/MoreScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { ProfileEditScreen } from '../screens/profile/ProfileEditScreen';
-import { NotificationSettingsScreen } from '../screens/settings/NotificationSettingsScreen';
 import { PaymentHistoryScreen } from '../screens/more/PaymentHistoryScreen';
 import { NoticesScreen } from '../screens/more/NoticesScreen';
 import { CustomerSupportScreen } from '../screens/more/CustomerSupportScreen';
@@ -104,7 +103,6 @@ export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string 
             <Stack.Screen name="ChatRoomSettings" component={ChatRoomSettingsScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
             <Stack.Screen name="ProfileEdit" component={ProfileEditScreen} />
-            <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
             <Stack.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
             <Stack.Screen name="Notices" component={NoticesScreen} />
             <Stack.Screen name="CustomerSupport" component={CustomerSupportScreen} />

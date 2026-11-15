@@ -9,7 +9,8 @@ frontend/.env.example을 참고해 .env에 EXPO_PUBLIC_API_BASE_URL을 지정한
 - Android 에뮬레이터에서 같은 PC의 기본 backend: http://10.0.2.2:8080/api
 - 실제 휴대폰: 접근 가능한 backend PC의 LAN IP 또는 배포 HTTPS 주소. 휴대폰의 localhost는 PC가 아니다.
 - Expo/Metro 터널은 backend를 공개하지 않는다. 외부 네트워크에서 backend에 접근하려면 별도의 접근 가능한 주소가 필요하다.
-- 환경변수 변경 후 Expo를 재시작한다. 설정이 비어 있으면 API_NOT_CONFIGURED로 요청 전에 중단한다.
+- 로컬 BGM 시험은 `.env`에 `EXPO_PUBLIC_USE_LOCAL_BGM=true`를 지정한다. 개발 실행(`__DEV__`)에서 캐릭터 code에 대응하는 `assets/cinema/bgm/*.wav`를 재생한다. 등록된 개발용 파일이 없는 캐릭터는 서버 BGM을 사용한다. 설정이 false이거나 릴리스 빌드이면 서버 BGM을 사용한다.
+- 환경변수 변경 후 Expo를 재시작한다. API 주소가 비어 있으면 API_NOT_CONFIGURED로 요청 전에 중단한다.
 - EXPO_PUBLIC_*는 앱에 포함되므로 GMS·토스 시크릿 키와 DB 비밀번호를 넣지 않는다.
 - 새 카드 결제에는 EXPO_PUBLIC_TOSS_CLIENT_KEY(토스 "API 개별 연동 키", test_ck_)가 필요하다. 결제위젯 키(test_gck_)로는 카드 등록창이 열리지 않으며, backend TOSS_SECRET_KEY와 같은 상점의 키여야 한다. 비어 있으면 저장 카드 결제만 할 수 있다.
 
@@ -46,7 +47,7 @@ apiConfig.ts는 주소·인증 헤더·메모리 세션을 관리한다. apiClie
 | healthService.ts | 공개 헬스 체크 |
 | AppContext.tsx | 실제 로그인 결과 반영, 세션 종료 시 사용자별 화면 상태 제거. 로그인 뒤 푸시 토큰 등록, 로그아웃 직전 삭제 |
 | pushService.ts | FCM 기기 토큰 등록·갱신·삭제, 알림 탭 → 열 채팅방 기억(이동은 AppNavigator), 앱 사용 중 알림 배너. expo-notifications는 개발용 빌드에서만 불러온다 |
-| notificationSettingsService.ts | 알림 설정 조회·수정. NotificationSettingsScreen의 팬채팅 알림 토글 두 개에 연결(나머지 두 개는 목업) |
+| notificationSettingsService.ts | 알림 설정 조회·수정. 일시정지 전 두 설정을 계정별 기기 저장소에 보관하고 해제 시 복원한다. 일시정지 중 개별 토글은 비활성화한다. 야간 에티켓 시간은 서버 공통 규칙을 안내 |
 | proactiveRetry.ts (utils) | 409 CHAT_PROACTIVE_IN_PROGRESS면 기다렸다 같은 메시지로 자동 재전송 |
 
 가입은 생일과 두 필수 약관 동의를 받는다. 프로필에서 생일을 수정하지 않는다. 사진 삭제는 remove*Image 플래그로 요청하고, 기존 서버 URL을 기기 파일로 다시 업로드하지 않는다.
