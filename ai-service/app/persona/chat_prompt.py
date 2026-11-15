@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 
 from app.memory.schemas import MemoryContext
-from app.persona.conversation_rules import FALLBACK_RULE, SERVICE_RULES
+from app.persona.conversation_rules import OUTPUT_REWRITE_RULE, SERVICE_RULES
 from app.persona.chat_emotion import CHAT_OUTPUT_RULES
 from app.persona.schemas import ChatRequest
 
@@ -22,18 +22,12 @@ event_date와 event_time은 아래 서비스 시간대의 벽시계 값이다. �
 """
 
 
-def build_fallback_messages(body: ChatRequest, now: datetime) -> list[dict[str, str]]:
-    system = "\n\n".join([
-        SERVICE_RULES,
-        "[선택된 캐릭터 이름]\n" + body.persona.name,
-        "[자신의 전체 프로필]\n" + body.persona.profile,
-        f"[현재 시각]\n{now.isoformat(timespec='seconds')}, 서비스 시간대={now.tzinfo}",
-        CHAT_OUTPUT_RULES,
-    ])
-    return [
-        {"role": "system", "content": system},
-        {"role": "developer", "content": FALLBACK_RULE},
-    ]
+def build_rewrite_messages(base_messages: list[dict[str, str]], reason: str | None = None) -> list[dict[str, str]]:
+    """최초 요청을 보존하고 최신 검사 사유만 참고 데이터로 붙인다."""
+    messages = [dict(message) for message in base_messages]
+    guidance = OUTPUT_REWRITE_RULE + "\n" + json.dumps({"reason": reason}, ensure_ascii=False)
+    messages[0]["content"] += "\n\n" + guidance
+    return messages
 
 
 def build_chat_messages(body: ChatRequest, context: MemoryContext, now: datetime) -> list[dict[str, str]]:

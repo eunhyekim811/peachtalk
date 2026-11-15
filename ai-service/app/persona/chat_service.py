@@ -16,7 +16,7 @@ from app.memory import jobs, worker
 from app.memory.context import get_context
 from app.memory.schemas import ContextRequest
 from app.persona.anthropic_gms import AnthropicGmsReplyGenerator
-from app.persona.chat_prompt import build_chat_messages, build_fallback_messages
+from app.persona.chat_prompt import build_chat_messages, build_rewrite_messages
 from app.persona.chat_emotion import CHAT_ANSWER_SCHEMA, parse_chat_answer
 from app.persona.gms import GmsReplyGenerator
 from app.persona.gms_errors import ModelNotConfiguredError
@@ -92,7 +92,8 @@ async def _generate_chat(body, guardrail, generator, embedder, background_tasks)
         return _blocked("INPUT", checked)
     now = datetime.now(generator.settings.tz)
     job_id, context = await asyncio.to_thread(_register_and_lookup_owned, body, embedder, now)
-    messages = build_chat_messages(body, context, now)
+    base_messages = build_chat_messages(body, context, now)
+    messages = base_messages
     attempt = 0
     while True:
         attempt += 1
@@ -125,6 +126,6 @@ async def _generate_chat(body, guardrail, generator, embedder, background_tasks)
         checked = await asyncio.to_thread(_inspect, guardrail.check_output, answer.text, output=True)
         if not checked.blocked:
             break
-        messages = build_fallback_messages(body, now)
+        messages = build_rewrite_messages(base_messages, checked.reason)
     background_tasks.add_task(jobs.mark_queued_later, job_id)
     return AnswerResponse(answer=answer)
