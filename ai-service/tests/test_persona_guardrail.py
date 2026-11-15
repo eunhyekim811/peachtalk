@@ -152,7 +152,7 @@ def test_reported_normal_words_reach_gms_while_standalone_terms_block(conversati
 
 
 @pytest.mark.parametrize("replacement", ["new-topic", "운지"])
-def test_local_output_block_continues_until_a_checked_fallback_passes(conversation, capsys, replacement):
+def test_local_output_block_rewrites_with_original_input_until_passed(conversation, capsys, replacement):
     state = conversation
     state["replies"] = ["샥알", replacement, "next-reply"] if replacement == "new-topic" else ["샥알", replacement, "new-topic", "next-reply"]
     state["run"](["hello", "next", "/quit"], stream=True)
@@ -161,10 +161,10 @@ def test_local_output_block_continues_until_a_checked_fallback_passes(conversati
     assert ("inspect", "운지") not in state["events"]
     assert (("inspect", replacement) in state["events"]) is (replacement == "new-topic")
     fallback = state["payloads"][1]["input"]
-    assert [item["role"] for item in fallback] == ["system", "developer"]
-    assert "hello" not in json.dumps(fallback) and "샥알" not in json.dumps(fallback, ensure_ascii=False)
+    assert [item["role"] for item in fallback] == ["system", "user"]
+    assert "hello" in json.dumps(fallback) and "샥알" not in json.dumps(fallback, ensure_ascii=False)
     history = state["payloads"][-1]["input"][1:-1]
-    assert history == [{"role": "assistant", "content": "new-topic"}]
+    assert history == [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "new-topic"}]
     output = capsys.readouterr().out
     assert "샥알" not in output and "운지" not in output
     assert "부적절한 표현 또는 요청을 감지했습니다." not in output
@@ -187,7 +187,7 @@ def test_cleaning_input_and_reply_both_reach_context_inspection(conversation, ca
 
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("protocol", ["responses", "openai", "anthropic"])
-def test_output_block_immediately_starts_checked_initiative_without_block_notice(conversation, capsys, stream, protocol):
+def test_output_block_immediately_rewrites_same_request_without_block_notice(conversation, capsys, stream, protocol):
     state = conversation
     state["replies"] = ["BLOCKED_REPLY", "new-topic", "next-reply"]
     state["judge"] = lambda text: "Yes" if text == "BLOCKED_REPLY" else "No"
@@ -201,21 +201,21 @@ def test_output_block_immediately_starts_checked_initiative_without_block_notice
     assert len(state["payloads"]) == 3
     fallback_request = state["payloads"][1]
     fallback_text = json.dumps(fallback_request, ensure_ascii=False)
-    assert "새로운 일상 화제" in fallback_text
-    assert "first-input" not in fallback_text and "BLOCKED_REPLY" not in fallback_text
-    assert "모욕 표현으로 판정했습니다." not in fallback_text
+    assert "출력 재작성 지침" in fallback_text
+    assert "first-input" in fallback_text and "BLOCKED_REPLY" not in fallback_text
+    assert "모욕 표현으로 판정했습니다." in fallback_text
     next_request = state["payloads"][2]
     dialogue = next_request.get("input", next_request.get("messages"))
     assert {"role": "assistant", "content": "new-topic"} in dialogue
     assert dialogue[-1] == {"role": "user", "content": "next"}
-    assert "first-input" not in json.dumps(dialogue) and "BLOCKED_REPLY" not in json.dumps(dialogue)
+    assert "first-input" in json.dumps(dialogue) and "BLOCKED_REPLY" not in json.dumps(dialogue)
     output = capsys.readouterr().out
     assert "BLOCKED_REPLY" not in output
     assert "[출력 차단]" not in output and "[차단 사유]" not in output
     assert "[대체 선제발화]" not in output and "[가드레일 시간:" not in output
     assert "부적절한 표현 또는 요청을 감지했습니다." not in output
     assert "komi: new-topic" in output and "komi: next-reply" in output
-    assert "event=fallback" in output and "regenerations=1" in output
+    assert "event=user" in output and "regenerations=1" in output
     if protocol == "anthropic":
         assert "input=20, output=6" in output
 
@@ -226,12 +226,15 @@ def test_output_block_keeps_prior_history_but_adds_no_failed_messages(conversati
     state["judge"] = lambda text: "Yes" if text == "BLOCKED_REPLY" else "No"
     state["run"](["earlier", "first-input", "next", "/quit"])
     assert len(state["payloads"]) == 4
-    assert [message["role"] for message in state["payloads"][2]["input"]] == ["system", "developer"]
+    assert [message["role"] for message in state["payloads"][2]["input"]] == ["system", "user", "assistant", "user"]
     fallback_text = json.dumps(state["payloads"][2], ensure_ascii=False)
-    assert all(text not in fallback_text for text in ("earlier", "previous-reply", "first-input", "BLOCKED_REPLY"))
+    assert all(text in fallback_text for text in ("earlier", "previous-reply", "first-input"))
+    assert "BLOCKED_REPLY" not in fallback_text
     assert state["payloads"][3]["input"][1:] == [
         {"role": "user", "content": "earlier"},
-        {"role": "assistant", "content": "previous-reply\nnew-topic"},
+        {"role": "assistant", "content": "previous-reply"},
+        {"role": "user", "content": "first-input"},
+        {"role": "assistant", "content": "new-topic"},
         {"role": "user", "content": "next"},
     ]
 
@@ -333,7 +336,7 @@ def test_repeated_blocks_stay_silent_until_a_replacement_passes(conversation, ca
 
 
 @pytest.mark.parametrize("protocol", ["responses", "openai", "anthropic"])
-def test_repeated_replacements_use_fresh_context_and_only_the_passed_reply_enters_history(conversation, capsys, protocol):
+def test_repeated_rewrites_keep_context_and_only_the_passed_reply_enters_history(conversation, capsys, protocol):
     state = conversation
     state["replies"] = ["BLOCKED_REPLY", "BLOCKED_REPLACEMENT", "new-topic", "next-reply"]
     state["judge"] = lambda text: "Yes" if text.startswith("BLOCKED_") else "No"
@@ -341,11 +344,12 @@ def test_repeated_replacements_use_fresh_context_and_only_the_passed_reply_enter
     assert state["reads"] == [0, 3, 4]
     for payload in state["payloads"][1:3]:
         dialogue = payload.get("input", payload.get("messages"))
-        assert [message["role"] for message in dialogue] == (["system", "developer"] if protocol != "anthropic" else ["user"])
-        assert all(text not in json.dumps(payload) for text in ("first-input", "BLOCKED_REPLY", "BLOCKED_REPLACEMENT"))
+        assert [message["role"] for message in dialogue] == (["system", "user"] if protocol != "anthropic" else ["user"])
+        assert "first-input" in json.dumps(payload)
+        assert all(text not in json.dumps(payload) for text in ("BLOCKED_REPLY", "BLOCKED_REPLACEMENT"))
     dialogue = state["payloads"][3].get("input", state["payloads"][3].get("messages"))
     assert dialogue[-2:] == [{"role": "assistant", "content": "new-topic"}, {"role": "user", "content": "next"}]
-    assert "first-input" not in json.dumps(dialogue) and "BLOCKED_" not in json.dumps(dialogue)
+    assert "first-input" in json.dumps(dialogue) and "BLOCKED_" not in json.dumps(dialogue)
     output = capsys.readouterr().out
     assert "BLOCKED_" not in output and "komi: new-topic" in output and "komi: next-reply" in output
     assert "regenerations=2" in output
