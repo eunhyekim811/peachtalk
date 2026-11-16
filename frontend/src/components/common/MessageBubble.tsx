@@ -13,6 +13,7 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
 import { ReplyPendingIndicator } from '../chat/ReplyPendingIndicator';
+import { EventLinkButton, EventNoticeBadge } from '../chat/EventNotice';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 
@@ -93,6 +94,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   isVoicePlaying = false,
 }) => {
   const isAi = message.sender === 'ai';
+  // 관리자가 등록한 캐릭터 이벤트 공지 (419): 말풍선 위 공지 표시, 링크 버튼, 음성 버튼 없음
+  const event = isAi && !isPending ? message.event ?? null : null;
   const { width } = useWindowDimensions();
   // Both senders get the same text width, reserving avatar and timestamp space explicitly.
   const bubbleMaxWidth = Math.max(80, width - spacing.lg - spacing.sm - 42 - spacing.sm - 48);
@@ -134,6 +137,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             {character.name}
           </Text>
         )}
+        {event && <EventNoticeBadge />}
 
         <View style={styles.bubbleRow}>
           {/* 유저 메시지 타임스탬프 및 전송 실패 안내 (좌측) */}
@@ -165,6 +169,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               styles.bubble,
               { maxWidth: bubbleMaxWidth },
               isAi ? styles.bubbleAi : styles.bubbleUser,
+              event && styles.bubbleEvent,
               message.status === 'failed' && styles.bubbleFailed,
               isHighlighted && styles.bubbleHighlighted,
             ]}
@@ -182,6 +187,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             >
               {message.text}
             </Text>}
+            {/* 공지 링크는 말풍선 안 본문 아래에 둔다 (누르면 링크, 길게 누르면 말풍선 메뉴) */}
+            {event && <EventLinkButton event={event} />}
 
             {/* 음성 메시지 플레이어 슬롯 (AI 메시지일 때) */}
             {/* 정책 확정 전 임시 숨김. 확정 후 주석을 해제합니다.
@@ -224,7 +231,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           {/* AI 메시지 타임스탬프 (우측) */}
           {isAi && !isPending && (
             <View style={styles.aiMetaContainer}>
-              {showVoice && onPlayAudio && <VoiceButton message={message} isPlaying={isVoicePlaying} onPress={() => onPlayAudio(message)} />}
+              {/* 공지는 관리자 문구라 음성으로 만들지 않는다 (서버도 400) */}
+              {showVoice && onPlayAudio && !event && <VoiceButton message={message} isPlaying={isVoicePlaying} onPress={() => onPlayAudio(message)} />}
               <Text style={styles.timeText}>{timeText}</Text>
             </View>
           )}
@@ -292,6 +300,10 @@ const styles = StyleSheet.create({
     borderWidth: 0,
     borderColor: 'transparent',
     borderTopRightRadius: 24,
+  },
+  // 이벤트 공지 말풍선: 캐릭터 대화와 구분되게 분홍 테두리
+  bubbleEvent: {
+    borderColor: colors.peachBorder,
   },
   bubbleFailed: {
     borderColor: colors.error,

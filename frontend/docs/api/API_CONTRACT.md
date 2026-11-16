@@ -100,6 +100,7 @@ role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면
 - 음성(S15P31C109-315·328): `chatService.requestAudioUrl`이 VOICE-1을 부르고 generating이면 retryAfterMs마다 VOICE-2로 확인해 ready/failed를 돌려준다(최대 200초). ready면 VOICE-3 주소에 Authorization 헤더를 붙인 재생 소스를 함께 주며 `expo-audio`에 그대로 넘긴다. 처음 요청할 때만 오늘 음성 한도를 1회 쓰고, 다시 듣기는 한도를 쓰지 않는다. 오류: 400 `VOICE_NOT_SUPPORTED`, 403 `VOICE_PLAN_REQUIRED`(FREE), 429 `USAGE_LIMIT_EXCEEDED`, 503 `SERVICE_UNAVAILABLE`. 재생 시간(초)은 서버가 주지 않는다.
 - 일반 채팅의 음성 버튼은 말풍선 밖 우측 하단(시간 위) 아이콘이며 상태별로 모양이 다르다(MessageBubble `VoiceButton`). 시네마 모드 음성 버튼은 아직 숨김이다(313에서 정리).
 - emotion은 neutral/happy/shy/worried/surprised이며 실제 DTO의 추가 필드를 보존한다.
+- 캐릭터 이벤트 공지(S15P31C109-418·419): ChatMessage의 `event`는 관리자가 등록한 공지(음원·뮤직비디오 발매 등)면 `{ link: { url, label } | null }`, 일반 메시지는 `null`이다(필드가 없는 예전 서버도 null로 읽는다). 공지는 캐릭터 대화와 구분해 말풍선 위에 "이벤트 공지" 표시(바탕 없이 종 아이콘과 글씨만)와 분홍 테두리를 붙이고, 음성 버튼을 숨기며, `link`가 있으면 말풍선 안 본문 아래의 테두리 없는 연분홍 버튼을 눌러 `Linking.openURL`로 연다(`components/chat/EventNotice`). 시네마 모드도 화자 이름 옆 공지 표시·링크 버튼, 음성 버튼 없음. 링크는 `https://`이고 버튼 문구가 있을 때만 쓰며, 모양이 이상하면 링크만 빼고 공지 표시는 유지한다. 공지 본문은 관리자가 쓴 그대로 보여 준다(답변용 `assistantText` 정리를 하지 않는다). 공지 메시지에 음성을 요청하면 서버가 400 `VOICE_NOT_SUPPORTED`로 거절한다.
 - 전송 text는 최대 500자, clientMessageId는 필수·최대 100자다. 명시적 재시도에도 원래 clientMessageId와 본문을 재사용한다.
 - 전송·재시도 성공 시 userMessage·aiMessage를 모두 화면에 반영하고 임시 사용자 메시지 ID를 서버 ID로 즉시 교체한다. 이후 이력 조회 실패가 전송 성공 결과를 취소하지 않는다.
 - 채팅 목록은 GET /chats가 반환하는 최근 대화순과 대화방 목록을 따른다. 아직 열지 않은 캐릭터는 캐릭터 목록에서 대화를 시작할 수 있다.

@@ -203,6 +203,30 @@ test('search keeps newest order; context and history use distinct cursor and aft
   assert.equal(urls.length, before);
 });
 
+// 캐릭터 이벤트 공지 (S15P31C109-419). 공지는 관리자 문구 그대로, 링크는 https만, 이상한 링크는 빼고 공지는 유지
+test('messages read character event notices; link only when https and well-formed; text kept as written', async () => {
+  const withEvent = (id, event, extra = {}) => ({ ...message(id), event, ...extra });
+  const h = createServices(async () => response({ items: [
+    message('1'),
+    withEvent('2', { link: { url: 'https://example.com/mv', label: 'MV 보기' } }, { text: '새 MV {공개}!' }),
+    withEvent('3', { link: null }),
+    withEvent('4', { link: { url: 'http://example.com', label: '보기' } }),
+    withEvent('5', { link: { url: 'https://example.com', label: '  ' } }),
+    withEvent('6', null),
+    { ...message('7', 'user'), event: { link: null } },
+  ], nextCursor: null }));
+  const page = await h.load('src/services/chatService.ts').chatService.getMessagePage('42');
+  const events = Object.fromEntries(page.items.map(item => [item.id, item.event]));
+  assert.equal(events['1'], null);   // 예전 서버처럼 필드가 없으면 일반 메시지
+  assert.deepEqual(events['2'], { link: { url: 'https://example.com/mv', label: 'MV 보기' } });
+  assert.equal(page.items.find(item => item.id === '2').text, '새 MV {공개}!');
+  assert.deepEqual(events['3'], { link: null });
+  assert.deepEqual(events['4'], { link: null });
+  assert.deepEqual(events['5'], { link: null });
+  assert.equal(events['6'], null);
+  assert.equal(events['7'], null);   // 사용자 메시지는 공지가 아니다
+});
+
 test('chat list and open chat read hidden character name, photo and flag; older server defaults them', async () => {
   const session = (extra) => ({ characterId: '42', lastMessage: message('9'), unreadCount: 1,
     updatedAt: '2026-11-03T10:00:00+09:00', ...extra });
