@@ -24,10 +24,14 @@ PY
 chmod 600 "$private_dir"/*
 # No repository credentials cross SSH. Source and image identities are pinned.
 for mode in check deploy; do
+  set +e
   tar -C "$private_dir" -cf - . | ssh -o BatchMode=yes -o IdentitiesOnly=yes \
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$DEPLOY_KNOWN_HOSTS" \
     -i "$DEPLOY_KEY" "$DEPLOY_USER@k15c109.p.ssafy.io" "peachtalk-services-v2 $mode" \
     > ".ci-state/service-$mode.json"
+  status=$?
+  set -e
   cat ".ci-state/service-$mode.json"
+  if [[ "$status" -ne 0 ]]; then exit "$status"; fi
 done
 cp .ci-state/service-deploy.json .ci-state/service-result.json

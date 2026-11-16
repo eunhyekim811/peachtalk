@@ -153,12 +153,28 @@ def image_migrations(image):
         b.docker('rm', candidate)
 
 
-def require_compatibility(root, manifest, before, ai_before, pending, target_heads):
-    if not pending and target_heads == sorted(ai_before.splitlines()):
+def require_compatibility(root, manifest, before, ai_before, pending, target_heads, auto_context=None, bootstrap_sha=None):
+    if auto_context is None and not pending and target_heads == sorted(ai_before.splitlines()):
         return 'UNCHANGED_SCHEMA'
     # A successful empty test DB is insufficient: approval binds the exact
     # starting histories and candidate images tested with both application versions.
     path = root / 'approvals' / (manifest['source_sha'] + '.json')
+    if not path.is_file() and auto_context is not None:
+        from migration_compatibility import rehearse
+        fixture_root = root / 'compatibility'
+        fixture_root.mkdir(mode=0o700, exist_ok=True)
+        proof = rehearse(fixture_root, manifest, before, ai_before, pending, target_heads, **auto_context)
+        # Rehearsal must not approve a different release or a failed probe.
+        if (proof.get('result') != 'PASSED' or proof.get('images') != manifest['images']
+                or proof.get('old_images') != auto_context['old_images']
+                or not proof.get('old_and_new_requests_passed') or not proof.get('rollback_passed')
+                or proof.get('candidate_visibility_preserved') is not True
+                or proof.get('candidate_batch_visibility_preserved') is not True):
+            raise ValueError('Compatibility rehearsal did not produce valid evidence')
+        if b.history() != before or common.ai_revision() != ai_before:
+            raise ValueError('Production migration history changed during rehearsal')
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        atomic_json(path, proof)
     if not path.is_file():
         raise ValueError('MIGRATION_COMPATIBILITY_REQUIRED: review old/new compatibility before changing the live schema')
     proof = json.loads(path.read_text())
@@ -166,7 +182,36 @@ def require_compatibility(root, manifest, before, ai_before, pending, target_hea
                 'target_alembic': target_heads, 'old_and_new_requests_passed': True, 'rollback_passed': True}
     if any(proof.get(k) != v for k, v in expected.items()) or not proof.get('evidence'):
         raise ValueError('Migration compatibility approval does not match this release')
+    if proof.get('policy'):
+        if auto_context is None or proof.get('old_images') != auto_context['old_images']:
+            raise ValueError('Compatibility evidence refers to a different running release')
+        evidence = Path(proof['evidence'])
+        if not evidence.is_file() or hashlib.sha256(evidence.read_bytes()).hexdigest() != proof.get('evidence_sha256'):
+            raise ValueError('Compatibility evidence missing or changed')
+    if auto_context is not None:
+        if proof.get('candidate_visibility_preserved') is not True or proof.get('candidate_batch_visibility_preserved') is not True:
+            raise ValueError('Candidate must preserve character visibility in API and Batch')
+        if proof.get('rollback_capability_preserved') is not True:
+            if manifest['source_sha'] != bootstrap_sha:
+                raise ValueError('ROLLBACK_CAPABILITY_REQUIRED: first visibility release needs explicit fail-closed bootstrap policy')
+            return 'APPROVED_VISIBILITY_BOOTSTRAP_FAIL_CLOSED'
     return 'APPROVED_EXPAND_MIGRATION'
+
+
+def fail_closed(include, config, containers):
+    """Never reconnect a legacy API/Batch after first visibility cutover fails."""
+    errors=[]
+    try:
+        replace_include(include, b'server 127.0.0.1:1 down;\n')
+        b.run(*config['nginx'], '-t')
+        b.run(*config['nginx'], '-s', 'reload')
+    except Exception as error:
+        errors.append(type(error).__name__)
+    # Stop both generations even if nginx reload failed: no hidden-data exposure.
+    for container in dict.fromkeys(c for c in containers if c):
+        try: b.docker('stop','--time','120',container)
+        except Exception as error: errors.append(type(error).__name__)
+    if errors: raise RuntimeError('Fail-closed recovery needs operator inspection: '+','.join(errors))
 
 
 def deploy(manifest, mode, config):
@@ -200,7 +245,13 @@ def deploy(manifest, mode, config):
     migrations = image_migrations(images['backend'])
     pending = b.check_history(migrations, before)
     heads = migration_heads(images['ai'])
-    compatibility = require_compatibility(root, manifest, before, ai_before, pending, heads)
+    auto_context = None
+    if config.get('automatic_nullable_migrations') is True:
+        auto_context = dict(old_images={key: original[key]['Image'] for key in ('backend', 'ai', 'batch')},
+                            db_image=b.inspect(b.DB)['Image'],
+                            redis_image=b.inspect(config['compatibility_redis'])['Image'])
+    compatibility = require_compatibility(root, manifest, before, ai_before, pending, heads, auto_context,
+                                          config.get('visibility_bootstrap_source_sha'))
     slot = 'green' if state and state['slot'] == 'blue' else 'blue'
     port = config['ports'][slot]
     project = config['project_prefix'] + '-' + slot
@@ -278,6 +329,9 @@ def deploy(manifest, mode, config):
     consumers_changed = False
     switched = False
     maintenance_changed = False
+    exposure_possible = False
+    candidate_api = None
+    maintenance_id = None
     try:
         if any(b.inspect(names[n])['Id'] != c['Id'] for n, c in original.items()):
             raise ValueError('Running release changed after preflight')
@@ -303,7 +357,14 @@ def deploy(manifest, mode, config):
             raise ValueError('Alembic revision mismatch')
         if not b.healthy(local_health) or not ai_healthy(names['ai']):
             raise ValueError('Previous version incompatible after migration; refuse cutover')
-        switch(include, candidate_health, config['public_health'], config['nginx'])
+        # Persist the boundary before reload: even a crash or failed public-health
+        # check must never silently reconnect a version without visibility support.
+        exposure_possible = True
+        if compatibility == 'APPROVED_VISIBILITY_BOOTSTRAP_FAIL_CLOSED':
+            atomic_json(root/'visibility-cutover.json',dict(source_sha=manifest['source_sha'],
+                        images=images,release=str(release),legacy_rollback_allowed=False))
+        switch(include, candidate_health, config['public_health'], config['nginx'],
+               rollback_allowed=compatibility != 'APPROVED_VISIBILITY_BOOTSTRAP_FAIL_CLOSED')
         switched = True
         common.wait_until(lambda: 'worker process is shutting down' not in b.run('ps', '-eo', 'args'), 120)
         # Retire the old HTTP process before enabling its singleton schedules.
@@ -346,6 +407,16 @@ def deploy(manifest, mode, config):
     except BaseException as error:
         evidence.update(result='DEPLOY_FAILED', release=str(release), error_type=type(error).__name__,
                         error=str(error))
+        if compatibility == 'APPROVED_VISIBILITY_BOOTSTRAP_FAIL_CLOSED' and exposure_possible:
+            try:
+                fail_closed(include,config,[names['backend'],candidate_api,names['batch'],
+                                           old_maintenance['Id'] if old_maintenance else None,maintenance_id])
+                evidence['rollback']='LEGACY_ROLLBACK_BLOCKED_SERVICE_CLOSED'
+            except BaseException:
+                evidence['rollback']='FAIL_CLOSED_MANUAL_INSPECTION_REQUIRED'
+            common.save(release/'result.json',evidence)
+            # Keep pending.json: recovery is deliberate, never a silent old-version restart.
+            raise RuntimeError(f'Cutover failed; {evidence["rollback"]}; private evidence {release}') from None
         try:
             # Never restore a production DB automatically. Compatibility approval
             # covers application rollback against the expanded schema.

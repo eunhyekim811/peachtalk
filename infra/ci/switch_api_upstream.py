@@ -25,7 +25,7 @@ def replace_include(path, content):
         temporary.unlink(missing_ok=True)
 
 
-def switch(include, candidate_health, public_health, nginx):
+def switch(include, candidate_health, public_health, nginx, rollback_allowed=True):
     candidate = urlsplit(candidate_health)
     if candidate.scheme != "http" or candidate.hostname != "127.0.0.1" or candidate.port is None:
         raise ValueError("Candidate must use an explicit loopback HTTP port")
@@ -38,9 +38,10 @@ def switch(include, candidate_health, public_health, nginx):
         subprocess.run([*nginx, "-s", "reload"], check=True)
         check_health(public_health)
     except Exception:
-        replace_include(include, previous)
-        subprocess.run([*nginx, "-t"], check=True)
-        subprocess.run([*nginx, "-s", "reload"], check=True)
+        if rollback_allowed:
+            replace_include(include, previous)
+            subprocess.run([*nginx, "-t"], check=True)
+            subprocess.run([*nginx, "-s", "reload"], check=True)
         raise
 
 
