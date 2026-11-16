@@ -1,4 +1,4 @@
-import { PictureOutlined } from '@ant-design/icons'
+import { IdcardOutlined, PictureOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Form, Spin, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -8,6 +8,7 @@ import { ApiError } from '../api/client'
 import { formatDateTime } from '../format'
 import { CharacterFields } from './CharacterFields'
 import { CharacterImagesDrawer } from './CharacterImagesDrawer'
+import { CharacterPhotocardsDrawer } from './CharacterPhotocardsDrawer'
 
 // 폼이 다루는 값. 서버의 null(없음)은 폼에서 빈 문자열로 다루고, 저장할 때 빈 문자열을 보내면 서버가 지운다
 type CharacterForm = Required<CharacterUpdate>
@@ -58,6 +59,7 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [imagesOpen, setImagesOpen] = useState(false)
+  const [photocardsOpen, setPhotocardsOpen] = useState(false)
 
   // 사진 서랍에서 서버에 반영된 사진을 받아 둔다. 대표 사진은 갤러리 1순위 (360)
   const applyImages = (images: CharacterImages) => {
@@ -96,6 +98,9 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
         <Button icon={<PictureOutlined />} onClick={() => setImagesOpen(true)} style={{ marginLeft: 'auto' }}>
           사진 관리
         </Button>
+        <Button icon={<IdcardOutlined />} onClick={() => setPhotocardsOpen(true)}>
+          포토카드
+        </Button>
         {/* 저장 버튼을 제목 줄에 둬서 높이를 줄였다. 폼 밖에 있으므로 form.submit()으로 보낸다 (363) */}
         <Button type="primary" loading={saving} onClick={() => form.submit()}>
           저장
@@ -109,6 +114,13 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
         images={{ galleryImages: character.galleryImages, backgroundImage: character.backgroundImage }}
         onClose={() => setImagesOpen(false)}
         onChange={applyImages}
+      />
+
+      <CharacterPhotocardsDrawer
+        characterId={character.id}
+        characterName={character.name}
+        open={photocardsOpen}
+        onClose={() => setPhotocardsOpen(false)}
       />
 
       {saveError && <Alert type="error" showIcon title={saveError} />}

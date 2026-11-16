@@ -268,7 +268,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 ## 포토카드
 
-회원이 한 캐릭터와 대화를 50번 할 때마다 그 캐릭터의 포토카드 1장을 얻는다 (에픽 S15P31C109-378). 획득 판정(379)과 사진첩 조회(380)가 있고, 관리자 등록과 확률 설정(381)은 아직 없다.
+회원이 한 캐릭터와 대화를 50번 할 때마다 그 캐릭터의 포토카드 1장을 얻는다 (에픽 S15P31C109-378). 획득 판정(379), 사진첩 조회(380), 관리자 등록·등급 지정·확률 설정(381)이 있다.
 
 **테이블** (V22)
 
@@ -295,7 +295,22 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - `GET /api/photocards/me`: 로그인한 회원이 얻은 카드를 최근에 얻은 순서로 준다. `?characterId=3`을 붙이면 그 캐릭터의 카드만 준다. 응답은 배열이고 한 장은 `{ id, characterId, gradeCode, gradeName, imageUrl, acquiredAt }`이다 (`id`·`characterId`는 문자열).
 - 이미지: `imageUrl`은 이미지 조회 API(`GET /api/images/photocards/...`) 주소다. `PhotocardImageAccessPolicy`가 그 카드를 얻은 회원에게만 열어 주고, 얻지 못한 카드·없는 카드는 404다. 키는 `photocards/`로 시작해야 한다(서버의 Spring에는 `photocards/*` 권한이 필요하다).
 - 메시지 전송 응답(`POST /api/chats/{characterId}/messages`)에 `acquiredPhotocard`가 추가됐다. 이번 답변으로 카드를 얻었으면 위와 같은 한 장, 아니면 `null`이다. 이미 답변이 끝난 재시도에는 다시 담지 않는다.
-- 관리자는 아직 포토카드 이미지를 볼 수 없다(본인이 얻은 카드만 열린다). 관리자 화면에서 보는 길은 381에서 정한다.
+- 관리자는 등록된 포토카드 이미지를 모두 볼 수 있다(381). 역할은 토큰이 아니라 DB에서 다시 읽고, 지워진 카드는 관리자도 볼 수 없다.
+
+**관리자 포토카드 관리** (S15P31C109-381. 코드는 `admin` 패키지, 화면은 관리자 웹 캐릭터 수정 화면의 "포토카드" 서랍)
+
+| API | 설명 |
+| --- | --- |
+| `GET /api/admin/characters/{id}/photocards` | 캐릭터의 포토카드(`photocards`: 높은 등급 먼저, 얻은 회원 수 `ownerCount` 포함)와 등급 확률(`gradeRates`: 모든 등급, 정하지 않았으면 `ratePercent`가 null, 등급별 카드 수 `cardCount`) |
+| `POST /api/admin/characters/{id}/photocards` | 포토카드 등록. multipart `image`(jpg·png 5MB 이하) + `gradeCode`. 201. 이미지는 `photocards/{캐릭터ID}/{UUID}.{png\|jpg}` 키로 저장한다 |
+| `PUT /api/admin/characters/{id}/photocard-rates` | 등급 확률 저장. `{ rates: [{ gradeCode, ratePercent }] }`. 모든 등급을 한 번씩, 각각 0~100(소수 둘째 자리까지), 합이 정확히 100이어야 한다. 아니면 400 `VALIDATION_FAILED` |
+| `PATCH /api/admin/photocards/{photocardId}` | 등급 변경. `{ gradeCode }`. 이미 얻은 회원의 사진첩에도 바뀐 등급으로 보인다 |
+| `DELETE /api/admin/photocards/{photocardId}` | 삭제. 204. 한 명이라도 얻은 카드는 409 `PHOTOCARD_ALREADY_OWNED` (회원 사진첩에서 사라지지 않게) |
+
+- 등록·등급 변경·확률 저장은 바로 반영된다. 다음 50번째 대화의 뽑기부터 쓰인다.
+- 확률을 한 번도 저장하지 않은 캐릭터는 카드가 지급되지 않는다. 0%로 둔 등급은 뽑히지 않는다.
+- 파일 정리는 캐릭터 사진과 같다: 등록이 롤백되면 방금 올린 파일을 지우고, 삭제는 DB 커밋 뒤에 파일을 지운다.
+- 서버의 Spring에는 S3 `photocards/*` 권한(올리기·읽기·지우기)이 필요하다.
 
 ## 비밀번호 재설정
 
