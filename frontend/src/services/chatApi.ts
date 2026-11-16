@@ -5,8 +5,21 @@ import { ApiError, apiRequest, requestUrl } from './apiClient';
 import { getAccessToken } from './apiConfig';
 import { cursor, id, invalidResponse, record, string } from './apiValidation';
 import { assistantText } from '../utils/assistantText';
+import type { Photocard } from '../types/photocard';
+import { parsePhotocard } from './photocardService';
 
 const roomPath = (characterId: string) => `/chats/${id(characterId)}`;
+
+// 메시지 전송 응답의 acquiredPhotocard (S15P31C109-380·382). 없거나 null이면 얻지 못한 것
+// 카드 모양이 이상해도 대화는 정상으로 처리한다 (알림만 생략. 카드는 사진첩에서 볼 수 있다)
+function parseAcquiredPhotocard(value: unknown): Photocard | null {
+  if (value == null) return null;
+  try {
+    return parsePhotocard(value);
+  } catch {
+    return null;
+  }
+}
 
 // 답변 음성 상태 (S15P31C109-328). 서버 VOICE-2와 같은 네 값이다. 사용자 메시지는 항상 none
 const VOICE_STATES: readonly VoiceAudioState[] = ['none', 'generating', 'ready', 'failed'];
@@ -108,7 +121,8 @@ export const chatApi = {
     const quota = data.remainingQuota;
     if (quota !== undefined && quota !== null && !(typeof quota === 'number' && Number.isSafeInteger(quota) && quota >= 0)) return invalidResponse();
     const result = { clientMessageId: string(data.clientMessageId), userMessage: parseMessage(data.userMessage), aiMessage: parseMessage(data.aiMessage),
-      remainingQuota: typeof quota === 'number' ? quota : null };
+      remainingQuota: typeof quota === 'number' ? quota : null,
+      acquiredPhotocard: parseAcquiredPhotocard(data.acquiredPhotocard) };
     if (result.clientMessageId !== payload.clientMessageId || result.userMessage.sender !== 'user' || result.aiMessage.sender !== 'ai'
       || result.userMessage.characterId !== payload.characterId || result.aiMessage.characterId !== payload.characterId) return invalidResponse();
     return result;

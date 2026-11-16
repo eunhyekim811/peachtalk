@@ -28,6 +28,8 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { MessageBubble } from '../../components/common/MessageBubble';
 import { SlideDownNotice } from '../../components/common/SlideDownNotice';
+import { PhotocardDialog } from '../../components/common/PhotocardDialog';
+import type { Photocard } from '../../types/photocard';
 import { ChatInput } from '../../components/common/ChatInput';
 import { Icon } from '../../components/common/Icon';
 import { CinemaBgmButton, useSavedVolume, VolumeSlider } from '../../components/chat/CinemaBgmButton';
@@ -96,6 +98,8 @@ const ChatRoomContent: React.FC = () => {
   };
   const [showSendNotice, setShowSendNotice] = useState(false);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  // 방금 얻은 포토카드. 값이 있으면 획득 알림 창을 띄운다 (S15P31C109-382)
+  const [acquiredPhotocard, setAcquiredPhotocard] = useState<Photocard | null>(null);
   const viewModeKey = `chat-view-mode:${user.id}:${character.id}`;
   const [roomViewMode, setRoomViewMode] = useState<{ key: string; mode: ChatViewMode }>();
   const viewMode = roomViewMode?.key === viewModeKey ? roomViewMode.mode : 'chat';
@@ -299,8 +303,9 @@ const ChatRoomContent: React.FC = () => {
     if (!sendLock.current) void refreshMessages();
   };
 
-  const showSentReply = ({ clientMessageId, userMessage, aiMessage, remainingQuota }: SendMessageResult) => {
+  const showSentReply = ({ clientMessageId, userMessage, aiMessage, remainingQuota, acquiredPhotocard: acquired }: SendMessageResult) => {
     if (typeof remainingQuota === 'number') applyRemaining(remainingQuota);
+    if (acquired) setAcquiredPhotocard(acquired);
     // Both confirmed messages keep their optimistic row keys while taking server IDs.
     replyRowKeys.current.set(userMessage.id, clientMessageId);
     replyRowKeys.current.set(aiMessage.id, `pending-${clientMessageId}`);
@@ -735,6 +740,17 @@ const ChatRoomContent: React.FC = () => {
         characterId={character.id}
         onSelect={selectSearchResult}
         onClose={() => setIsSearchVisible(false)}
+      />
+
+      {/* 대화 50번마다 받는 포토카드 획득 알림 (S15P31C109-382) */}
+      <PhotocardDialog
+        card={acquiredPhotocard}
+        title="포토카드를 얻었어요!"
+        onClose={() => setAcquiredPhotocard(null)}
+        onOpenAlbum={() => {
+          setAcquiredPhotocard(null);
+          navigation.navigate('PhotocardAlbum');
+        }}
       />
 
     </KeyboardScreen>
