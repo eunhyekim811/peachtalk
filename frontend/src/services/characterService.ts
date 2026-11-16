@@ -78,6 +78,7 @@ const parseCharacter = (value: unknown): Character => {
   return {
     id: data.id as string,
     code: typeof data.code === 'string' ? data.code : undefined,
+    groupCode: typeof data.groupCode === 'string' && data.groupCode ? data.groupCode : undefined,
     name: data.name as string,
     englishName: data.englishName as string,
     role: typeof data.role === 'string' ? data.role : '',

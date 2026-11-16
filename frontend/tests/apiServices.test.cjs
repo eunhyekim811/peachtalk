@@ -203,6 +203,28 @@ test('search keeps newest order; context and history use distinct cursor and aft
   assert.equal(urls.length, before);
 });
 
+test('chat list and open chat read hidden character name, photo and flag; older server defaults them', async () => {
+  const session = (extra) => ({ characterId: '42', lastMessage: message('9'), unreadCount: 1,
+    updatedAt: '2026-11-03T10:00:00+09:00', ...extra });
+  let body = [
+    session({ characterName: '루미', characterProfileImageUrl: 'https://api.example.test/api/images/characters/42/gallery/a.png', characterHidden: true }),
+    session({ characterId: '43', characterName: '코미', characterProfileImageUrl: null, characterHidden: false }),
+    session({ characterId: '44' }),
+  ];
+  const h = createServices(async (url, options) => response(options?.method === 'POST' ? body[0] : body));
+  const chat = h.load('src/services/chatService.ts').chatService;
+  const [hidden, visible, older] = await chat.getChats();
+  assert.deepEqual([hidden.characterName, hidden.characterHidden], ['루미', true]);
+  assert.equal(hidden.characterProfileImageUrl, 'https://api.example.test/api/images/characters/42/gallery/a.png');
+  assert.deepEqual([visible.characterName, visible.characterProfileImageUrl, visible.characterHidden], ['코미', null, false]);
+  assert.deepEqual([older.characterName, older.characterProfileImageUrl, older.characterHidden], [null, null, false]);
+  assert.equal((await chat.openChat('42')).characterHidden, true);
+  for (const broken of [{ characterHidden: 'true' }, { characterName: 7 }, { characterProfileImageUrl: 'javascript:alert(1)' }]) {
+    body = [session(broken)];
+    await assert.rejects(chat.getChats(), error => error.code === 'INVALID_RESPONSE');
+  }
+});
+
 test('send request preserves clientMessageId, returns both server messages and retains AI emotion', async () => {
   const h = createServices(async (url, options) => {
     assert.ok(url.endsWith('/chats/42/messages'));

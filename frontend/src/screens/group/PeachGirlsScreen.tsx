@@ -17,6 +17,7 @@ import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme/colors';
 import { fontSize } from '../../theme/typography';
 import { showNotice } from '../../state/noticeStore';
+import { isGroupMember, PEACH_GIRLS_GROUP_CODE } from '../../content/groupChannels';
 
 const SOCIAL_LINKS = [
   { label: 'YouTube', url: 'https://youtube.com/@peach_girls?si=1sHGXSREb-FbnSJd' },
@@ -213,7 +214,8 @@ export const PeachGirlsScreen: React.FC = () => {
             <Text style={[styles.sectionTitle, styles.membersTitle]}>멤버</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.memberScroll}
               contentContainerStyle={styles.members} accessibilityLabel="멤버 목록">
-              {characters.map((character) => (
+              {/* 피치걸스 그룹 캐릭터만. 관리자가 새로 등록한 다른 그룹 캐릭터는 멤버로 보이지 않는다 */}
+              {characters.filter((character) => isGroupMember(character, PEACH_GIRLS_GROUP_CODE)).map((character) => (
                 <TouchableOpacity
                   key={character.id}
                   style={[styles.member, { width: memberSize }]}

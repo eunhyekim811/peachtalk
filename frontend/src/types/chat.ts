@@ -29,6 +29,11 @@ export interface ChatMessage {
 
 export interface ChatSession {
   characterId: CharacterId;
+  // 관리자가 숨긴 캐릭터는 캐릭터 목록(/characters)에서 빠지므로, 대화 목록이 이름·사진을 함께 준다 (S15P31C109-404·405)
+  // 숨김 기능이 없는 서버는 세 값을 보내지 않는다 → 이름·사진 null, 숨김 false로 읽는다
+  characterName: string | null;
+  characterProfileImageUrl: string | null;  // 대표 사진(갤러리 1순위). 없으면 null
+  characterHidden: boolean;                 // true면 기존 대화는 읽기만 되고 새로 보낼 수 없다
   lastMessage?: ChatMessage;
   unreadCount: number;
   updatedAt: string;

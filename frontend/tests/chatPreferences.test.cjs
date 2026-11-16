@@ -178,6 +178,7 @@ test('chat settings controls update shared preferences and are absent from envir
   const patches = [];
   const shared = { textSize: '보통', enterToSend: false };
   let ready = true;
+  let routeCharacterId = '42';
   let notificationState = { ready: true, loading: false, settings: { pushEnabled: true, proactiveEnabled: true } };
   const notificationPatches = [];
   let notificationRetries = 0;
@@ -188,12 +189,14 @@ test('chat settings controls update shared preferences and are absent from envir
       Modal: 'Modal', Pressable: 'Pressable', Keyboard: { dismiss() {} }, StyleSheet: { create: styles => styles } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 0 }) },
     '../../state/AppContext': { useApp: () => ({ logout() {}, user: { id: '7' }, chatPreferences: shared, chatPreferencesReady: ready,
-      characters: [{ id: '42', name: '코미' }], chatRoomSettings: { '42': { roomName: '코미와의 대화방' } },
+      characters: [{ id: '42', name: '코미' }], findCharacter: id => (id === '42' ? { id: '42', name: '코미' } : undefined),
+      chatRoomSettings: { '42': { roomName: '코미와의 대화방' } },
       updateChatRoomSettings() {}, leaveChatRoom() {},
       updateChatPreferences: patch => { patches.push(patch); Object.assign(shared, patch); } }) },
     '../../navigation/NavigationContext': { useNavigation: () => ({ goBack() {}, navigate() {} }),
-      useRoute: () => ({ params: { characterId: '42' } }) },
+      useRoute: () => ({ params: { characterId: routeCharacterId } }) },
     'expo-image-picker': {}, 'expo-file-system': {},
+    '../../components/common/FeedbackStates': { ErrorState: 'ErrorState' },
     '../../components/chat/BackgroundColorPicker': { BackgroundColorPicker: 'BackgroundColorPicker' },
     '../../services/authService': { authService: {} },
     '../../services/apiConfig': { REGISTRATION_TERMS: [] },
@@ -307,4 +310,9 @@ test('chat settings controls update shared preferences and are absent from envir
   assert.equal(nodes(SettingsScreen()).some(node => node.props.label === '배터리 사용량 최적화 제외'), false);
   assert.equal(nodes(SettingsScreen()).some(node => node.props.title === '메시지 수신 관리'), false);
   assert.equal(JSON.stringify(SettingsScreen()).includes('PeachTalk Mobile Framework'), false);
+  // 모르는 캐릭터의 대화방 설정은 다른 캐릭터의 설정 대신 안내만 보여 준다 (405)
+  routeCharacterId = '99';
+  const missing = nodes(ChatRoomSettingsScreen());
+  assert.equal(missing.find(node => node.type === 'ErrorState').props.message, '채팅방 설정을 열 수 없어요.');
+  assert.equal(missing.some(node => node.props.label === '배경 설정'), false);
 });

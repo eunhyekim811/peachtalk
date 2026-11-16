@@ -111,9 +111,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         <TouchableOpacity
           style={styles.avatarWrapper}
           onPress={onProfilePress}
+          // 프로필을 열 수 없는 캐릭터(숨긴 캐릭터, 405)는 누를 수 없는 사진으로 둔다
+          disabled={!onProfilePress}
           activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel={`${character.name} 프로필 보기`}
+          accessibilityRole={onProfilePress ? 'button' : 'image'}
+          accessibilityLabel={onProfilePress ? `${character.name} 프로필 보기` : `${character.name} 사진`}
         >
           <Avatar
             size={42}

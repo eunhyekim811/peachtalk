@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const ts = require('typescript');
+const { createServices } = require('./helpers/loadServices.cjs');
 
 function groupChannel(width = 390, fontScale = 1, characters = [
   { id: '42', name: '코미', englishName: 'KOMI', themeColor: '#F6C6D9', profileImageUrl: 'https://example.test/komi.png' },
@@ -51,6 +52,7 @@ function groupChannel(width = 390, fontScale = 1, characters = [
     if (name.endsWith('/colors')) return { colors: { peachPrimary: '#F45B98', white: '#FFFFFF' } };
     if (name.endsWith('/typography')) return { fontSize: { title: 18 } };
     if (name.endsWith('/noticeStore')) return { showNotice() {} };
+    if (name.endsWith('/groupChannels')) return createServices().load('src/content/groupChannels.ts');
     if (name.endsWith('peachtalk-welcome.png')) return 'welcome-photo';
     if (name.endsWith('peach-girls-logo.png')) return 'group-logo';
     if (name.endsWith('platforms/bugs.png')) return 'bugs-logo';
@@ -230,6 +232,14 @@ test('member lists stay on one horizontally scrollable row as the group grows', 
       }
     }
   }
+});
+
+test('member list shows only peach girls group characters, or everyone when the server sends no group', () => {
+  const member = (id, groupCode) => ({ id, name: `멤버${id}`, englishName: '', themeColor: '#F6C6D9', groupCode });
+  const ids = characters => groupChannel(390, 1, characters)
+    .find(node => node.props.accessibilityLabel === '멤버 목록').children.flat().map(button => button.props.key);
+  assert.deepEqual(ids([member('1', 'peachgirls'), member('2', 'other-ip'), member('3', 'peachgirls')]), ['1', '3']);
+  assert.deepEqual(ids([member('1'), member('2')]), ['1', '2']);
 });
 
 test('five logo-only media links share one row across screen widths and font settings', () => {
