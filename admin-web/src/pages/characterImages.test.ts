@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CharacterImage } from '../api/characters'
-import { checkFile, isChanged, MAX_FILE_BYTES, moveImage } from './characterImages'
+import { checkFile, isChanged, MAX_FILE_BYTES, moveImage, uploadPendingImages } from './characterImages'
+import type { PendingImage } from './characterImages'
 
 function gallery(id: number): CharacterImage {
   return { id, type: 'GALLERY', imageUrl: `/api/images/characters/1/gallery/${id}.png`, sortOrder: id }
@@ -34,6 +35,44 @@ describe('isChanged', () => {
     expect(isChanged(saved, { galleryImages: [gallery(2), gallery(1)], backgroundImage: background })).toBe(true)
     expect(isChanged(saved, { galleryImages: [gallery(1)], backgroundImage: background })).toBe(true)
     expect(isChanged(saved, { galleryImages: [gallery(1), gallery(2)], backgroundImage: null })).toBe(true)
+  })
+})
+
+describe('uploadPendingImages', () => {
+  const pending = (name: string): PendingImage => ({
+    key: name,
+    file: new File([new Uint8Array(1)], name, { type: 'image/png' }),
+    previewUrl: `blob:${name}`,
+  })
+
+  it('갤러리를 고른 순서대로 올리고 배경은 마지막에 올린다', async () => {
+    const calls: string[] = []
+    const failed = await uploadPendingImages(
+      { gallery: [pending('a'), pending('b')], background: pending('bg') },
+      async (type, file) => {
+        calls.push(`${type}:${file.name}`)
+      },
+    )
+    expect(failed).toBe(0)
+    expect(calls).toEqual(['GALLERY:a', 'GALLERY:b', 'BACKGROUND:bg'])
+  })
+
+  it('한 장이 실패해도 나머지를 올리고 실패한 장수를 돌려준다', async () => {
+    const calls: string[] = []
+    const failed = await uploadPendingImages({ gallery: [pending('a'), pending('b')], background: null }, async (_, file) => {
+      calls.push(file.name)
+      if (file.name === 'a') {
+        throw new Error('fail')
+      }
+    })
+    expect(failed).toBe(1)
+    expect(calls).toEqual(['a', 'b'])
+  })
+
+  it('고른 사진이 없으면 아무것도 올리지 않는다', async () => {
+    let called = false
+    expect(await uploadPendingImages({ gallery: [], background: null }, async () => { called = true })).toBe(0)
+    expect(called).toBe(false)
   })
 })
 
