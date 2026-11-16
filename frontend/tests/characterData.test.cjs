@@ -394,7 +394,7 @@ function authImageHook(headers) {
   };
   return { module: { useAuthImageSource }, calls };
 }
-// Avatar는 서버 주소 이미지를 expo-image로 그린다 (Expo Go Android의 RN Image는 headers를 싣지 않음)
+// Avatar와 CharacterImage는 서버 주소 이미지를 expo-image로 그린다.
 const expoImage = { Image: 'RemoteImage' };
 
 test('remote portraits and user avatars show fallbacks on failure and recover when their source changes', () => {
@@ -410,7 +410,7 @@ test('remote portraits and user avatars show fallbacks on failure and recover wh
       '../../assets/characterImages': { characterImages: { [character.id]: 101, 'replacement-id': 102 } },
     })[name];
     const props = (data) => name === 'CharacterImage' ? { character: data } : { name: data.name, imageUrl: data.profileImageUrl, textColor: data.themeColor };
-    const image = name === 'Avatar' ? 'RemoteImage' : 'Image';
+    const image = 'RemoteImage';
     let tree = render(component, props(character));
     assert.equal(find(tree, image).props.source.uri, character.profileImageUrl);
     find(tree, image).props.onError();
@@ -448,15 +448,17 @@ test('user avatars pass the authenticated image source through and keep local so
 
 test('profile photos use the supplied local fallback when a server image is missing or fails', () => {
   const { React, render } = hooks();
+  const hook = authImageHook({ Authorization: 'Bearer test-access' });
   const { CharacterImage } = load('src/components/common/CharacterImage.tsx', {
     react: React, 'react-native': native, '../../theme/colors': { colors }, './AppText': { Text: native.Text },
+    'expo-image': expoImage, '../../state/useAuthImageSource': hook.module,
   });
   const props = { character: { ...character, profileImageUrl: null }, fallbackSource: 101 };
   assert.equal(find(render(CharacterImage, props), 'Image').props.source, 101);
   props.character = character;
   let tree = render(CharacterImage, props);
-  assert.deepEqual(find(tree, 'Image').props.source, { uri: character.profileImageUrl });
-  find(tree, 'Image').props.onError();
+  assert.deepEqual(find(tree, 'RemoteImage').props.source, { uri: character.profileImageUrl, headers: { Authorization: 'Bearer test-access' } });
+  find(tree, 'RemoteImage').props.onError();
   tree = render(CharacterImage, props);
   assert.equal(find(tree, 'Image').props.source, 101);
   find(tree, 'Image').props.onError();
@@ -465,7 +467,7 @@ test('profile photos use the supplied local fallback when a server image is miss
   props.fallbackSource = 102;
   assert.equal(find(render(CharacterImage, props), 'Image').props.source, 102);
   props.character = { ...character, profileImageUrl: 'https://images.example.test/replacement.png' };
-  assert.deepEqual(find(render(CharacterImage, props), 'Image').props.source, { uri: props.character.profileImageUrl });
+  assert.equal(find(render(CharacterImage, props), 'RemoteImage').props.source.uri, props.character.profileImageUrl);
 });
 
 test('Context creates settings for new IDs and ignores an older response after refresh', async () => {
@@ -545,7 +547,6 @@ test('Context keeps hidden characters from chat sessions, prefers them over a st
 
 test('numeric server IDs retain local introduction content through the character code', () => {
   const { React, render } = hooks();
-  const lookedUp = [];
   const localIntro = { headline: '유지할 소개 제목', tags: [], details: [], sections: [
     { id: 'intro', title: '소개', paragraphs: ['기존 상세 소개 본문'], facts: [] },
   ] };
@@ -569,17 +570,16 @@ test('numeric server IDs retain local introduction content through the character
     '../../content/groupChannels': createServices().load('src/content/groupChannels.ts'),
     '../../theme/colors': { colors },
     '../../mocks/characterIntroductions': { MOCK_CHARACTER_INTRODUCTIONS: { 'external-code': localIntro } },
-    '../../assets/characterGallery': { getCharacterGallery: code => { lookedUp.push(code); return []; } },
   }).CharacterChannelScreen;
   const tree = render(screen, {});
   assert.ok(JSON.stringify(tree).includes(localIntro.headline));
   assert.ok(JSON.stringify(tree).includes('기존 상세 소개 본문'));
-  assert.deepEqual(lookedUp, ['external-code']);
+  assert.equal(find(tree, 'CharacterImage').props.character.id, '42');
 });
 
 function channelHarness(getCharacterById) {
   const h = hooks({ effects: true });
-  const state = { characterId: '42', characters: [{ ...character, id: '42', code: 'external-code' }], localPhotos: [],
+  const state = { characterId: '42', characters: [{ ...character, id: '42', code: 'external-code' }], appliedDetails: [],
     notices: [], wentBack: 0, refreshed: 0 };
   // 숨김 안내 판단(404)이 같은 ApiError를 쓰도록 한 harness에서 함께 불러온다
   const availability = createServices();
@@ -607,7 +607,8 @@ function channelHarness(getCharacterById) {
     '../../navigation/NavigationContext': { useNavigation: () => ({ goBack: () => { state.wentBack++; } }),
       useRoute: () => ({ params: { characterId: state.characterId } }) },
     '../../state/AppContext': { useApp: () => ({ findCharacter: id => state.characters.find(c => c.id === id),
-      applyCharacterDetail() {}, refreshCharactersSilently: async () => { state.refreshed++; } }) },
+      applyCharacterDetail: detail => state.appliedDetails.push(detail),
+      refreshCharactersSilently: async () => { state.refreshed++; } }) },
     '../../state/noticeStore': { showNotice: message => state.notices.push(message) },
     '../../utils/characterAvailability': availability.load('src/utils/characterAvailability.ts'),
     '../../content/groupChannels': availability.load('src/content/groupChannels.ts'),
@@ -615,12 +616,14 @@ function channelHarness(getCharacterById) {
     '../../services/characterService': { characterService: { getCharacterById } },
     '../../theme/colors': { colors },
     '../../mocks/characterIntroductions': { MOCK_CHARACTER_INTRODUCTIONS: {} },
-    '../../assets/characterGallery': { getCharacterGallery: () => state.localPhotos },
   }).CharacterChannelScreen;
   const render = () => h.render(screen, {});
   const gallery = tree => findAll(tree, 'View').find(node => Array.isArray(node.props.style)
     && node.props.style.some(style => style?.aspectRatio));
-  const main = tree => gallery(tree).children[0].children[0];
+  const main = tree => {
+    const content = gallery(tree).children[0];
+    return content.type === 'CharacterImage' ? content : content.children[0];
+  };
   return { ...h, state, render, renderChild: h.render, gallery, main, setToken: value => { token = value; } };
 }
 
@@ -663,12 +666,13 @@ test('channel leaves with a notice when the detail is 404 (hidden meanwhile) and
 test('channel fetches its detail, prioritizes server photos and switches the main photo from a thumbnail', async () => {
   const calls = [];
   const h = channelHarness(async id => { calls.push(id); return { ...character, id, galleryImages }; });
-  h.state.localPhotos = [{ id: 'local', source: 101 }];
   h.render();
   h.flushEffects();
   await settle();
   let tree = h.render();
   assert.deepEqual(calls, ['42']);
+  assert.deepEqual(h.state.appliedDetails.map(detail => detail.id), ['42']);
+  assert.equal(findAll(tree, 'Text').some(node => node.props.accessibilityRole === 'alert'), false);
   assert.equal(h.main(tree).props.photo.source.uri, galleryImages[0].imageUrl);
   assert.equal(h.gallery(tree).props.style[1].aspectRatio, 3 / 4);
   const thumbnails = findAll(tree, 'Button').filter(node => node.props.accessibilityLabel?.endsWith('사진 보기'));
@@ -702,23 +706,25 @@ test('detail responses for an older character and an unmounted screen cannot rep
   h.unmount();
   pending[2].resolve({ ...character, id: '42', galleryImages });
   await settle();
-  assert.equal(h.main(h.render()).props.photo.source.uri, character.profileImageUrl);
+  assert.equal(h.main(h.render()).props.character.profileImageUrl, character.profileImageUrl);
+  assert.deepEqual(h.state.appliedDetails.map(detail => detail.id), ['43']);
 });
 
-test('missing server gallery keeps mock photos, falls back to a profile and reports detail failures', async () => {
+test('missing server gallery uses the character image fallback without inventing gallery photos and reports detail failures', async () => {
   const h = channelHarness(async id => ({ ...character, id, profileImageUrl: null, galleryImages: [] }));
-  assert.equal(h.main(h.render()).props.photo.source.uri, character.profileImageUrl);
-  h.state.localPhotos = [{ id: 'local', source: 101 }];
-  assert.equal(h.main(h.render()).props.photo.source, 101);
+  assert.equal(h.main(h.render()).type, 'CharacterImage');
+  assert.equal(h.main(h.render()).props.character.profileImageUrl, character.profileImageUrl);
   h.flushEffects();
   await settle();
-  assert.equal(h.main(h.render()).props.photo.source, 101);
+  assert.equal(h.main(h.render()).props.character.profileImageUrl, null);
+  assert.equal(findAll(h.render(), 'Button').filter(node => node.props.accessibilityLabel?.endsWith('사진 보기')).length, 0);
+  assert.equal(findAll(h.render(), 'Text').some(node => node.props.accessibilityRole === 'alert'), false);
   const failed = channelHarness(async () => { throw new Error('Unavailable'); });
   failed.render();
   failed.flushEffects();
   await settle();
   assert.ok(JSON.stringify(failed.render()).includes('사진 정보를 불러오지 못했습니다.'));
-  assert.equal(failed.main(failed.render()).props.photo.source.uri, character.profileImageUrl);
+  assert.equal(failed.main(failed.render()).props.character.profileImageUrl, character.profileImageUrl);
 });
 
 test('gallery photos use expo-image with authentication and retry after token or URL changes', () => {

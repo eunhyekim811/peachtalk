@@ -108,7 +108,9 @@ test('user names, artist names and chat titles share the list title font size', 
   const services = createServices();
   const typography = services.load('src/theme/typography.ts');
   const imports = {
-    react: React,
+    react: { ...React, useRef: current => ({ current }), useCallback: callback => callback },
+    // This test renders typography only; focus/network effects are exercised separately.
+    '@react-navigation/native': { useFocusEffect: () => {} },
     'react-native': { View: 'View', TouchableOpacity: 'Button', ScrollView: 'ScrollView', StyleSheet: { create: styles => styles, hairlineWidth: 0.5 } },
     '../../theme/colors': services.load('src/theme/colors.ts'),
     '../../theme/spacing': services.load('src/theme/spacing.ts'),
