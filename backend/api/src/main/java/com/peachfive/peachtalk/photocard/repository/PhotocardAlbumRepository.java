@@ -67,4 +67,11 @@ public class PhotocardAlbumRepository {
                 """, Map.of("memberId", memberId, "imageKey", imageKey), Boolean.class);
         return Boolean.TRUE.equals(owns);
     }
+
+    // 이 이미지 키로 등록된 카드가 있는지 (관리자의 이미지 조회 권한)
+    public boolean existsImage(String imageKey) {
+        Boolean exists = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM photocards WHERE image_key = :imageKey)",
+                Map.of("imageKey", imageKey), Boolean.class);
+        return Boolean.TRUE.equals(exists);
+    }
 }
