@@ -1,7 +1,9 @@
 package com.peachfive.peachtalk.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -187,7 +189,30 @@ class AdminConversationApiTest {
                 // 선제발화로 보낸 메시지만 표시가 붙는다
                 .andExpect(jsonPath(byId.formatted(proactive.getId()) + ".proactive").value(true))
                 .andExpect(jsonPath(byId.formatted(reply.getId()) + ".proactive").value(false))
-                .andExpect(jsonPath(byId.formatted(hello.getId()) + ".proactive").value(false));
+                .andExpect(jsonPath(byId.formatted(hello.getId()) + ".proactive").value(false))
+                // 이벤트로 보낸 메시지가 아니면 event는 null
+                // (필터 경로는 배열로 나오므로 [null]인지 본다)
+                .andExpect(jsonPath(byId.formatted(reply.getId()) + ".event").value(contains(nullValue())));
+    }
+
+    // 캐릭터 이벤트로 보낸 메시지에는 이벤트 ID·제목이 붙는다 (418)
+    @Test
+    void messages_showCharacterEventMark() throws Exception {
+        Long eventId = jdbcTemplate.queryForObject("""
+                INSERT INTO character_events (character_id, title, body, send_at, status)
+                VALUES (?, '컴백 공지', '곧 만나요', now(), 'DONE') RETURNING id
+                """, Long.class, firstCharacterId);
+        Message eventMessage = messageRepository.saveAndFlush(
+                Message.characterEvent(talk.getId(), "곧 만나요", eventId));
+        entityManager.clear();
+
+        messages("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(eventMessage.getId()))
+                .andExpect(jsonPath("$.items[0].role").value("ASSISTANT"))
+                .andExpect(jsonPath("$.items[0].proactive").value(false))
+                .andExpect(jsonPath("$.items[0].event.id").value(eventId))
+                .andExpect(jsonPath("$.items[0].event.title").value("컴백 공지"));
     }
 
     @Test

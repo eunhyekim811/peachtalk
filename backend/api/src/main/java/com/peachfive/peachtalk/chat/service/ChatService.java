@@ -87,8 +87,9 @@ public class ChatService {
 
         // 답변 생성 중이면 저장도 FastAPI 호출도 하지 않고 409 (S15P31C109-215)
         if (!chatReplyLock.tryLock(conversation.getId(), request.clientMessageId())) {
-            // 배치가 선제발화를 만드는 중이면 코드를 구분해 앱이 "캐릭터가 먼저 말 거는 중"으로 보여 준다 (S15P31C109-279)
-            throw new BusinessException(chatReplyLock.isHeldByProactive(conversation.getId())
+            // 배치가 선제발화(279)나 캐릭터 이벤트 메시지(418)를 넣는 중이면 코드를 구분해
+            // 앱이 "캐릭터가 먼저 말 거는 중"으로 보여 주고 잠시 뒤 다시 보낸다
+            throw new BusinessException(chatReplyLock.isHeldByBatch(conversation.getId())
                     ? ErrorCode.CHAT_PROACTIVE_IN_PROGRESS
                     : ErrorCode.CHAT_REPLY_IN_PROGRESS);
         }

@@ -44,7 +44,8 @@ backend/
 | 잡 등록·실행 | 스캔 잡 `proactiveScanJob`(278): 매시간 정각(`peachtalk.proactive.scan-cron`) `ProactiveScanScheduler`가 실행 시각을 `runAt` 파라미터로 넣어 띄운다. 스텝 2개: ① 일정 스텝 `scheduleScanStep`(321, Tasklet): 대상 대화방마다 FastAPI `GET /memory/schedules`로 일정을 읽어 당일 아침(이른 일정은 전날 저녁)에 보낼 SCHEDULE 계획 저장 ② IDLE 스텝 `scanStep`: Reader(SQL로 대상 대화방 조회) → Processor(`SendTimeRule`로 보낼 시각 계산) → Writer(`proactive_plans`에 저장). 일정 스텝이 실패해도 IDLE 스텝은 돈다. 발송 잡 `proactiveSendJob`(279): 매분(`send-cron`) `ProactiveSendScheduler`가 "시각 지난 PLANNED 있나"만 보고 있을 때만 띄운다. Tasklet이 계획을 하나씩 잠금(`chat:lock`) → FastAPI `POST /proactive` → ASSISTANT 메시지 저장(SENT) / SKIPPED / CANCELED → SENT면 커밋 뒤 FCM 푸시(280, `ProactivePushService`). 서버는 스케줄러 스레드 덕에 종료하지 않고 상주한다 |
 | 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). 일정 기반(321): `schedule-morning-time`(09:00)·`schedule-evening-time`(20:00)·`schedule-plan-ahead`(2h, 보낼 시각이 이 안에 들어온 일정만 계획)·`schedule-recent-days`(30, 최근 대화한 방만 조회)·`fake-schedule-days-ahead`(fake 일정: 비우면 없음, 0 오늘, 1 내일), 일정 조회 클라이언트 `peachtalk.ai.schedule-client`(`.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름)·`schedules-path`. FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
 | 푸시 설정 | `peachtalk.push.client`(`.env`의 `PUSH_CLIENT`): `fake`(기본. 보내지 않고 로그만) / `fcm`(Firebase Admin SDK로 실제 발송). `fcm`이면 `FCM_SERVICE_ACCOUNT_FILE`에 Firebase 서비스 계정 키(JSON) 절대 경로가 필요하고, 비어 있으면 서버가 뜨지 않는다. 키 파일은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다. 기기 토큰은 `public.push_tokens`(V16, 메인 API가 등록·삭제), "새 메시지 수신 알림"은 `members.push_enabled`(V16). 설계는 [docs/proactive-message.md](docs/proactive-message.md) 10절 |
-| Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다. Redis가 없으면 그 계획은 실패한다 |
+| 이벤트 메시지 잡 | `characterEventSendJob`(S15P31C109-418): 매분(`peachtalk.event.send-cron`) `CharacterEventSendScheduler`가 "시각 된 SCHEDULED 이벤트 / 보내는 중(SENDING)인 이벤트가 있나"만 보고 있을 때만 띄운다. Tasklet이 이벤트를 회원별로 펼치고(`character_event_deliveries`) 1건씩 잠금 → ASSISTANT 메시지 저장 → 커밋 뒤 푸시. 잠금을 못 잡으면 다음 분에 다시, `peachtalk.event.lock-max-attempts`(10)회 넘으면 FAILED. 아래 "캐릭터 이벤트 메시지" |
+| Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다(값 `proactive:…`, 이벤트 메시지는 `event:…`). Redis가 없으면 그 계획은 실패한다 |
 | Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다. 서버 실행에 필요한 설정·권한·주의사항은 [docs/batch-server-handoff.md](docs/batch-server-handoff.md) (인프라 인수 자료, S15P31C109-152·330) |
 
 로컬 기동 (DB는 메인 API를 먼저 한 번 띄워 `public` 테이블이 있어야 한다. 배치는 엔티티와 테이블이 맞는지 검사만 한다):
@@ -103,6 +104,7 @@ com.peachfive.peachtalk
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
 ├── photocard/       포토카드 획득 판정 (오양호, S15P31C109-379). 대화 50회마다 뽑기 (아래 "포토카드")
+├── event/           캐릭터 이벤트 메시지 (김은혜, S15P31C109-418). 엔티티·저장소는 common(api 관리자 API와 batch 발송이 같이 씀), 발송은 batch의 event 패키지 (아래 "캐릭터 이벤트 메시지")
 ├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
 └── admin/           관리자 API (오양호). 주소는 /admin/...로 시작 (아래 "관리자 API"). 엔티티·저장소는 각 기능 패키지 것을 쓰고 여기에는 controller·service·dto와 관리자 전용 조회 저장소(repository)만 둔다
 ```
@@ -311,6 +313,32 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 - 확률을 한 번도 저장하지 않은 캐릭터는 카드가 지급되지 않는다. 0%로 둔 등급은 뽑히지 않는다.
 - 파일 정리는 캐릭터 사진과 같다: 등록이 롤백되면 방금 올린 파일을 지우고, 삭제는 DB 커밋 뒤에 파일을 지운다.
 - 서버의 Spring에는 S3 `photocards/*` 권한(올리기·읽기·지우기)이 필요하다.
+
+## 캐릭터 이벤트 메시지
+
+관리자가 캐릭터별로 등록한 메시지(음원·뮤직비디오 발매 공지 등)를 정한 시각에 그 캐릭터와 대화방이 있는 활성 회원의 대화방에 캐릭터 메시지로 넣고 푸시한다 (S15P31C109-418, 설계 [docs/character-event-message.md](docs/character-event-message.md)). 문구는 관리자가 쓴 그대로이고 `{닉네임}`만 회원 닉네임으로 바꾼다. FastAPI는 부르지 않는다.
+
+| 테이블 (V24) | 내용 |
+| --- | --- |
+| `character_events` | 이벤트. 제목(관리용)·본문(≤1000자)·링크(`https://`만, 주소와 버튼 문구가 함께)·보낼 시각·상태(`SCHEDULED`·`SENDING`·`DONE`·`CANCELED`) |
+| `character_event_deliveries` | 회원별 발송 기록. 상태(`PENDING`·`SENT`·`FAILED`)·잠금 실패 횟수·저장한 메시지. 한 이벤트를 한 회원에게 한 번만(고유 제약) |
+| `messages.character_event_id` | 이벤트로 보낸 메시지 표시. 앱 메시지 응답의 `event`(`{ link: { url, label } \| null }`, 일반 메시지는 null), 관리자 대화 조회의 `event`에 쓴다 |
+
+**관리자 API** (코드는 `admin` 패키지)
+
+| API | 설명 |
+| --- | --- |
+| `GET /api/admin/characters/{id}/events` | 이벤트 목록(보낼 시각 최신순). 이벤트마다 `delivery: { total, sent, pending, failed }` |
+| `POST /api/admin/characters/{id}/events` | 등록 `{ title, body, linkUrl?, linkLabel?, sendAt }`. 201. 보낼 시각은 지금 이후. 숨긴 캐릭터면 409 `CHARACTER_HIDDEN` |
+| `PATCH /api/admin/events/{eventId}` | 보낸 값만 수정(링크는 빈 문자열이면 지움). `SCHEDULED`일 때만, 아니면 409 `CHARACTER_EVENT_NOT_CHANGEABLE` |
+| `POST /api/admin/events/{eventId}/cancel` | 취소. `SCHEDULED`일 때만. 보내기 시작한 뒤에는 멈출 수 없다 |
+
+- 수정·취소와 배치의 펼치기는 이벤트 행을 잠그고(`SELECT … FOR UPDATE`) 상태를 본다. 둘이 겹쳐도 한쪽이 끝난 상태를 본다.
+- 받는 사람: 펼치는 순간 그 캐릭터와 대화방이 있는 `ACTIVE` 회원. 선제발화 수신 설정과 관계없이 받고, 푸시 수신을 끈 회원은 메시지만 저장한다. 펼친 뒤 탈퇴·이용 제한된 회원과 숨긴 캐릭터는 보내지 않는다(FAILED).
+- 보낼 때 그 대화방의 PLANNED IDLE 선제발화는 취소한다(일정 기반은 그대로). 하루 1건 제한에는 세지 않는다.
+- 사용자가 이벤트 메시지를 넣는 중인 대화방에 메시지를 보내면 선제발화와 같은 409 `CHAT_PROACTIVE_IN_PROGRESS`.
+- 공지 메시지는 음성으로 만들지 않는다: 음성 요청은 400 `VOICE_NOT_SUPPORTED`(플랜·한도 확인 전). 앱은 공지 표시를 붙이고 음성 버튼을 숨긴다.
+- 서버 배포 전 V24 승인이 필요하다(테이블 생성·FK는 배포 게이트의 자동 승인 범위 밖).
 
 ## 비밀번호 재설정
 

@@ -7,14 +7,18 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
-/** Batch-only adapter; keeps the API's chat:lock key and proactive: holder contract. */
+/**
+ * Batch-only adapter; keeps the API's chat:lock key and proactive:/event: holder contract.
+ * BATCH_BUSY: 다른 배치 작업(선제발화 proactive:, 캐릭터 이벤트 메시지 event:, S15P31C109-418)이 쥔 잠금.
+ * USER_BUSY: 사용자의 채팅 요청(답변 생성 중)이 쥔 잠금.
+ */
 @Component
 public class BatchReplyLock {
     public enum State { ACQUIRED, BATCH_BUSY, USER_BUSY }
     private static final DefaultRedisScript<Long> ACQUIRE = new DefaultRedisScript<>("""
             if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 0 end
             local holder = redis.call('GET', KEYS[1])
-            if holder and string.sub(holder, 1, 10) == 'proactive:' then return 1 end
+            if holder and (string.sub(holder, 1, 10) == 'proactive:' or string.sub(holder, 1, 6) == 'event:') then return 1 end
             return 2
             """, Long.class);
     private static final DefaultRedisScript<Long> RELEASE = new DefaultRedisScript<>("""
