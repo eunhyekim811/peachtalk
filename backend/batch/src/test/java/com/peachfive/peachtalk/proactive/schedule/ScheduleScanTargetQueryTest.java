@@ -43,6 +43,17 @@ class ScheduleScanTargetQueryTest {
                 .doesNotContain(proactiveOff, suspended, old, alreadyPlanned);
     }
 
+    // 관리자가 숨긴 캐릭터의 대화방은 일정도 조회하지 않는다 (S15P31C109-404). 테스트 트랜잭션이라 끝나면 되돌려진다
+    @Test
+    void 숨긴_캐릭터의_대화방은_고르지_않는다() {
+        long conversationId = conversation(member("ACTIVE", true), 1);
+        jdbcTemplate.update("UPDATE characters SET hidden_at = now() WHERE id = ?", anyCharacterId());
+
+        List<Long> found = query.findTargets(30).stream().map(ScheduleScanTarget::conversationId).toList();
+
+        assertThat(found).doesNotContain(conversationId);
+    }
+
     @Test
     void 대상에는_회원과_캐릭터_ID가_담긴다() {
         long memberId = member("ACTIVE", true);

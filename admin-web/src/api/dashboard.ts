@@ -25,7 +25,8 @@ export type Dashboard = {
     blockedMessagesToday: number
     activeMembersToday: number // 오늘 메시지를 보낸 회원 수
   }
-  characters: { characterId: number; name: string; conversations: number; messagesLast7Days: number }[]
+  // hidden: 관리자가 숨긴 캐릭터 (404). 숨겨도 지난 이용 숫자는 그대로 온다
+  characters: { characterId: number; name: string; hidden: boolean; conversations: number; messagesLast7Days: number }[]
   proactive: {
     sentLast7Days: number
     repliedLast7Days: number

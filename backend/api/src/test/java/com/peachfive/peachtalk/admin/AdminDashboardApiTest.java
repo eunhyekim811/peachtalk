@@ -269,6 +269,18 @@ class AdminDashboardApiTest {
         assertThat(after.read("$.characters[?(@.characterId == " + characterId + ")].name", List.class)).hasSize(1);
     }
 
+    // 숨긴 캐릭터도 목록에 남고 hidden으로 표시된다 (S15P31C109-404). 테스트 트랜잭션이라 숨김은 끝나면 되돌려진다
+    @Test
+    void characterUsage_keepsHiddenCharacter_withHiddenFlag() throws Exception {
+        String hiddenPath = "$.characters[?(@.characterId == " + characterId + ")].hidden";
+        assertThat(dashboard().read(hiddenPath, List.class)).containsExactly(false);
+
+        jdbcTemplate.update("UPDATE characters SET hidden_at = now() WHERE id = ?", characterId);
+        entityManager.clear();
+
+        assertThat(dashboard().read(hiddenPath, List.class)).containsExactly(true);
+    }
+
     // ===== 선제발화·음성 =====
 
     @Test

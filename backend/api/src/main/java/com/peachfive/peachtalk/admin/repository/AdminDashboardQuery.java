@@ -97,9 +97,10 @@ public class AdminDashboardQuery {
     }
 
     // 캐릭터마다 대화방 수와 since 이후 메시지 수. 대화가 없는 캐릭터도 0으로 나온다
+    // 숨긴 캐릭터(404)도 빼지 않고 숨김 여부를 함께 준다
     public List<CharacterUsage> countCharacterUsage(OffsetDateTime since) {
         return jdbc.query("""
-                SELECT ch.id, ch.name,
+                SELECT ch.id, ch.name, ch.hidden_at IS NOT NULL AS hidden,
                        (SELECT count(*) FROM conversations c WHERE c.character_id = ch.id) AS conversations,
                        (SELECT count(*)
                         FROM messages m
@@ -108,7 +109,7 @@ public class AdminDashboardQuery {
                 FROM characters ch
                 ORDER BY ch.id
                 """, Map.of("since", since),
-                (rs, rowNum) -> new CharacterUsage(rs.getLong("id"), rs.getString("name"),
+                (rs, rowNum) -> new CharacterUsage(rs.getLong("id"), rs.getString("name"), rs.getBoolean("hidden"),
                         rs.getLong("conversations"), rs.getLong("recent_messages")));
     }
 

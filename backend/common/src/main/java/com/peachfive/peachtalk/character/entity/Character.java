@@ -77,6 +77,11 @@ public class Character {
     @Column(name = "proactive_max_hours", nullable = false)
     private Integer proactiveMaxHours;
 
+    // 숨긴 시각 (V23, S15P31C109-404). null이면 공개. 숨겨도 데이터는 지우지 않는다
+    // 숨기면 앱 목록·상세, 새 대화·음성·BGM, 선제발화 스캔·발송에서 빠지고, 기존 대화방은 읽기만 된다
+    @Column(name = "hidden_at")
+    private OffsetDateTime hiddenAt;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
@@ -177,6 +182,21 @@ public class Character {
         this.proactiveMaxHours = maxHours;
     }
 
+    // ===== 숨김 (S15P31C109-404) =====
+    // 이미 숨겼는지·숨기지 않았는지 검사는 호출하는 쪽(AdminCharacterService)이 먼저 한다 (409로 거절)
+
+    public void hide() {
+        this.hiddenAt = OffsetDateTime.now();
+    }
+
+    public void unhide() {
+        this.hiddenAt = null;
+    }
+
+    public boolean isHidden() {
+        return hiddenAt != null;
+    }
+
     private static String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.strip();
     }
@@ -255,6 +275,10 @@ public class Character {
 
     public Integer getProactiveMaxHours() {
         return proactiveMaxHours;
+    }
+
+    public OffsetDateTime getHiddenAt() {
+        return hiddenAt;
     }
 
     public OffsetDateTime getCreatedAt() {

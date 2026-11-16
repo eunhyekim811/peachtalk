@@ -35,7 +35,9 @@ public record AdminDashboardResponse(
                        long activeMembersToday) {
     }
 
-    public record CharacterUsage(Long characterId, String name, long conversations, long messagesLast7Days) {
+    // hidden: 관리자가 숨긴 캐릭터면 true (404). 숨겨도 지난 이용 숫자는 그대로 보여 주고 화면이 "숨김"으로 표시한다
+    public record CharacterUsage(Long characterId, String name, boolean hidden, long conversations,
+                                 long messagesLast7Days) {
     }
 
     // 최근 7일에 보낼 차례였던 선제발화 계획의 결과. replyRate = 답장 받은 수 ÷ 보낸 수 (0~1). 보낸 게 없으면 null

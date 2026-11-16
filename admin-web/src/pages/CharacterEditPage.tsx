@@ -1,8 +1,8 @@
-import { IdcardOutlined, PictureOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Form, Spin, Typography } from 'antd'
+import { EyeInvisibleOutlined, EyeOutlined, IdcardOutlined, PictureOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Form, Spin, Tag, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getCharacter, updateCharacter } from '../api/characters'
+import { getCharacter, hideCharacter, unhideCharacter, updateCharacter } from '../api/characters'
 import type { CharacterDetail, CharacterImages, CharacterUpdate } from '../api/characters'
 import { ApiError } from '../api/client'
 import { formatDateTime } from '../format'
@@ -53,7 +53,7 @@ export function CharacterEditPage() {
 }
 
 function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const [form] = Form.useForm<CharacterForm>()
   const [character, setCharacter] = useState(loaded)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -68,6 +68,35 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
       ...images,
       profileImageUrl: images.galleryImages[0]?.imageUrl ?? null,
     }))
+  }
+
+  const [visibilityChanging, setVisibilityChanging] = useState(false)
+  const hidden = character.hiddenAt !== null
+
+  // 숨기기·숨김 해제 (404). 폼 저장과 따로 바로 반영된다. 확인 창을 거친다
+  // 숨김은 언제든 풀 수 있어 코드 입력 같은 추가 확인은 두지 않는다
+  const changeVisibility = () => {
+    modal.confirm({
+      title: hidden ? `${character.name}의 숨김을 해제할까요?` : `${character.name}을(를) 숨길까요?`,
+      content: hidden
+        ? '다시 앱 캐릭터 목록에 나오고, 회원이 기존 대화방에서 대화를 이어 갈 수 있습니다.'
+        : '숨기면 앱 캐릭터 목록에서 사라지고 새 대화를 할 수 없습니다. 기존 대화는 회원이 계속 볼 수 있고, 언제든 다시 보이게 할 수 있습니다.',
+      okText: hidden ? '숨김 해제' : '숨기기',
+      okButtonProps: hidden ? undefined : { danger: true },
+      cancelText: '취소',
+      onOk: async () => {
+        setVisibilityChanging(true)
+        setSaveError(null)
+        try {
+          setCharacter(hidden ? await unhideCharacter(character.id) : await hideCharacter(character.id))
+          message.success(hidden ? '숨김을 해제했습니다.' : '숨겼습니다.')
+        } catch (e) {
+          setSaveError(e instanceof ApiError ? e.message : '바꾸지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+        } finally {
+          setVisibilityChanging(false)
+        }
+      },
+    })
   }
 
   const save = async (values: CharacterForm) => {
@@ -89,6 +118,11 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
     <>
       <div className="page-head">
         <Typography.Title level={4}>{character.name} 수정</Typography.Title>
+        {hidden && (
+          <Tag color="default" title={`${formatDateTime(character.hiddenAt)}에 숨김`}>
+            숨김
+          </Tag>
+        )}
         <Link to="/characters">목록으로</Link>
         <Typography.Text type="secondary">
           ID {character.id} · 코드 {character.code} · 그룹 {character.groupName} · 페르소나 버전 {character.personaVersion} ·
@@ -100,6 +134,14 @@ function CharacterEditForm({ loaded }: { loaded: CharacterDetail }) {
         </Button>
         <Button icon={<IdcardOutlined />} onClick={() => setPhotocardsOpen(true)}>
           포토카드
+        </Button>
+        <Button
+          danger={!hidden}
+          icon={hidden ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+          loading={visibilityChanging}
+          onClick={changeVisibility}
+        >
+          {hidden ? '숨김 해제' : '숨기기'}
         </Button>
         {/* 저장 버튼을 제목 줄에 둬서 높이를 줄였다. 폼 밖에 있으므로 form.submit()으로 보낸다 (363) */}
         <Button type="primary" loading={saving} onClick={() => form.submit()}>
