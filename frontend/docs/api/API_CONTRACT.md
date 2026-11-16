@@ -47,7 +47,10 @@ profileImageUrl·backgroundImageUrl은 이미지 조회 API `GET /images/{키}` 
 | GET | `/characters` | CharacterResponse 배열 |
 | GET | `/characters/{characterId}` | CharacterResponse |
 
-현재 응답 필드: id, code, name, englishName, shortBio, bio, initialMessage, channelPreviewText, themeColor, avatarBg, profileImageUrl.
+현재 응답 필드: id, code, groupCode, name, englishName, shortBio, bio, initialMessage, channelPreviewText, themeColor, avatarBg, profileImageUrl.
+
+- groupCode: 소속 그룹 코드(서버 `character_groups.code`, 예: `peachgirls`). 공식 채널 화면은 앱에 직접 넣어 둔 그룹별 정적 페이지라 `src/content/groupChannels.ts`의 `GROUP_CHANNEL_SCREENS`에 적힌 그룹(지금은 peachgirls → PeachGirls)만 연결한다. 프로필의 "채널 바로가기"·소개의 "공식 채널" 버튼은 이 그룹 캐릭터에게만 보이고, 피치걸스 채널의 멤버 목록도 그 그룹 캐릭터만 보여 준다. 관리자가 등록한 다른 IP 캐릭터는 버튼이 없다.
+- groupCode를 보내지 않는 예전 서버면(빈 문자열 포함) 그룹을 알 수 없으므로 지금까지처럼 모든 캐릭터에 피치걸스 채널 버튼을 보이고 멤버로 보여 준다.
 role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면 역할 문구·미니 사진·소개를 임의로 만들지 않는다. 대표 이미지 URL은 화면에서 사용하고 이미지가 없거나 실패하면 이름 첫 글자를 표시한다.
 시네마 이미지·표정·애니메이션과 디자인 상수는 로컬에 유지하며 서버 code로 연결한다. 상세 소개 본문·미니 이미지는 대응 API가 없어 기존 로컬 콘텐츠를 유지하며 코드에 API 연결 필수 주석을 남긴다. 숫자 id 대신 code로 해당 로컬 콘텐츠를 선택한다.
 
@@ -109,8 +112,30 @@ role·miniImageUrl·introduction은 현재 DTO의 필수가 아니다. 없으면
 - context는 선택한 메시지와 앞뒤 limit개를 오래된 순으로 반환한다. 앞·뒤 개수를 따로 보내지 않는다. 다른 회원·차단 메시지·없는 방은 NOT_FOUND다.
 - context.previousCursor는 이력의 cursor로, context.nextCursor는 이력의 after로 전달한다. after 조회의 nextCursor는 다시 after로 사용한다.
 - 차단 메시지는 모든 목록에서 제외된다. 입력 차단은 MESSAGE_BLOCKED, 출력 차단은 AI_REPLY_BLOCKED 등 백엔드 오류 코드로 처리하며 앱이 임의의 AI 답변을 생성하지 않는다.
-- 409 `CHAT_PROACTIVE_IN_PROGRESS`(캐릭터가 먼저 말을 거는 중)는 "입력 중" 표시를 둔 채 3초마다 같은 clientMessageId로 자동 재전송한다(최대 12회). 성공 뒤 이력 조회로 그사이 저장된 선제발화 메시지도 함께 보인다. 다른 409·오류는 기존처럼 실패 표시와 재전송 버튼이다.
+- 409 `CHAT_PROACTIVE_IN_PROGRESS`(캐릭터가 먼저 말을 거는 중)는 "입력 중" 표시를 둔 채 3초마다 같은 clientMessageId로 자동 재전송한다(최대 12회). 성공 뒤 이력 조회로 그사이 저장된 선제발화 메시지도 함께 보인다. 409 `CHARACTER_HIDDEN`은 아래 "숨긴 캐릭터의 대화방"을 따른다. 다른 409·오류는 기존처럼 실패 표시와 재전송 버튼이다.
 - 입력 차단 공지는 서버의 오류 message를 캐릭터 쪽 말풍선으로 표시한다. 공지는 열린 채팅방의 로컬 표시용이며 서버 대화 이력으로 저장하지 않는다. 통신 오류는 입력창 위 오류 안내로 구분한다.
+
+### 숨긴 캐릭터의 대화방 (S15P31C109-404·405)
+
+관리자가 캐릭터를 숨기면 `GET /characters` 목록에서 빠지고 `GET /characters/{characterId}`는 404다. 회원의 기존 대화방은 지우지 않고 읽기 전용으로 남긴다.
+
+- ChatSession: characterId, characterName, characterProfileImageUrl, characterHidden, lastMessage, unreadCount, updatedAt. `GET /chats`와 `POST /chats/{characterId}`가 같은 형식이다.
+  - characterName·characterProfileImageUrl(대표 사진 = 갤러리 1순위, 없으면 null)은 캐릭터 목록에 없는 숨긴 캐릭터의 대화방을 그리기 위한 값이다. characterHidden이 true면 숨긴 캐릭터다.
+  - 숨김 기능이 없는 서버는 세 필드를 보내지 않는다. 앱은 이름·사진 null, 숨김 false로 읽는다. 값이 있는데 형식이 틀리면 INVALID_RESPONSE다.
+- 서버 동작
+  - `POST /chats/{characterId}`: 숨긴 캐릭터라도 대화방이 있으면 그대로 연다. 대화방이 없으면 409 `CHARACTER_HIDDEN`.
+  - 이력·검색·context·읽음 처리는 숨긴 캐릭터도 된다.
+  - 메시지 전송: 409 `CHARACTER_HIDDEN`("지금은 대화할 수 없는 캐릭터입니다."). 서버에 저장되지 않는다.
+  - 음성: 이미 만든 음성은 다시 들을 수 있고, 새로 만들기만 409 `CHARACTER_HIDDEN`.
+  - BGM: 409 `CHARACTER_HIDDEN`.
+- 앱 동작
+  - 대화 목록: 숨긴 캐릭터의 대화방을 남기고 "대화 종료" 표시를 붙인다. 아바타를 눌러도 프로필로 가지 않는다.
+  - 대화방: 입력창 자리에 "더 이상 대화할 수 없는 캐릭터예요" 안내를 둔다. 보내기·재전송·BGM·프로필 이동은 막고, 지난 대화 읽기·검색·이미 만든 음성 듣기는 된다. 쓰던 초안은 지우지 않는다.
+  - 대화방을 연 사이에 숨겨져 전송이 409 `CHARACTER_HIDDEN`이면 말풍선을 지우고 글을 입력창으로 되돌린 뒤 읽기 전용으로 바꾼다. 재전송·새 음성 요청 중이면 실패 표시를 남기고 읽기 전용으로 바꾼다.
+  - 캐릭터 목록에도 숨긴 캐릭터에도 없는 대화방(푸시 알림으로 바로 연 경우 등)은 `POST /chats/{characterId}`로 확인한다. 숨긴 캐릭터면 읽기 전용으로 열고, 아니면 캐릭터 목록을 다시 받는다.
+  - 프로필·소개 화면: 상세가 404면 "지금은 볼 수 없는 캐릭터예요" 안내 후 돌아가고 캐릭터 목록을 다시 받는다.
+  - 대화방 설정의 방 이름·배경·나가기는 기기에만 저장하는 값이라 숨긴 캐릭터도 바꿀 수 있다.
+  - 숨김이 풀리면 다음 대화 목록 조회나 대화방 열기 응답에서 characterHidden이 false로 와 원래대로 돌아온다.
 
 ChatSearchModal은 서버 검색을 사용한다. 검색어가 바뀌면 이전 요청을 취소하고 늦게 도착한 결과를 무시한다. 이미 불러온 결과는 스크롤만 하고, 없는 결과는 context로 메시지 창을 교체한다. 이전·이후 페이지는 중복 ID를 제거해 앞·뒤에 붙인다.
 

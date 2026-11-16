@@ -20,7 +20,7 @@ import { AppHeader } from '../../components/common/AppHeader';
 import { ChatListItem } from '../../components/common/ChatListItem';
 
 export const ChatListScreen: React.FC = () => {
-  const { characters, chatRoomSettings, hiddenChatIds } = useApp();
+  const { characters, chatRoomSettings, hiddenChatIds, findCharacter, applyChatSessions } = useApp();
   const navigation = useNavigation();
 
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -38,6 +38,8 @@ export const ChatListScreen: React.FC = () => {
       const nextSessions = await chatService.getChats();
       if (request !== latestRequest.current) return;
       setSessions(nextSessions);
+      // 관리자가 숨긴 캐릭터(404·405)는 캐릭터 목록에 없으므로 이 응답의 이름·사진으로 공통 상태에 넣어 둔다
+      applyChatSessions(nextSessions, true);
       setLoadError(null);
     } catch {
       if (request === latestRequest.current) setLoadError('대화 목록을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.');
@@ -85,7 +87,8 @@ export const ChatListScreen: React.FC = () => {
         {loadError && <Text style={styles.errorText} accessibilityRole="alert">{loadError}</Text>}
         <View style={styles.listContainer}>
           {sessions.map((session) => {
-            const char = characters.find((character) => character.id === session.characterId);
+            // 숨긴 캐릭터의 대화방도 남겨 "대화 종료"로 보여 준다 (405). 어느 쪽에도 없는 캐릭터만 뺀다
+            const char = findCharacter(session.characterId);
             if (!char || hiddenChatIds.includes(char.id)) return null;
             return (
             <ChatListItem
@@ -95,7 +98,8 @@ export const ChatListScreen: React.FC = () => {
               lastMessage={session.lastMessage}
               unreadCount={session.unreadCount}
               onPress={() => handleOpenChat(char.id)}
-              onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: char.id })}
+              // 숨긴 캐릭터는 프로필을 볼 수 없다 (상세가 404)
+              onProfilePress={char.hidden ? undefined : () => navigation.navigate('CharacterProfile', { characterId: char.id })}
             />
             );
           })}

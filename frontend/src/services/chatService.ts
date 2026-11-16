@@ -59,7 +59,7 @@ async function sendMessage(payload: SendMessagePayload): Promise<SendMessageResu
     pending.delete(requestKey);
     return result;
   } catch (error) {
-    if (error instanceof ApiError && ['MESSAGE_BLOCKED', 'AI_REPLY_BLOCKED', 'SESSION_CHANGED'].includes(error.code)) pending.delete(requestKey);
+    if (error instanceof ApiError && ['MESSAGE_BLOCKED', 'AI_REPLY_BLOCKED', 'SESSION_CHANGED', 'CHARACTER_HIDDEN'].includes(error.code)) pending.delete(requestKey);
     throw error;
   }
 }

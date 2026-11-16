@@ -6,7 +6,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useApp } from '../../state/AppContext';
 import { useNavigation, useRoute } from '../../navigation/NavigationContext';
-import type { CharacterId } from '../../types/character';
+import type { Character, CharacterId } from '../../types/character';
+import { ErrorState } from '../../components/common/FeedbackStates';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -18,18 +19,31 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { showNotice } from '../../state/noticeStore';
 import { BackgroundColorPicker } from '../../components/chat/BackgroundColorPicker';
 
+// 숨긴 캐릭터(405)도 찾는다. 방 이름·배경·나가기는 기기에만 저장하는 설정이라 숨긴 캐릭터의 대화방에서도 바꿀 수 있다
 export const ChatRoomSettingsScreen: React.FC = () => {
-  const { characters, chatRoomSettings, updateChatRoomSettings, leaveChatRoom,
+  const { findCharacter, chatRoomSettings, updateChatRoomSettings, leaveChatRoom,
     chatPreferences, chatPreferencesReady, updateChatPreferences } = useApp();
   const navigation = useNavigation();
   const route = useRoute<{ characterId: CharacterId }>();
-  const character = characters.find((item) => item.id === route.params?.characterId) || characters[0];
-  const settings = chatRoomSettings[character.id];
-  const defaultRoomName = `${character.name}와의 대화방`;
-  const [roomName, setRoomName] = useState(settings.roomName);
+  const found = findCharacter(route.params?.characterId);
+  const foundSettings = found ? chatRoomSettings[found.id] : undefined;
+  const [roomName, setRoomName] = useState(foundSettings?.roomName ?? '');
   const [leaveVisible, setLeaveVisible] = useState(false);
   const [backgroundVisible, setBackgroundVisible] = useState(false);
   const [colorPickerVisible, setColorPickerVisible] = useState(false);
+
+  // 예전에는 못 찾으면 첫 캐릭터의 설정을 열었다. 이제는 안내만 보여 준다
+  if (!found || !foundSettings) {
+    return (
+      <View style={styles.container}>
+        <AppHeader title="채팅방 설정" onBack={() => navigation.goBack()} borderBottom={false} backgroundColor={colors.backgroundSecondary} />
+        <ErrorState message="채팅방 설정을 열 수 없어요." />
+      </View>
+    );
+  }
+  const character: Character = found;
+  const settings = foundSettings;
+  const defaultRoomName = `${character.name}와의 대화방`;
 
   const changeTextSize = () => {
     const current = chatPreferences.textSize;

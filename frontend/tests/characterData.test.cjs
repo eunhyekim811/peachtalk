@@ -182,9 +182,21 @@ function findAll(tree, type) {
   return [...(tree.type === type ? [tree] : []), ...tree.children.flat(Infinity).flatMap(node => findAll(node, type))];
 }
 
-function chatListHarness(getChats) {
+function chatListHarness(getChats, navigate = () => {}) {
   const { React, render } = hooks();
   let focus;
+  // AppContext 대역: 캐릭터 목록에서 찾고, 대화 목록이 숨김으로 알려 준 캐릭터는 따로 보관한다 (405)
+  const characters = ['41', '42', '77', 'unopened'].map(id => ({ ...character, id }));
+  let hidden = [];
+  const applied = [];
+  const app = {
+    characters, chatRoomSettings: {}, hiddenChatIds: ['77'],
+    findCharacter: id => hidden.find(c => c.id === id) ?? characters.find(c => c.id === id),
+    applyChatSessions(sessions, complete) {
+      applied.push(complete);
+      hidden = sessions.filter(s => s.characterHidden).map(s => ({ ...character, id: s.characterId, name: s.characterName, hidden: true }));
+    },
+  };
   const listeners = new Set();
   const appState = {
     currentState: 'active',
@@ -198,11 +210,8 @@ function chatListHarness(getChats) {
     'react-native': { ...native, ScrollView: 'ScrollView', RefreshControl: 'RefreshControl', AppState: appState },
     '@react-navigation/native': { useFocusEffect: callback => { focus = callback; } },
     '../../components/common/AppText': { Text: 'Text' },
-    '../../state/AppContext': { useApp: () => ({
-      characters: ['41', '42', '77', 'unopened'].map(id => ({ ...character, id })),
-      chatRoomSettings: {}, hiddenChatIds: ['77'],
-    }) },
-    '../../navigation/NavigationContext': { useNavigation: () => ({}) },
+    '../../state/AppContext': { useApp: () => app },
+    '../../navigation/NavigationContext': { useNavigation: () => ({ navigate }) },
     '../../services/chatService': { chatService: { getChats } },
     '../../components/common/AppHeader': { AppHeader: 'AppHeader' },
     '../../components/common/ChatListItem': { ChatListItem: 'ChatListItem' },
@@ -211,7 +220,7 @@ function chatListHarness(getChats) {
   }).ChatListScreen;
   const tree = () => render(screen, {});
   tree();
-  return { tree, enter: () => focus(), refresh: () => find(tree(), 'ScrollView').props.refreshControl.props.onRefresh(),
+  return { tree, applied, enter: () => focus(), refresh: () => find(tree(), 'ScrollView').props.refreshControl.props.onRefresh(),
     changeAppState(state) {
       appState.currentState = state;
       for (const listener of listeners) listener(state);
@@ -231,6 +240,48 @@ test('chat list follows server room order on focus and refresh, excluding hidden
   await find(tree, 'ScrollView').props.refreshControl.props.onRefresh();
   assert.deepEqual(findAll(h.tree(), 'ChatListItem').map(row => row.props.character.id), ['41', '42']);
   cleanup();
+});
+
+test('chat list keeps a hidden character room as ended, opens it, but does not open its profile', async () => {
+  const navigated = [];
+  let sessions = [
+    { characterId: '42', unreadCount: 0, characterHidden: false },
+    { characterId: '90', unreadCount: 1, characterHidden: true, characterName: '루미' },
+  ];
+  const h = chatListHarness(async () => sessions, (...args) => navigated.push(args));
+  const cleanup = h.enter();
+  await new Promise(resolve => setImmediate(resolve));
+  const rows = findAll(h.tree(), 'ChatListItem');
+  assert.deepEqual(rows.map(row => [row.props.character.id, row.props.character.hidden === true]), [['42', false], ['90', true]]);
+  assert.deepEqual(h.applied, [true]);
+  assert.equal(rows[1].props.onProfilePress, undefined);
+  rows[0].props.onProfilePress();
+  rows[1].props.onPress();
+  assert.deepEqual(navigated, [['CharacterProfile', { characterId: '42' }], ['ChatRoom', { characterId: '90' }]]);
+  // 숨김이 풀리면 서버가 characterHidden: false로 보내고, 캐릭터 목록에 아직 없으면 줄이 빠진다
+  sessions = [{ characterId: '90', unreadCount: 0, characterHidden: false }];
+  await h.refresh();
+  assert.deepEqual(findAll(h.tree(), 'ChatListItem'), []);
+  cleanup();
+});
+
+test('ended chat rows show the ended label, disable the profile button and explain it to screen readers', () => {
+  const { React, render } = hooks();
+  const { ChatListItem, ENDED_CHAT_LABEL } = load('src/components/common/ChatListItem.tsx', {
+    react: React, 'react-native': { ...native, TouchableOpacity: 'Button' }, './AppText': { Text: native.Text },
+    './Avatar': { Avatar: 'Avatar' }, '../../theme/colors': { colors },
+    '../../theme/spacing': { spacing: {} }, '../../theme/typography': { fontSize: {}, fontWeight: {} },
+  });
+  const texts = tree => findAll(tree, 'Text').flatMap(node => node.children).filter(text => typeof text === 'string');
+  const buttons = tree => findAll(tree, 'Button');
+  const ended = render(ChatListItem, { character: { ...character, hidden: true }, unreadCount: 2, onPress() {} });
+  assert.ok(texts(ended).includes(ENDED_CHAT_LABEL));
+  assert.equal(buttons(ended)[0].props.disabled, true);
+  assert.equal(buttons(ended)[1].props.accessibilityLabel, `${character.name} 대화방 열기, ${ENDED_CHAT_LABEL}`);
+  assert.equal(buttons(ended)[1].props.accessibilityHint, '안 읽은 메시지 2개, 지난 대화만 볼 수 있어요');
+  const open = render(ChatListItem, { character, onPress() {}, onProfilePress() {} });
+  assert.ok(!texts(open).includes(ENDED_CHAT_LABEL));
+  assert.equal(buttons(open)[0].props.disabled, false);
 });
 
 test('chat list polls delayed replies, avoids overlapping polls and pauses while inactive or unfocused', async (t) => {
@@ -447,6 +498,53 @@ test('Context creates settings for new IDs and ignores an older response after r
   assert.equal(value().charactersError, false);
 });
 
+test('Context keeps hidden characters from chat sessions, prefers them over a stale list and drops them when unhidden', async () => {
+  const { React, render } = hooks();
+  let list = [character];
+  const provider = load('src/state/AppContext.tsx', {
+    './useChatPreferences': { useChatPreferences: () => ({ preferences: { textSize: '보통', enterToSend: false }, ready: true, updatePreferences() {} }) },
+    react: React,
+    '../services/authService': { authService: {} },
+    '../services/characterService': { characterService: { getCharacters: async () => list } },
+    '../services/profileService': { profileService: {} },
+    '../types/user': { EMPTY_USER_PROFILE: {} },
+    '../services/apiConfig': { API_CONFIG: {}, subscribeSession: () => () => {}, getSessionVersion: () => 0 },
+    '../services/chatService': { chatService: {} },
+    '../services/pushService': { pushService: { register: async () => {}, unregister: async () => {} } },
+    '@react-native-async-storage/async-storage': {}, 'expo-file-system': {}, '../theme/colors': { colors },
+  }).AppProvider;
+  const value = () => render(provider, {}).props.value;
+  const session = (extra) => ({ characterId: '77', characterName: '루미', characterProfileImageUrl: 'https://images.example.test/lumi.png',
+    characterHidden: true, unreadCount: 2, updatedAt: '2026-11-16T10:00:00+09:00', ...extra });
+  await value().refreshCharacters();
+
+  value().applyChatSessions([session(), { ...session({ characterId: character.id, characterHidden: false }) }], true);
+  const hidden = value().findCharacter('77');
+  assert.deepEqual([hidden.hidden, hidden.name, hidden.profileImageUrl, hidden.unreadCount, hidden.bgmAvailable],
+    [true, '루미', 'https://images.example.test/lumi.png', 2, false]);
+  assert.equal(value().findCharacter(character.id), value().characters[0]);
+  assert.equal(value().findCharacter('999'), undefined);
+  assert.equal(value().chatRoomSettings['77'].roomName, '루미와의 대화방');
+  // 이름이 없는 응답도 화면이 그릴 수 있는 이름을 쓴다
+  value().applyChatSessions([session({ characterName: null })], false);
+  assert.equal(value().findCharacter('77').name, '대화할 수 없는 캐릭터');
+
+  // 기기에서 바꾼 방 이름은 캐릭터 목록을 다시 받아도 남는다. 숨기기 전에 받은 목록에 있어도 숨김 쪽을 쓴다
+  value().updateChatRoomSettings('77', { roomName: '우리 방' });
+  list = [character, { ...character, id: '77', name: '루미' }];
+  await value().refreshCharacters();
+  assert.equal(value().chatRoomSettings['77'].roomName, '우리 방');
+  assert.equal(value().findCharacter('77').hidden, true);
+
+  // 대화방 열기 응답이 숨김 해제를 알려 주면 그 캐릭터만 빠진다. 대화 목록 전체가 오면 목록에 없는 숨김도 빠진다
+  value().applyChatSessions([session({ characterId: '78', characterName: '코코' })], false);
+  value().applyChatSessions([session({ characterHidden: false })], false);
+  assert.deepEqual(value().hiddenCharacters.map(({ id }) => id), ['78']);
+  assert.equal(value().findCharacter('77').hidden, undefined);
+  value().applyChatSessions([], true);
+  assert.deepEqual(value().hiddenCharacters, []);
+});
+
 test('numeric server IDs retain local introduction content through the character code', () => {
   const { React, render } = hooks();
   const localIntro = { headline: '유지할 소개 제목', tags: [], details: [], sections: [
@@ -466,7 +564,10 @@ test('numeric server IDs retain local introduction content through the character
     '../../components/common/CharacterImage': { CharacterImage: 'CharacterImage' },
     '../../components/common/Icon': { Icon: 'Icon' },
     '../../navigation/NavigationContext': { useNavigation: () => ({}), useRoute: () => ({ params: { characterId: '42' } }) },
-    '../../state/AppContext': { useApp: () => ({ characters: [{ ...character, id: '42', code: 'external-code' }] }) },
+    '../../state/AppContext': { useApp: () => ({ findCharacter: id => (id === '42' ? { ...character, id: '42', code: 'external-code' } : undefined) }) },
+    '../../state/noticeStore': { showNotice() {} },
+    '../../utils/characterAvailability': { CHARACTER_UNAVAILABLE_NOTICE: '지금은 볼 수 없는 캐릭터예요', isCharacterUnavailable: () => false },
+    '../../content/groupChannels': createServices().load('src/content/groupChannels.ts'),
     '../../theme/colors': { colors },
     '../../mocks/characterIntroductions': { MOCK_CHARACTER_INTRODUCTIONS: { 'external-code': localIntro } },
   }).CharacterChannelScreen;
@@ -478,7 +579,11 @@ test('numeric server IDs retain local introduction content through the character
 
 function channelHarness(getCharacterById) {
   const h = hooks({ effects: true });
-  const state = { characterId: '42', characters: [{ ...character, id: '42', code: 'external-code' }], appliedDetails: [] };
+  const state = { characterId: '42', characters: [{ ...character, id: '42', code: 'external-code' }], appliedDetails: [],
+    notices: [], wentBack: 0, refreshed: 0 };
+  // 숨김 안내 판단(404)이 같은 ApiError를 쓰도록 한 harness에서 함께 불러온다
+  const availability = createServices();
+  state.ApiError = availability.load('src/services/apiClient.ts').ApiError;
   let token = 'first-token';
   const sourceCache = new Map();
   const useAuthImageSource = (uri) => {
@@ -499,9 +604,14 @@ function channelHarness(getCharacterById) {
     '../../components/common/AppText': { Text: 'Text' },
     '../../components/common/CharacterImage': { CharacterImage: 'CharacterImage' },
     '../../components/common/Icon': { Icon: 'Icon' },
-    '../../navigation/NavigationContext': { useNavigation: () => ({}), useRoute: () => ({ params: { characterId: state.characterId } }) },
-    '../../state/AppContext': { useApp: () => ({ characters: state.characters,
-      applyCharacterDetail: detail => state.appliedDetails.push(detail) }) },
+    '../../navigation/NavigationContext': { useNavigation: () => ({ goBack: () => { state.wentBack++; } }),
+      useRoute: () => ({ params: { characterId: state.characterId } }) },
+    '../../state/AppContext': { useApp: () => ({ findCharacter: id => state.characters.find(c => c.id === id),
+      applyCharacterDetail: detail => state.appliedDetails.push(detail),
+      refreshCharactersSilently: async () => { state.refreshed++; } }) },
+    '../../state/noticeStore': { showNotice: message => state.notices.push(message) },
+    '../../utils/characterAvailability': availability.load('src/utils/characterAvailability.ts'),
+    '../../content/groupChannels': availability.load('src/content/groupChannels.ts'),
     '../../state/useAuthImageSource': { useAuthImageSource },
     '../../services/characterService': { characterService: { getCharacterById } },
     '../../theme/colors': { colors },
@@ -522,6 +632,36 @@ const galleryImages = [
   { id: '102', imageUrl: 'https://api.example.test/api/images/characters/42/b.webp', sortOrder: 1, width: 800, height: 600 },
 ];
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('channel shows the official channel button only for a group that has an in-app channel screen', () => {
+  const officialButton = tree => findAll(tree, 'Button').find(node => node.props.accessibilityLabel === '공식 채널 열기');
+  for (const [groupCode, shown] of [['peachgirls', true], ['other-ip', false], [undefined, true]]) {
+    const h = channelHarness(() => new Promise(() => {}));
+    h.state.characters = [{ ...character, id: '42', code: 'external-code', groupCode }];
+    assert.equal(Boolean(officialButton(h.render())), shown, `groupCode ${groupCode}`);
+  }
+});
+
+test('channel leaves with a notice when the detail is 404 (hidden meanwhile) and hides a known hidden character', async () => {
+  let h;
+  h = channelHarness(async () => { throw new h.state.ApiError('CHARACTER_NOT_FOUND', '없음', 404); });
+  h.render();
+  h.flushEffects();
+  await settle();
+  assert.deepEqual([h.state.notices, h.state.wentBack, h.state.refreshed], [['지금은 볼 수 없는 캐릭터예요'], 1, 1]);
+  // 다른 오류는 예전처럼 화면 안에서 알린다
+  h = channelHarness(async () => { throw new h.state.ApiError('NETWORK_ERROR', '연결 실패'); });
+  h.state.characters = [];
+  h.render();
+  h.flushEffects();
+  await settle();
+  assert.equal(h.state.wentBack, 0);
+  assert.ok(JSON.stringify(h.render()).includes('캐릭터 정보를 불러오지 못했습니다.'));
+  // 숨긴 캐릭터로 알려진 캐릭터는 상세를 받기 전에도 소개를 그리지 않는다
+  h = channelHarness(() => new Promise(() => {}));
+  h.state.characters = [{ ...character, id: '42', hidden: true }];
+  assert.ok(JSON.stringify(h.render()).includes('캐릭터 정보를 불러오는 중입니다.'));
+});
 
 test('channel fetches its detail, prioritizes server photos and switches the main photo from a thumbnail', async () => {
   const calls = [];

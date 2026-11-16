@@ -3,7 +3,7 @@ import type {
 } from '../types/chat';
 import { ApiError, apiRequest, requestUrl } from './apiClient';
 import { getAccessToken } from './apiConfig';
-import { cursor, id, invalidResponse, record, string } from './apiValidation';
+import { cursor, id, imageUrl, invalidResponse, record, string } from './apiValidation';
 import { assistantText } from '../utils/assistantText';
 import type { Photocard } from '../types/photocard';
 import { parsePhotocard } from './photocardService';
@@ -47,11 +47,21 @@ function parsePage(value: unknown, characterId?: string): MessagePage {
   return { items, nextCursor: cursor(data.nextCursor) };
 }
 
+// 대화 목록 한 줄과 대화방 열기 응답 (S15P31C109-404·405)
+// 캐릭터 이름·사진·숨김 여부는 숨김 기능이 들어간 서버만 보낸다. 없으면 이름·사진 null, 숨김 false로 본다
 function parseSession(value: unknown): ChatSession {
   const data = record(value);
   if (typeof data.unreadCount !== 'number' || !Number.isSafeInteger(data.unreadCount) || data.unreadCount < 0) return invalidResponse();
-  return { characterId: id(data.characterId), lastMessage: data.lastMessage == null ? undefined : parseMessage(data.lastMessage),
-    unreadCount: data.unreadCount, updatedAt: string(data.updatedAt) };
+  if (data.characterHidden != null && typeof data.characterHidden !== 'boolean') return invalidResponse();
+  return {
+    characterId: id(data.characterId),
+    characterName: data.characterName == null ? null : string(data.characterName),
+    characterProfileImageUrl: imageUrl(data.characterProfileImageUrl),
+    characterHidden: data.characterHidden === true,
+    lastMessage: data.lastMessage == null ? undefined : parseMessage(data.lastMessage),
+    unreadCount: data.unreadCount,
+    updatedAt: string(data.updatedAt),
+  };
 }
 
 // 답변 음성 상태 응답 (VOICE-1·2, S15P31C109-315·328). retryAfterMs는 generating일 때만 온다
