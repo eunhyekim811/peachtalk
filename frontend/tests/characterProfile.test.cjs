@@ -4,10 +4,20 @@ const path = require('node:path');
 const test = require('node:test');
 const ts = require('typescript');
 
-function renderProfile(character, width = 390) {
+function renderProfile(character, width = 390, getCharacterById = async () => character) {
   const calls = [];
-  const React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }) };
+  const appliedDetails = [];
+  const listeners = new Set();
+  let focus;
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useRef: current => ({ current }), useCallback: callback => callback,
+  };
   const native = {
+    AppState: { addEventListener: (_event, listener) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    } },
     Image: 'Image', ScrollView: 'ScrollView', TouchableOpacity: 'Button', View: 'View',
     StyleSheet: { create: styles => styles, absoluteFill: {} }, useWindowDimensions: () => ({ width }),
   };
@@ -19,7 +29,10 @@ function renderProfile(character, width = 390) {
   new Function('require', 'module', 'exports', code)(name => {
     if (name === 'react') return React;
     if (name === 'react-native') return native;
-    if (name.endsWith('/AppContext')) return { useApp: () => ({ characters: [character] }) };
+    if (name === '@react-navigation/native') return { useFocusEffect: callback => { focus = callback; } };
+    if (name.endsWith('/characterService')) return { characterService: { getCharacterById } };
+    if (name.endsWith('/AppContext')) return { useApp: () => ({ characters: [character],
+      applyCharacterDetail: detail => appliedDetails.push(detail) }) };
     if (name.endsWith('/NavigationContext')) return {
       useRoute: () => ({ params: { characterId: character.id } }),
       useNavigation: () => ({ navigate: (...args) => calls.push(args), goBack: () => calls.push(['back']) }),
@@ -35,8 +48,34 @@ function renderProfile(character, width = 390) {
     if (!node || typeof node !== 'object') return undefined;
     return predicate(node) ? node : node.children?.flat(Infinity).map(child => find(child, predicate)).find(Boolean);
   }
-  return { tree, calls, find: predicate => find(tree, predicate) };
+  return { tree, calls, appliedDetails, enter: () => focus(),
+    changeAppState: state => { for (const listener of listeners) listener(state); },
+    find: predicate => find(tree, predicate) };
 }
+
+test('profile refreshes on focus and foreground, ignores mismatched and blurred responses, and removes its listener', async () => {
+  const character = { id: 'external-42', name: 'New character' };
+  const pending = [];
+  const h = renderProfile(character, 390, id => new Promise(resolve => pending.push({ id, resolve })));
+  const leave = h.enter();
+  assert.deepEqual(pending.map(request => request.id), [character.id]);
+  pending[0].resolve({ ...character, profileImageUrl: 'https://example.test/updated.png' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.appliedDetails[0].profileImageUrl, 'https://example.test/updated.png');
+  h.changeAppState('background');
+  assert.equal(pending.length, 1);
+  h.changeAppState('active');
+  pending[1].resolve({ id: 'another-character' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.appliedDetails.length, 1);
+  h.changeAppState('active');
+  leave();
+  pending[2].resolve(character);
+  await new Promise(resolve => setImmediate(resolve));
+  h.changeAppState('active');
+  assert.equal(h.appliedDetails.length, 1);
+  assert.equal(pending.length, 3);
+});
 
 test('the central profile photo opens the introduction and the description appears below the name', () => {
   const character = { id: '42', code: 'komi', name: '코미', englishName: 'KOMI', shortBio: '오늘도 반가워!',
