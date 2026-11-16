@@ -69,6 +69,19 @@ class ProactiveScanSqlTest {
                 .doesNotContain(sentToday[0], plannedToday[0], schedulePlannedToday[0]);
     }
 
+    // 관리자가 숨긴 캐릭터의 대화방은 스캔하지 않는다 (S15P31C109-404). 테스트 트랜잭션이라 숨김은 끝나면 되돌려진다
+    @Test
+    void 숨긴_캐릭터의_대화방은_제외한다() {
+        long[] visible = memberWithIdleRoom();
+        long hiddenCharacterId = jdbcTemplate.queryForObject("SELECT id FROM characters ORDER BY id LIMIT 1", Long.class);
+        jdbcTemplate.update("UPDATE characters SET hidden_at = now() WHERE id = ?", hiddenCharacterId);
+
+        assertThat(scannedMemberIds()).doesNotContain(visible[0]);   // 방 A가 숨긴 캐릭터(0번)의 방
+
+        jdbcTemplate.update("UPDATE characters SET hidden_at = NULL WHERE id = ?", hiddenCharacterId);
+        assertThat(scannedMemberIds()).contains(visible[0]);
+    }
+
     @Test
     void 어제_나간_것과_나가지_않은_계획은_세지_않는다() {
         // 계획 행은 방금 만들었으므로(created_at = 지금) 예전 "24시간 안에 만든 계획" 기준이면 모두 제외됐을 회원들이다

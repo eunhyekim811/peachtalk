@@ -28,6 +28,12 @@ public enum ErrorCode {
     // 관리자가 캐릭터 갤러리 사진을 최대 장수(peachtalk.character-image.gallery-max-count)보다 많이 올리려 함 (S15P31C109-360)
     // 응답 message에는 서비스가 최대 장수를 넣는다. 예) "갤러리 사진은 최대 10장까지 등록할 수 있습니다."
     CHARACTER_IMAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "갤러리 사진을 더 등록할 수 없습니다."),
+    // 관리자가 이미 숨긴 캐릭터를 다시 숨기거나, 숨기지 않은 캐릭터의 숨김을 풀려 함 (S15P31C109-404)
+    CHARACTER_ALREADY_HIDDEN(HttpStatus.CONFLICT, "이미 숨긴 캐릭터입니다."),
+    CHARACTER_NOT_HIDDEN(HttpStatus.CONFLICT, "숨긴 캐릭터가 아닙니다."),
+    // 앱: 관리자가 숨긴 캐릭터와 새로 대화하려 함 (메시지 보내기·새 대화방 열기·새 음성 합성·BGM, S15P31C109-404)
+    // 숨김은 해제할 수 있어 410(영구 삭제)이 아니라 409. 기존 대화 읽기는 막지 않는다
+    CHARACTER_HIDDEN(HttpStatus.CONFLICT, "지금은 대화할 수 없는 캐릭터입니다."),
     // 관리자가 이미 회원이 얻은 포토카드를 지우려 함 (S15P31C109-381). 회원의 사진첩에서 카드가 사라지지 않게 막는다
     PHOTOCARD_ALREADY_OWNED(HttpStatus.CONFLICT, "이미 회원이 얻은 포토카드는 삭제할 수 없습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),

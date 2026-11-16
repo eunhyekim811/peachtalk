@@ -33,6 +33,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * 계획 하나를 보낸다 (설계: backend/docs/proactive-message.md 4절).
+ * 0. 관리자가 캐릭터를 숨겼으면 잠금·호출 없이 CANCELED (404)
  * 1. 대화방 잠금(chat:lock, 값 proactive:{planId}) → 못 잡으면 사용자가 대화 중이므로 CANCELED
  * 2. 페르소나·닉네임·최근 이력을 public에서 조회해 요청 조립 (/chat과 같은 조립, 사용자 메시지 없음).
  *    trigger는 계획의 trigger_type에 따라 IDLE(경과 시간) 또는 SCHEDULE(일정 ID·버전, 321)
@@ -77,6 +78,12 @@ public class ProactiveSendService {
     }
 
     public Outcome send(ProactivePlan plan) {
+        // 계획을 잡은 뒤 관리자가 캐릭터를 숨겼으면 보내지 않는다 (S15P31C109-404). 잠금·FastAPI 호출 전에 접는다
+        // 숨김을 풀면 다음 스캔이 다시 계획을 만든다
+        if (isCharacterHidden(plan)) {
+            log.info("선제발화 취소(숨긴 캐릭터): plan={}, conversation={}", plan.getId(), plan.getConversationId());
+            return close(plan, Outcome.CANCELED);
+        }
         String holder = "proactive:" + plan.getId() + ":" + UUID.randomUUID();
         BatchReplyLock.State state = chatReplyLock.acquire(plan.getConversationId(), holder);
         if (state == BatchReplyLock.State.BATCH_BUSY) {
@@ -164,6 +171,14 @@ public class ProactiveSendService {
         OffsetDateTime lastAt = recent.isEmpty() ? plan.getCreatedAt() : recent.getLast().getCreatedAt();
         long idleHours = Math.max(0, Duration.between(lastAt, OffsetDateTime.now()).toHours());
         return Trigger.idle(idleHours);
+    }
+
+    // 대화방·캐릭터를 못 찾는 경우는 여기서 판단하지 않고 아래 generateAndSave가 기존대로 처리한다
+    private boolean isCharacterHidden(ProactivePlan plan) {
+        return conversationRepository.findById(plan.getConversationId())
+                .flatMap(conversation -> characterRepository.findById(conversation.getCharacterId()))
+                .map(Character::isHidden)
+                .orElse(false);
     }
 
     private Outcome close(ProactivePlan plan, Outcome outcome) {

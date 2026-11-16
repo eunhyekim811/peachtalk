@@ -1,8 +1,12 @@
 package com.peachfive.peachtalk.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -299,7 +303,120 @@ class AdminCharacterApiTest {
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    // ===== 숨김·숨김 해제 (S15P31C109-404) =====
+
+    private ResultActions postAs(String token, String path) throws Exception {
+        return mockMvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+    }
+
+    @Test
+    void hide_setsHiddenAt_andKeepsData() throws Exception {
+        postAs(adminToken, "/admin/characters/" + characterId + "/hide")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(characterId))
+                .andExpect(jsonPath("$.hiddenAt").isNotEmpty())
+                .andExpect(jsonPath("$.name").value("테스트"));
+
+        Map<String, Object> row = row();
+        assertThat(row.get("hidden_at")).isNotNull();
+        // 데이터는 지우지 않는다
+        assertThat(row.get("name")).isEqualTo("테스트");
+        assertThat(row.get("persona_profile")).isEqualTo(PERSONA);
+    }
+
+    @Test
+    void hide_alreadyHidden_returns_409() throws Exception {
+        postAs(adminToken, "/admin/characters/" + characterId + "/hide").andExpect(status().isOk());
+
+        postAs(adminToken, "/admin/characters/" + characterId + "/hide")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CHARACTER_ALREADY_HIDDEN"));
+    }
+
+    @Test
+    void unhide_clearsHiddenAt() throws Exception {
+        postAs(adminToken, "/admin/characters/" + characterId + "/hide").andExpect(status().isOk());
+
+        postAs(adminToken, "/admin/characters/" + characterId + "/unhide")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hiddenAt").isEmpty());
+
+        assertThat(row().get("hidden_at")).isNull();
+    }
+
+    @Test
+    void unhide_notHidden_returns_409() throws Exception {
+        postAs(adminToken, "/admin/characters/" + characterId + "/unhide")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CHARACTER_NOT_HIDDEN"));
+    }
+
+    @Test
+    void hideAndUnhide_unknownId_returns_404() throws Exception {
+        postAs(adminToken, "/admin/characters/999999999/hide")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        postAs(adminToken, "/admin/characters/999999999/unhide")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void list_filtersByVisibility() throws Exception {
+        String mine = "$[?(@.id == " + characterId + ")]";
+        // 기본(VISIBLE): 공개 캐릭터만
+        getAs(adminToken, "/admin/characters")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(mine + ".name").value("테스트"))
+                .andExpect(jsonPath("$[*].hiddenAt", everyItem(nullValue())));
+
+        postAs(adminToken, "/admin/characters/" + characterId + "/hide").andExpect(status().isOk());
+
+        getAs(adminToken, "/admin/characters")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(mine).isEmpty());
+        getAs(adminToken, "/admin/characters?visibility=VISIBLE")
+                .andExpect(jsonPath(mine).isEmpty());
+        getAs(adminToken, "/admin/characters?visibility=HIDDEN")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(mine + ".hiddenAt").isNotEmpty())
+                .andExpect(jsonPath("$[*].hiddenAt", everyItem(notNullValue())));
+        getAs(adminToken, "/admin/characters?visibility=ALL")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(mine + ".name").value("테스트"));
+    }
+
+    @Test
+    void list_unknownVisibility_returns_400() throws Exception {
+        getAs(adminToken, "/admin/characters?visibility=DELETED")
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void hiddenCharacter_canStillBeEdited() throws Exception {
+        postAs(adminToken, "/admin/characters/" + characterId + "/hide").andExpect(status().isOk());
+
+        patchCharacter("""
+                {"name": "숨긴 뒤 수정"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("숨긴 뒤 수정"))
+                .andExpect(jsonPath("$.hiddenAt").isNotEmpty());
+    }
+
     // ===== 권한 =====
+
+    @Test
+    void memberToken_returns_403_onHideAndUnhide() throws Exception {
+        postAs(memberToken, "/admin/characters/" + characterId + "/hide")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ADMIN_REQUIRED"));
+        postAs(memberToken, "/admin/characters/" + characterId + "/unhide")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ADMIN_REQUIRED"));
+
+        assertThat(row().get("hidden_at")).isNull();
+    }
 
     @Test
     void memberToken_returns_403_onEveryAdminCharacterApi() throws Exception {

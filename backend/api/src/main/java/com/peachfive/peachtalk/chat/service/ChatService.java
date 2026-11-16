@@ -79,6 +79,10 @@ public class ChatService {
     public SendMessageResponse sendMessage(Long memberId, Long characterId, SendMessageRequest request) {
         Character character = characterRepository.findById(characterId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        // 숨긴 캐릭터와는 새로 대화하지 않는다 (S15P31C109-404). 대화방·잠금·한도 차감 전에 막아 아무것도 남지 않게 한다
+        if (character.isHidden()) {
+            throw new BusinessException(ErrorCode.CHARACTER_HIDDEN);
+        }
         Conversation conversation = conversationService.open(memberId, character);
 
         // 답변 생성 중이면 저장도 FastAPI 호출도 하지 않고 409 (S15P31C109-215)

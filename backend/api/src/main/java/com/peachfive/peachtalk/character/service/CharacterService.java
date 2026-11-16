@@ -31,8 +31,9 @@ public class CharacterService {
         this.imageStorage = imageStorage;
     }
 
+    // 숨긴 캐릭터는 빼고 공개 캐릭터만 돌려준다 (S15P31C109-404)
     public List<CharacterResponse> getCharacters() {
-        List<Character> characters = characterRepository.findAllByOrderByIdAsc();
+        List<Character> characters = characterRepository.findAllByHiddenAtIsNullOrderByIdAsc();
         if (characters.isEmpty()) {
             return List.of();
         }
@@ -50,8 +51,10 @@ public class CharacterService {
                 .toList();
     }
 
+    // 숨긴 캐릭터는 없는 캐릭터처럼 404 (S15P31C109-404)
     public CharacterResponse getCharacter(Long characterId) {
         Character character = characterRepository.findById(characterId) // 단건 조회는 Optional<Character> 반환
+                .filter(found -> !found.isHidden())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)); // 빈 Optional이면 404
         return toResponse(character, characterImageRepository.findByCharacterIdOrderBySortOrderAscIdAsc(characterId));
     }

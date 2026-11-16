@@ -1,6 +1,6 @@
 import { api } from './client'
 
-// 관리자 캐릭터 API (S15P31C109-339, 신규 등록·그룹 357, 사진 360). 메인 API의 /api/admin/characters, /api/admin/character-groups
+// 관리자 캐릭터 API (S15P31C109-339, 신규 등록·그룹 357, 사진 360, 숨김 404). 메인 API의 /api/admin/characters, /api/admin/character-groups
 
 // 목록용. 긴 페르소나 본문은 들어 있지 않다
 export type CharacterSummary = {
@@ -14,8 +14,13 @@ export type CharacterSummary = {
   personaVersion: number
   proactiveMinHours: number
   proactiveMaxHours: number
+  // 숨긴 시각. null이면 공개 (S15P31C109-404)
+  hiddenAt: string | null
   updatedAt: string
 }
+
+// 목록의 공개 상태 필터 (404). VISIBLE = 공개만(기본), HIDDEN = 숨김만, ALL = 전체
+export type CharacterVisibility = 'VISIBLE' | 'HIDDEN' | 'ALL'
 
 export type CharacterDetail = CharacterSummary & {
   groupId: number
@@ -79,8 +84,19 @@ export type CharacterGroup = {
 
 export type CharacterGroupCreate = Omit<CharacterGroup, 'id'>
 
-export function listCharacters(): Promise<CharacterSummary[]> {
-  return api<CharacterSummary[]>('/admin/characters')
+export function listCharacters(visibility: CharacterVisibility = 'VISIBLE'): Promise<CharacterSummary[]> {
+  return api<CharacterSummary[]>(`/admin/characters?visibility=${visibility}`)
+}
+
+// 숨기기 (404). 데이터는 지우지 않는다. 앱 목록·새 대화·선제발화에서 빠지고, 기존 대화방은 회원이 읽기만 할 수 있다
+// 이미 숨겼으면 409 CHARACTER_ALREADY_HIDDEN
+export function hideCharacter(id: number): Promise<CharacterDetail> {
+  return api<CharacterDetail>(`/admin/characters/${id}/hide`, { method: 'POST' })
+}
+
+// 숨김 해제 (404). 다시 앱에 보이고 대화를 이어 갈 수 있다. 숨긴 캐릭터가 아니면 409 CHARACTER_NOT_HIDDEN
+export function unhideCharacter(id: number): Promise<CharacterDetail> {
+  return api<CharacterDetail>(`/admin/characters/${id}/unhide`, { method: 'POST' })
 }
 
 export function getCharacter(id: number): Promise<CharacterDetail> {

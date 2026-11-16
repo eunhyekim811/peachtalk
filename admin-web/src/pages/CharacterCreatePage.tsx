@@ -95,7 +95,7 @@ export function CharacterCreatePage() {
       <div className="page-head">
         <Typography.Title level={4}>캐릭터 등록</Typography.Title>
         <Link to="/characters">목록으로</Link>
-        <Tooltip title="숨김·삭제 기능은 없습니다. 내용은 등록한 뒤에도 고칠 수 있지만 소속 그룹과 코드는 바꿀 수 없습니다. 사진은 등록한 뒤 수정 화면의 사진 관리에서도 바꿀 수 있습니다.">
+        <Tooltip title="등록한 캐릭터는 수정 화면에서 숨길 수 있습니다(삭제는 없음). 내용은 등록한 뒤에도 고칠 수 있지만 소속 그룹과 코드는 바꿀 수 없습니다. 사진은 등록한 뒤 수정 화면의 사진 관리에서도 바꿀 수 있습니다.">
           <Typography.Text type="secondary">등록하면 바로 앱 캐릭터 목록에 나오고 회원이 대화를 시작할 수 있습니다.</Typography.Text>
         </Tooltip>
         {/* 사진은 골라 두기만 하고 등록 직후 올린다 */}

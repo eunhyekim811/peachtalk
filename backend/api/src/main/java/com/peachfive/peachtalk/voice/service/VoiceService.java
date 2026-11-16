@@ -104,6 +104,12 @@ public class VoiceService {
             }
         }
 
+        // 숨긴 캐릭터는 새로 합성하지 않는다 (S15P31C109-404). 이미 만든 음성은 위에서 그대로 돌려줘 다시 들을 수 있다
+        // 차감 전에 막아 한도가 줄지 않게 한다
+        if (characterRepository.findById(characterId).map(Character::isHidden).orElse(false)) {
+            throw new BusinessException(ErrorCode.CHARACTER_HIDDEN);
+        }
+
         // 마이크로초로 자른다: DB(TIMESTAMPTZ)에 저장된 값과 같아야 결과 반영 때 같은 요청인지 비교할 수 있다
         OffsetDateTime requestedAt = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
         usageService.charge(memberId, UsageType.TTS, VoiceSynthesisService.usageKey(messageId));

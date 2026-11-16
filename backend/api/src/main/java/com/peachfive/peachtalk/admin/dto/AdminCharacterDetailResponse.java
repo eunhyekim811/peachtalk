@@ -10,6 +10,7 @@ import java.util.List;
 // groupId·groupName: 소속 그룹 (357). 등록할 때 정하고 그 뒤로는 바꾸지 않는다
 // 사진 (360): profileImageUrl = 갤러리 1순위 사진 주소(앱과 같은 규칙, 없으면 null)
 //   galleryImages·backgroundImage는 수정 화면의 사진 영역이 쓴다. 사진 정리 API에 보낼 ID가 여기 담긴다
+// hiddenAt: 숨긴 시각 (404). null이면 공개
 public record AdminCharacterDetailResponse(
         Long id,
         String code,
@@ -31,6 +32,7 @@ public record AdminCharacterDetailResponse(
         String voiceId,
         Integer proactiveMinHours,
         Integer proactiveMaxHours,
+        OffsetDateTime hiddenAt,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt) {
 
@@ -60,6 +62,7 @@ public record AdminCharacterDetailResponse(
                 character.getVoiceId(),
                 character.getProactiveMinHours(),
                 character.getProactiveMaxHours(),
+                character.getHiddenAt(),
                 character.getCreatedAt(),
                 character.getUpdatedAt());
     }

@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Row, Segmented, Spin, Statistic, Table, Typography } from 'antd'
+import { Alert, Button, Card, Col, Row, Segmented, Spin, Statistic, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
@@ -10,8 +10,19 @@ import { HorizontalBars } from './HorizontalBars'
 
 type CharacterUsage = Dashboard['characters'][number]
 
+// 숨긴 캐릭터(404)도 지난 이용 숫자는 그대로 보여 주고 이름 옆에 "숨김"을 붙인다
+const characterLabel = (c: CharacterUsage) => (c.hidden ? `${c.name} (숨김)` : c.name)
+
 const characterColumns: TableColumnsType<CharacterUsage> = [
-  { title: '캐릭터', dataIndex: 'name' },
+  {
+    title: '캐릭터',
+    render: (_, c) => (
+      <>
+        {c.name}
+        {c.hidden && <Tag style={{ marginLeft: 8 }}>숨김</Tag>}
+      </>
+    ),
+  },
   { title: '대화방 수', dataIndex: 'conversations', width: 160, render: (n: number) => n.toLocaleString() },
   { title: '최근 7일 메시지', dataIndex: 'messagesLast7Days', width: 180, render: (n: number) => n.toLocaleString() },
 ]
@@ -100,14 +111,14 @@ export function DashboardPage() {
               <HorizontalBars
                 title="대화방 수"
                 unit="개"
-                rows={characters.map((c) => ({ key: c.characterId, label: c.name, value: c.conversations }))}
+                rows={characters.map((c) => ({ key: c.characterId, label: characterLabel(c), value: c.conversations }))}
               />
             </Col>
             <Col xs={24} lg={12}>
               <HorizontalBars
                 title="최근 7일 메시지"
                 unit="개"
-                rows={characters.map((c) => ({ key: c.characterId, label: c.name, value: c.messagesLast7Days }))}
+                rows={characters.map((c) => ({ key: c.characterId, label: characterLabel(c), value: c.messagesLast7Days }))}
               />
             </Col>
           </Row>
