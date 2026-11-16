@@ -111,6 +111,21 @@ class ChatDuplicateRequestTest {
     }
 
     @Test
+    void send_whileCharacterEventInProgress_returns409WithProactiveCode() throws Exception {
+        // 배치 서버가 이 대화방에 캐릭터 이벤트 메시지를 넣는 중 (잠금 값이 event:{deliveryId}, S15P31C109-418)
+        // 앱에는 선제발화와 같은 코드로 알린다 (둘 다 "캐릭터가 먼저 말 거는 중")
+        redisTemplate.opsForValue().set(lockKey(), "event:7", Duration.ofSeconds(60));
+
+        send("또 보내기")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CHAT_PROACTIVE_IN_PROGRESS"));
+
+        assertThat(messageRepository.findAll().stream()
+                .filter(m -> m.getConversationId().equals(conversationId))).isEmpty();
+        assertThat(redisTemplate.opsForValue().get(lockKey())).isEqualTo("event:7");
+    }
+
+    @Test
     void send_afterAnswer_releasesLock_soNextMessageSucceeds() throws Exception {
         send("안녕").andExpect(status().isOk());
 

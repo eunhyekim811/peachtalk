@@ -36,6 +36,8 @@ public enum ErrorCode {
     CHARACTER_HIDDEN(HttpStatus.CONFLICT, "지금은 대화할 수 없는 캐릭터입니다."),
     // 관리자가 이미 회원이 얻은 포토카드를 지우려 함 (S15P31C109-381). 회원의 사진첩에서 카드가 사라지지 않게 막는다
     PHOTOCARD_ALREADY_OWNED(HttpStatus.CONFLICT, "이미 회원이 얻은 포토카드는 삭제할 수 없습니다."),
+    // 관리자가 보내기 시작했거나(SENDING·DONE) 이미 취소된 캐릭터 이벤트 메시지를 고치거나 취소하려 함 (S15P31C109-418)
+    CHARACTER_EVENT_NOT_CHANGEABLE(HttpStatus.CONFLICT, "이미 보내기 시작했거나 취소된 이벤트는 바꿀 수 없습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     NICKNAME_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
@@ -65,6 +67,7 @@ public enum ErrorCode {
     // 같은 대화에서 이전 메시지의 답변을 아직 만드는 중 (Redis 잠금, S15P31C109-215)
     CHAT_REPLY_IN_PROGRESS(HttpStatus.CONFLICT, "이전 메시지에 답하는 중이에요. 잠시 후 다시 보내 주세요."),
     // 배치 서버가 이 대화방에 선제발화를 만드는 중 (같은 잠금, 값이 proactive:{planId}. S15P31C109-279)
+    // 캐릭터 이벤트 메시지를 넣는 중(값 event:{deliveryId}, S15P31C109-418)도 앱에는 같은 코드로 알린다
     CHAT_PROACTIVE_IN_PROGRESS(HttpStatus.CONFLICT, "캐릭터가 먼저 말을 거는 중이에요. 잠시 후 다시 보내 주세요."),
 
     // 결제 (토스 결제 연결부, S15P31C109-223)

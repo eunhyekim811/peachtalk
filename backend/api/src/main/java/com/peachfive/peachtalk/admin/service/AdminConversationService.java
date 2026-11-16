@@ -13,6 +13,8 @@ import com.peachfive.peachtalk.chat.entity.Message;
 import com.peachfive.peachtalk.chat.repository.ConversationRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
 import com.peachfive.peachtalk.common.exception.ErrorCode;
+import com.peachfive.peachtalk.event.entity.CharacterEvent;
+import com.peachfive.peachtalk.event.repository.CharacterEventRepository;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
 import java.time.OffsetDateTime;
@@ -20,6 +22,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -43,15 +46,18 @@ public class AdminConversationService {
     private final ConversationRepository conversationRepository;
     private final CharacterRepository characterRepository;
     private final MemberRepository memberRepository;
+    private final CharacterEventRepository characterEventRepository;
 
     public AdminConversationService(AdminConversationQueryRepository queryRepository,
                                     ConversationRepository conversationRepository,
                                     CharacterRepository characterRepository,
-                                    MemberRepository memberRepository) {
+                                    MemberRepository memberRepository,
+                                    CharacterEventRepository characterEventRepository) {
         this.queryRepository = queryRepository;
         this.conversationRepository = conversationRepository;
         this.characterRepository = characterRepository;
         this.memberRepository = memberRepository;
+        this.characterEventRepository = characterEventRepository;
     }
 
     // 회원의 대화방 목록. 최근에 대화한 방이 먼저, 메시지가 없는 방은 뒤에 온다
@@ -109,8 +115,18 @@ public class AdminConversationService {
                 : new HashSet<>(queryRepository.findProactiveMessageIds(
                         messages.stream().map(Message::getId).toList()));
 
+        // 캐릭터 이벤트로 보낸 메시지의 이벤트 제목도 한 번에 읽는다 (418)
+        List<Long> eventIds = messages.stream()
+                .map(Message::getCharacterEventId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, AdminMessageResponse.Event> events = eventIds.isEmpty()
+                ? Map.of()
+                : characterEventRepository.findAllById(eventIds).stream()
+                        .collect(Collectors.toMap(CharacterEvent::getId,
+                                event -> new AdminMessageResponse.Event(event.getId(), event.getTitle())));
+
         List<AdminMessageResponse> items = messages.stream()
-                .map(message -> AdminMessageResponse.of(message, proactiveIds.contains(message.getId())))
+                .map(message -> AdminMessageResponse.of(message, proactiveIds.contains(message.getId()),
+                        message.getCharacterEventId() == null ? null : events.get(message.getCharacterEventId())))
                 .toList();
 
         return new AdminMessagePageResponse(toInfo(conversation), items, page, size, messages.getTotalElements());

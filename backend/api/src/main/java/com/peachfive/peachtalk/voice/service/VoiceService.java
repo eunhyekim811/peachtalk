@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 세 API가 같은 순서로 확인한다 (checkTarget):
  *   ① 로그인 회원 본인 대화방의 정상 ASSISTANT 메시지인가 → 아니면 404 NOT_FOUND
  *      (없는 메시지·남의 메시지·사용자 메시지·차단된 메시지 모두 같은 응답. 있는지 알리지 않는다)
- *   ② 음성으로 만들 수 있는가 (캐릭터 voice_id 있음, 답변 1000자 이하) → 아니면 400 VOICE_NOT_SUPPORTED
+ *   ② 음성으로 만들 수 있는가 (캐릭터 이벤트 공지가 아님(418), 캐릭터 voice_id 있음, 답변 1000자 이하) → 아니면 400 VOICE_NOT_SUPPORTED
  *   ③ 지금 플랜에 음성 한도(TTS_DAILY)가 있는가 → 없으면(FREE) 403 VOICE_PLAN_REQUIRED
  */
 @Service
@@ -177,7 +177,9 @@ public class VoiceService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
 
         String voiceId = character.getVoiceId();
-        if (voiceId == null || voiceId.isBlank() || !fitsTtsLength(message.getText())) {
+        // 캐릭터 이벤트 공지(S15P31C109-418)는 관리자가 쓴 공지 문구라 음성으로 만들지 않는다. 앱도 음성 버튼을 숨긴다
+        if (message.getCharacterEventId() != null
+                || voiceId == null || voiceId.isBlank() || !fitsTtsLength(message.getText())) {
             throw new BusinessException(ErrorCode.VOICE_NOT_SUPPORTED);
         }
         if (!usageService.isAvailable(memberId, UsageType.TTS)) {

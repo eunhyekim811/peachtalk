@@ -88,7 +88,7 @@ public class ChatListService {
                     .findFirst()
                     .ifPresent(message -> lastMessages.put(conversation.getId(), message));
         }
-        Map<Long, String> voiceStates = chatMessageAssembler.voiceStatesOf(lastMessages.values());
+        ChatMessageAssembler.Extras extras = chatMessageAssembler.extrasOf(lastMessages.values());
 
         // 캐릭터 이름·숨김 여부와 대표 사진을 대화방마다 따로 읽지 않고 한 번에 읽는다 (404)
         List<Long> characterIds = conversations.stream().map(Conversation::getCharacterId).distinct().toList();
@@ -99,7 +99,7 @@ public class ChatListService {
         return conversations.stream()
                 .map(conversation -> toSession(conversation, characters.get(conversation.getCharacterId()),
                         profileImageUrls.get(conversation.getCharacterId()),
-                        lastMessages.get(conversation.getId()), voiceStates))
+                        lastMessages.get(conversation.getId()), extras))
                 .toList();
     }
 
@@ -120,10 +120,10 @@ public class ChatListService {
 
     // character: 외래키라 반드시 있지만, 못 찾으면 이름·사진을 비우고 숨김으로 보지 않는다
     private ChatSessionResponse toSession(Conversation conversation, Character character, String profileImageUrl,
-                                          Message last, Map<Long, String> voiceStates) {
+                                          Message last, ChatMessageAssembler.Extras extras) {
         ChatMessageResponse lastMessage = last == null
                 ? null
-                : chatMessageAssembler.toResponse(last, conversation.getCharacterId(), voiceStates);
+                : chatMessageAssembler.toResponse(last, conversation.getCharacterId(), extras);
         return new ChatSessionResponse(
                 String.valueOf(conversation.getCharacterId()),
                 character == null ? null : character.getName(),
