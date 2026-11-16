@@ -36,6 +36,7 @@ const screenTopBackgrounds: Record<string, string> = {
   Settings: colors.membershipBackground,
   CustomerSupport: colors.membershipBackground,
   PaymentHistory: colors.white,
+  PhotocardAlbum: colors.background,
   ChatRoomSettings: colors.backgroundSecondary,
   ProfileEdit: colors.white,
   Notices: colors.membershipBackground,

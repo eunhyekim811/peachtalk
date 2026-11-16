@@ -24,6 +24,7 @@ import { MoreScreen } from '../screens/more/MoreScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { ProfileEditScreen } from '../screens/profile/ProfileEditScreen';
 import { PaymentHistoryScreen } from '../screens/more/PaymentHistoryScreen';
+import { PhotocardAlbumScreen } from '../screens/more/PhotocardAlbumScreen';
 import { NoticesScreen } from '../screens/more/NoticesScreen';
 import { CustomerSupportScreen } from '../screens/more/CustomerSupportScreen';
 import { PrivacyPolicyScreen } from '../screens/more/PrivacyPolicyScreen';
@@ -104,6 +105,7 @@ export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string 
             <Stack.Screen name="Settings" component={SettingsScreen} />
             <Stack.Screen name="ProfileEdit" component={ProfileEditScreen} />
             <Stack.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
+            <Stack.Screen name="PhotocardAlbum" component={PhotocardAlbumScreen} />
             <Stack.Screen name="Notices" component={NoticesScreen} />
             <Stack.Screen name="CustomerSupport" component={CustomerSupportScreen} />
           </>

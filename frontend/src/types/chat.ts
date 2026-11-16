@@ -1,4 +1,5 @@
 import { CharacterId } from './character';
+import type { Photocard } from './photocard';
 
 export type MessageSender = 'user' | 'ai';
 
@@ -52,4 +53,6 @@ export interface SendMessageResult {
   aiMessage: ChatMessage;
   // 이번 답변까지 반영한 오늘 남은 대화 횟수 (S15P31C109-222·292). 서버가 보내지 않으면 null
   remainingQuota: number | null;
+  // 이번 답변으로 얻은 포토카드 (S15P31C109-380·382). 대화 50번마다 한 장. 얻지 못했으면 null
+  acquiredPhotocard: Photocard | null;
 }
