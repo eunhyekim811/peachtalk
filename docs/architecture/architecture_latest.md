@@ -1,7 +1,7 @@
-# 피치톡 시스템 아키텍처 (현재 기준: v17, 2026-11-16)
+# 피치톡 시스템 아키텍처 (현재 기준: v18, 2026-11-16)
 
 다이어그램:
-- `architecture_latest.png` — 시스템 전체 구성 (**v3 그림 그대로, 2026-10-21**). v4~v8에서 바뀐 Redis 컨테이너·토스페이먼츠·메인 API→S3·기억 워커 컨테이너·배치 서버의 실제 연결(Redis 잠금, FastAPI `/proactive`·`/memory/schedules`, `batch` 스키마, FCM 푸시)·비공개 S3를 메인 API가 중계하는 이미지·음성 조회·TTS 경로(메인 API → FastAPI `/tts` → S3 WAV)는 아직 그림에 없다 (아래 "그림에 없거나 미확정인 것" 참고)
+- `architecture_latest.png` — 시스템 전체 구성 (v18, 2026-11-16. 아래 "한눈에 보기"의 연결과 같다). 실선은 지금 동작하는 연결, 점선은 예정이거나 아직 자동화되지 않은 것(TTS 경로, Jenkins 배포)이다. 그림 원본은 `architecture_latest.svg`이며, 고칠 때는 SVG를 고친 뒤 PNG로 다시 뽑는다
 - `chat-flow_latest.png` — 채팅 한 번의 처리 흐름 (v3, 2026-10-21). 메인 API 8단계 · FastAPI 6단계 · 스키마별 읽기·쓰기 · 정상/차단 분기. 3단계 "답변 생성 중 체크"(215)와 플랜 한도 검증(222)은 구현됨
 
 ## 한눈에 보기
@@ -157,7 +157,7 @@ GET /memory/schedules?user_id=&character_id=&from=&to=        ← from·to는 �
 
 ## 아직 그림에 없거나 미확정인 것
 
-- 전체 구성 그림(`architecture_latest.png`)은 v3 그대로다. Redis 컨테이너(메인 API·배치 공용), 기억 워커 컨테이너(ai-worker → ai 스키마·GMS), 배치 서버의 실제 연결(public·batch 스키마, Redis 잠금, FastAPI `/proactive`·`/memory/schedules`, FCM 푸시와 앱의 기기 토큰 등록), 메인 API↔비공개 S3(이미지·음성 조회 중계, 앱은 S3 직접 접근 없음), 메인 API→FastAPI `/tts`→S3 WAV, 결제 API→토스페이먼츠, Jenkins 배포 단계 미구현을 반영해 다시 그려야 한다.
+- 채팅 흐름 그림(`chat-flow_latest.png`)은 v3 그대로다. 포토카드 획득 판정(379)은 그림에 없다.
 - nginx·도메인·HTTPS: 서버용 Compose(`infra/deploy/`)에 nginx 서비스와 외부 포트가 없고 인프라 스토리에도 없다. 이게 없으면 EC2에 서비스를 올려도 앱이 접속할 수 없다.
 - 선제발화 잔여: 배치 ↔ FastAPI `/proactive` 연동은 로컬에서 MESSAGE·SKIP만 확인했다(BLOCKED 응답·SCHEDULE 트리거·서버 연동은 확인 전. SKIP을 없앤 348이 서버 AI 컨테이너에 반영됐는지도 확인 전), 배치 서버 Dockerfile·서버 compose(Redis 의존·FCM 서비스 계정 키 전달 포함, 인프라와 함께. 인수 자료는 `backend/docs/batch-server-handoff.md`). `/proactive` 응답에 `usage`를 넣을지는 AI 담당 결정.
 - 장기기억 운영: 기억 작업 등록 실패 시 채팅 처리 정책(235, 지금은 채팅 전체가 502).
@@ -190,5 +190,6 @@ GET /memory/schedules?user_id=&character_id=&from=&to=        ← from·to는 �
 | v15 | 2026-11-12 | 포토카드·사용자 사진첩 계획 반영(에픽 378, 379~382 예정): 주요 흐름 8 추가(대화 50회마다 1장, 등급 확률 → 등급 안 미보유 카드 균등 랜덤, 중복 없음, 등급 소진 시 아래 → 위 등급, 확률 미설정 캐릭터는 미지급). 채팅 흐름에 획득 판정, 관리자 흐름에 포토카드 관리 추가. S3 `photocards/` 경로와 읽기·쓰기 주체 표에 포토카드 추가. 미확정에 테이블·API 주소·획득 응답 형식 추가. 그림은 v3 그대로 |
 | v16 | 2026-11-13 | 포토카드 획득 판정 구현 반영(379, 로컬 테스트 확인): 테이블 5개 확정(`photocard_grades`·`photocards`·`photocard_grade_rates`·`member_photocards`·`photocard_progress`, V22). 횟수 기준을 "사용자가 보낸 메시지"에서 "정상 답변을 받은 메시지"로 변경(하루 대화 한도와 같은 기준, 표를 만든 뒤부터 셈), 횟수는 별도 표에 둠. 확률 0% 등급은 쓰지 않음, 줄 카드가 없는 차례는 지나감. 미확정에서 테이블 이름 제거. 그림은 v3 그대로 |
 | v17 | 2026-11-16 | 포토카드 사진첩 조회·관리자 관리 구현 반영(380·381, 로컬 확인): 사진첩 조회 `GET /api/photocards/me`, 메시지 전송 응답의 `acquiredPhotocard`, `PhotocardImageAccessPolicy`(얻은 회원만, 관리자는 등록된 카드 모두). 관리자 API 5개(목록·등록·등급 확률 저장·등급 변경·삭제)와 관리자 웹 "포토카드" 서랍, 확률은 합 100이 아니면 거절, 얻은 회원이 있는 카드는 삭제 불가. 미확정의 포토카드 항목을 서버 배포·S3 권한·앱 화면으로 정리. 그림은 v3 그대로 |
+| v18 | 2026-11-16 | 전체 구성 그림을 현재 문서 기준으로 다시 그림(365). v3 그림에 없던 Redis·기억 워커·`batch` 스키마, 배치 서버의 실제 연결(Redis 잠금, FastAPI `/proactive`·`/memory/schedules`, FCM 푸시), 메인 API의 비공개 S3 중계, 토스페이먼츠, TTS 경로(점선), Jenkins 배포 현황(점선)을 넣음. 그림 원본 `architecture_latest.svg` 추가. 본문 구성·흐름은 바뀐 것 없음 |
 
-구버전은 `archive/`에 md·png 한 쌍으로 보관한다. 새 버전을 만들 때는 현재 `architecture_latest.*`를 `archive/architecture_vN.*`로 옮긴 뒤 교체한다. 채팅 흐름 그림이 바뀌면 `chat-flow_latest.png`를 `archive/chat-flow_vN.png`로 같은 방식으로 보관한다.
+구버전은 `archive/`에 md·png 한 쌍으로 보관한다. 새 버전을 만들 때는 현재 `architecture_latest.*`를 `archive/architecture_vN.*`로 옮긴 뒤 교체한다. 그림 원본 SVG는 최신본만 두고 보관하지 않는다. 채팅 흐름 그림이 바뀌면 `chat-flow_latest.png`를 `archive/chat-flow_vN.png`로 같은 방식으로 보관한다.
