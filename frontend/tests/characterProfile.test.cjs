@@ -31,8 +31,12 @@ function renderProfile(character, width = 390, getCharacterById = async () => ch
     if (name === 'react-native') return native;
     if (name === '@react-navigation/native') return { useFocusEffect: callback => { focus = callback; } };
     if (name.endsWith('/characterService')) return { characterService: { getCharacterById } };
-    if (name.endsWith('/AppContext')) return { useApp: () => ({ characters: [character],
-      applyCharacterDetail: detail => appliedDetails.push(detail) }) };
+    if (name.endsWith('/AppContext')) return { useApp: () => ({
+      findCharacter: id => (id === character.id ? character : undefined),
+      applyCharacterDetail: detail => appliedDetails.push(detail), refreshCharactersSilently: async () => {} }) };
+    if (name.endsWith('/noticeStore')) return { showNotice() {} };
+    if (name.endsWith('/characterAvailability')) return { CHARACTER_UNAVAILABLE_NOTICE: '', isCharacterUnavailable: () => false };
+    if (name.endsWith('/groupChannels')) return { groupChannelScreen: () => 'PeachGirls' };
     if (name.endsWith('/NavigationContext')) return {
       useRoute: () => ({ params: { characterId: character.id } }),
       useNavigation: () => ({ navigate: (...args) => calls.push(args), goBack: () => calls.push(['back']) }),
@@ -96,7 +100,7 @@ test('the central profile photo opens the introduction and the description appea
   assert.equal(textGroup.children[1].props.style.textAlign, 'center');
   assert.ok(textGroup.children[1].props.style.fontSize < textGroup.children[0].props.style.fontSize);
   photoButton.props.onPress();
-  screen.find(node => node.props.accessibilityLabel === '코미 프로필에서 피치걸스 공식 채널 바로가기').props.onPress();
+  screen.find(node => node.props.accessibilityLabel === '코미 프로필에서 공식 채널 바로가기').props.onPress();
   screen.find(node => node.props.accessibilityLabel === '코미와 1:1 대화하기').props.onPress();
   screen.find(node => node.props.accessibilityLabel === '캐릭터 목록으로 돌아가기').props.onPress();
   assert.deepEqual(screen.calls, [
