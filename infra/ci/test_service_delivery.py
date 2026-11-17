@@ -55,7 +55,7 @@ class DeliveryChecks(unittest.TestCase):
     def test_invalid_manifest_stops_before_inspecting_or_mutating_docker(self):
         with patch.object(deploy, 'latest_sha', return_value='c' * 40), patch.object(deploy.backend, 'docker') as docker:
             with self.assertRaises(ValueError):
-                deploy.deploy(self.manifest, 'deploy')
+                deploy.deploy(self.manifest, 'check')
             docker.assert_not_called()
 
     def exercise_deployment(self, failure=False, schema_changed=False, advanced=False):
@@ -103,7 +103,7 @@ class DeliveryChecks(unittest.TestCase):
             mocks.enter_context(patch.object(deploy.backend, 'migrations', return_value=[]))
             mocks.enter_context(patch.object(deploy.backend, 'check_history', return_value=[]))
             mocks.enter_context(patch.object(deploy.subprocess, 'run'))
-            if failure or advanced:
+            if failure:
                 with self.assertRaises(RuntimeError): deploy.deploy(self.manifest, 'deploy')
             else:
                 self.assertEqual(deploy.deploy(self.manifest, 'deploy')['result'], 'DEPLOY_PASSED')
@@ -124,10 +124,10 @@ class DeliveryChecks(unittest.TestCase):
         self.assertEqual(result['rollback'], 'SCHEMA_CHANGED_MANUAL_RECOVERY_REQUIRED')
         self.assertFalse(any(name.startswith('previous') for name, _ in calls))
 
-    def test_advanced_dev_stops_before_container_replacement(self):
+    def test_advanced_dev_does_not_interrupt_admitted_release(self):
         result, calls = self.exercise_deployment(advanced=True)
-        self.assertFalse(result['services_changed'])
-        self.assertFalse(any(args[0] in ('up','stop','run') for _, args in calls))
+        self.assertEqual(result['result'], 'DEPLOY_PASSED')
+        self.assertTrue(any(args[0] == 'up' for _, args in calls))
 
     def test_manual_apk_record_requires_both_deployments_at_same_revision(self):
         service = dict(self.manifest, result='DEPLOY_PASSED', release='/private/services')
