@@ -845,6 +845,9 @@ def test_rewrite_builder_keeps_context_and_encodes_only_latest_reason(body, harn
     assert client.post('/chat', json=body).status_code == 200
     original = deepcopy(state.payloads[0])
     rewritten = build_rewrite_messages(original, reason)
+    system = original[0]['content']
+    assert system.index('[자신의 전체 프로필]') < system.index('[앱 채팅 응답 기준]')
+    assert system.index('[앱 채팅 응답 기준]') < system.index('[정체성과 대화의 중심]')
     assert original == state.payloads[0]
     assert rewritten[1:] == original[1:]
     assert rewritten[0]['content'].startswith(original[0]['content'])
