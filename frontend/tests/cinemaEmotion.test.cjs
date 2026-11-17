@@ -99,12 +99,47 @@ test('old-message navigation and updated metadata use the displayed message expr
   assert.equal(portrait(render(messages)).expression, 2);
 });
 
-test('missing or unknown emotion, user messages and reply waiting use neutral', () => {
+test('neutral is used when no valid sent AI emotion exists', () => {
+  assert.equal(portrait(harness()([])).expression, 0);
   for (const emotion of [undefined, null, 'unknown']) {
     assert.equal(portrait(harness()([message('10', emotion)])).expression, 0);
   }
   assert.equal(portrait(harness()([message('10', 'happy', 'user')])).expression, 0);
-  assert.equal(portrait(harness()([message('10', 'happy')], true)).expression, 0);
+});
+
+test('reply waiting and user messages retain the previous sent AI emotion', () => {
+  const render = harness();
+  const messages = [message('10', 'happy')];
+  assert.equal(portrait(render(messages)).expression, 1);
+  assert.equal(portrait(render(messages, true)).expression, 1);
+  messages.push(message('11', 'worried', 'user'));
+  assert.equal(portrait(render(messages, true)).expression, 1);
+  messages.push(message('12', 'worried'));
+  assert.equal(portrait(render(messages)).expression, 3);
+});
+
+test('missing and unknown emotions retain the last valid emotion but explicit neutral resets it', () => {
+  for (const emotion of [undefined, null, 'unknown']) {
+    assert.equal(portrait(harness()([message('10', 'happy'), message('11', emotion)])).expression, 1);
+  }
+  assert.equal(portrait(harness()([message('10', 'happy'), message('11', 'neutral')])).expression, 0);
+});
+
+test('unsent AI messages do not replace the last completed expression', () => {
+  for (const status of ['sending', 'failed']) {
+    const messages = [message('10', 'happy'), { ...message('11', 'worried'), status }];
+    assert.equal(portrait(harness()(messages, true)).expression, 1);
+  }
+});
+
+test('history navigation never borrows a future emotion and a new reply returns to latest', () => {
+  const render = harness();
+  const messages = [message('10', undefined), message('11', 'happy')];
+  let tree = render(messages);
+  find(tree, node => node.props.accessibilityLabel === '이전 대사').props.onPress();
+  assert.equal(portrait(render(messages)).expression, 0);
+  messages.push(message('12', 'worried'));
+  assert.equal(portrait(render(messages)).expression, 3);
 });
 
 test('keyboard resize keeps backdrop framing while dialogue uses the available height', () => {
