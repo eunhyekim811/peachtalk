@@ -1,5 +1,5 @@
 import { Text } from '../common/AppText';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import type { Character } from '../../types/character';
 import type { ChatMessage } from '../../types/chat';
@@ -29,19 +29,26 @@ interface CinemaChatViewProps {
 export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user, messages, isLoading, isReplyDelayed, onPlayAudio, playingVoiceId, onLongPress, onRetry, textScale = 1 }) => {
   // Keep a message ID so returning to this view and newly arriving replies show the latest dialogue.
   const latestId = messages[messages.length - 1]?.id;
-  const [activeId, setActiveId] = useState(latestId);
+  const [selection, setSelection] = useState<{ id: string; latestId: string | undefined }>();
+  const activeId = selection?.latestId === latestId ? selection?.id : undefined;
   const presentation = getCinemaPresentation(character.code || character.id);
   const backgroundSource = presentation?.roomBackground;
   const [sceneHeight, setSceneHeight] = useState(600);
   const [backdropSize, setBackdropSize] = useState({ width: 0, height: 0 });
-  useEffect(() => { setActiveId(latestId); }, [latestId]);
 
   const foundIndex = messages.findIndex((message) => message.id === activeId);
   const index = foundIndex >= 0 ? foundIndex : messages.length - 1;
   const message = messages[index];
-  // 현재 표시 중인 AI 대사의 표정만 사용한다. 이전 대사 탐색도 해당 메시지를 따른다.
-  const expression = !isLoading && message?.sender === 'ai'
-    ? Math.max(0, CINEMA_EXPRESSION_KEYS.findIndex(key => key === message.emotion)) : 0;
+  // 사용자 대사나 감정 없는 응답에서는 해당 시점까지의 마지막 AI 표정을 유지한다.
+  let expression = 0;
+  for (let i = index; i >= 0; i--) {
+    const candidate = messages[i];
+    if (candidate.sender !== 'ai' || candidate.status !== 'sent') continue;
+    const match = CINEMA_EXPRESSION_KEYS.findIndex(key => key === candidate.emotion);
+    if (match < 0) continue;
+    expression = match;
+    break;
+  }
   const isAi = isLoading || message?.sender !== 'user';
   const canGoBack = index > 0;
   const canGoNext = index >= 0 && index < messages.length - 1;
@@ -121,7 +128,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
                 style={styles.previous}
                 disabled={!canGoBack}
                 hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
-                onPress={() => setActiveId(messages[index - 1].id)}
+                onPress={() => setSelection({ id: messages[index - 1].id, latestId })}
                 accessibilityRole="button"
                 accessibilityLabel="이전 대사"
                 accessibilityState={{ disabled: !canGoBack }}
@@ -133,7 +140,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
                 style={[styles.next, !canGoNext && styles.nextDisabled]}
                 disabled={!canGoNext}
                 hitSlop={6}
-                onPress={() => setActiveId(messages[index + 1].id)}
+                onPress={() => setSelection({ id: messages[index + 1].id, latestId })}
                 accessibilityRole="button"
                 accessibilityLabel="다음 대사"
                 accessibilityState={{ disabled: !canGoNext }}
