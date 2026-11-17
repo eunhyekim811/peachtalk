@@ -54,3 +54,9 @@ python3 -m unittest discover -s infra/ci -p test_mr_migrations.py
 - 잡 생성·수정 시에는 기존 잡/토큰/웹훅을 덮어쓰지 않고, 운영 배포 잡과 별도로 유지한다. MR 검사는 DB와 운영 배포 권한을 사용하지 않는다.
 
 공식 연결 근거: [Jenkins GitLab 상태 게시](https://www.jenkins.io/doc/pipeline/steps/gitlab-plugin/), [GitLab API 토큰 바인딩](https://www.jenkins.io/doc/pipeline/steps/credentials-binding/).
+
+### Jenkins MR update settings
+
+Use `triggerOnMergeRequest=true`, `triggerOpenMergeRequestOnPush=source`, and `triggerOnPush=false`. The `never` setting rejects updates to open MRs even when the webhook is received. Select only Merge request events in GitLab.
+
+Install `infra/jenkins/init.groovy.d/migration-mr-queue.groovy` as a Jenkins startup script. For this checker job only, it removes candidate RevisionParameterAction overrides to retain the trusted checker SHA, and uses MR IID plus SHA as queue identity. Validate changes with `infra/jenkins/test_migration_queue.groovy` in the Jenkins classloader.
