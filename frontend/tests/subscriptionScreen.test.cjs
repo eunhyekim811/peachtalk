@@ -13,7 +13,7 @@ async function subscriptionScreen(currentPlan = 'FREE', width = 390, fontScale =
   let focused = false;
   let effects = [];
   const plans = ['FREE', 'PRO', 'MAX'].map((id, i) => ({
-    id, name: id, priceText: `${i * 10000}원`, benefits: [`하루 채팅 ${20 + i * 100}회`],
+    id, name: id, priceText: `${i * 10000}원`, benefits: [`월 채팅 ${20 + i * 100}회`],
   }));
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),

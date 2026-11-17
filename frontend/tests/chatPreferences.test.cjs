@@ -178,23 +178,40 @@ test('chat settings controls update shared preferences and are absent from envir
   const patches = [];
   const shared = { textSize: '보통', enterToSend: false };
   let ready = true;
+  let routeCharacterId = '42';
+  let notificationState = { ready: true, loading: false, settings: { pushEnabled: true, proactiveEnabled: true } };
+  const notificationPatches = [];
+  let notificationRetries = 0;
+  let previousNotifications;
   const imports = {
     react: { ...React, useState: initial => [initial, () => {}], useRef: initial => ({ current: initial }), useEffect() {} },
     'react-native': { View: 'View', ScrollView: 'ScrollView', TextInput: 'Input', TouchableOpacity: 'Button',
       Modal: 'Modal', Pressable: 'Pressable', Keyboard: { dismiss() {} }, StyleSheet: { create: styles => styles } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 0 }) },
-    '../../state/AppContext': { useApp: () => ({ logout() {}, chatPreferences: shared, chatPreferencesReady: ready,
-      characters: [{ id: '42', name: '코미' }], chatRoomSettings: { '42': { roomName: '코미와의 대화방' } },
+    '../../state/AppContext': { useApp: () => ({ logout() {}, user: { id: '7' }, chatPreferences: shared, chatPreferencesReady: ready,
+      characters: [{ id: '42', name: '코미' }], findCharacter: id => (id === '42' ? { id: '42', name: '코미' } : undefined),
+      chatRoomSettings: { '42': { roomName: '코미와의 대화방' } },
       updateChatRoomSettings() {}, leaveChatRoom() {},
       updateChatPreferences: patch => { patches.push(patch); Object.assign(shared, patch); } }) },
     '../../navigation/NavigationContext': { useNavigation: () => ({ goBack() {}, navigate() {} }),
-      useRoute: () => ({ params: { characterId: '42' } }) },
+      useRoute: () => ({ params: { characterId: routeCharacterId } }) },
     'expo-image-picker': {}, 'expo-file-system': {},
+    '../../components/common/FeedbackStates': { ErrorState: 'ErrorState' },
     '../../components/chat/BackgroundColorPicker': { BackgroundColorPicker: 'BackgroundColorPicker' },
     '../../services/authService': { authService: {} },
     '../../services/apiConfig': { REGISTRATION_TERMS: [] },
-    '../../state/useNotificationSettings': { useNotificationSettings: () => ({ ready: true, settings: { pushEnabled: true } }) },
-    '../../utils/appVersion': { getAppVersion: () => '1.0.0 (9)' },
+    '../../state/useNotificationSettings': { useNotificationSettings: () => ({ ...notificationState, paused: notificationState.paused ?? false,
+      updateSettings: patch => { notificationPatches.push(patch); Object.assign(notificationState.settings, patch); },
+      setPaused: paused => {
+        if (paused) previousNotifications = { ...notificationState.settings };
+        const patch = paused ? { pushEnabled: false, proactiveEnabled: false } : previousNotifications;
+        notificationPatches.push(patch);
+        Object.assign(notificationState.settings, patch);
+        notificationState.paused = paused;
+      },
+      retry: () => { notificationRetries++; },
+    }) },
+    '../../utils/appVersion': { getAppVersion: () => '1.9.0' },
     '../../state/noticeStore': { showNotice() {} },
   };
   for (const theme of ['colors', 'spacing', 'typography']) imports[`../../theme/${theme}`] = services.load(`src/theme/${theme}.ts`);
@@ -209,11 +226,63 @@ test('chat settings controls update shared preferences and are absent from envir
     return [node, ...React.Children.toArray(node.props.children).flatMap(nodes)];
   }
   const setting = label => nodes(ChatRoomSettingsScreen()).find(node => node.props.label === label);
+  const pauseSetting = () => nodes(SettingsScreen()).find(node => node.props.label === '알림 일시정지 설정');
+  notificationState = { ready: false, loading: true, settings: null };
+  assert.equal(pauseSetting().props.switchLoading, true);
+  assert.equal(pauseSetting().props.subLabel, undefined);
+  assert.equal(pauseSetting().props.disabled, true);
+  notificationState = { ready: true, loading: false, settings: { pushEnabled: false, proactiveEnabled: true } };
+  assert.equal(pauseSetting().props.switchLoading, false);
+  assert.equal(pauseSetting().props.switchValue, false);
+  assert.equal(pauseSetting().props.subLabel, undefined);
+  const environmentSetting = label => nodes(SettingsScreen()).find(node => node.props.label === label);
+  assert.equal(environmentSetting('채팅 알림 설정'), undefined);
+  for (const label of ['알림 일시정지 설정', '새 메시지 수신 알림', '캐릭터 선제 발화 알림']) {
+    assert.equal(environmentSetting(label).props.hasSwitch, true);
+    assert.equal(environmentSetting(label).props.disabled, false);
+    assert.deepEqual(environmentSetting(label).props.style, environmentSetting('프로필 수정').props.style);
+    assert.equal(environmentSetting(label).props.style.minHeight, 52);
+  }
+  assert.equal(environmentSetting('새 메시지 수신 알림').props.switchValue, false);
+  assert.equal(environmentSetting('캐릭터 선제 발화 알림').props.switchValue, true);
+  environmentSetting('새 메시지 수신 알림').props.onSwitchChange(true);
+  assert.equal(environmentSetting('새 메시지 수신 알림').props.switchValue, true);
+  environmentSetting('새 메시지 수신 알림').props.onSwitchChange(false);
+  assert.equal(pauseSetting().props.switchValue, false);
+  environmentSetting('캐릭터 선제 발화 알림').props.onSwitchChange(false);
+  assert.deepEqual(notificationPatches, [{ pushEnabled: true }, { pushEnabled: false }, { proactiveEnabled: false }]);
+  notificationState.settings = { pushEnabled: true, proactiveEnabled: true };
+  pauseSetting().props.onSwitchChange(true);
+  assert.deepEqual(notificationPatches.at(-1), { pushEnabled: false, proactiveEnabled: false });
+  assert.equal(pauseSetting().props.switchValue, true);
+  assert.equal(environmentSetting('새 메시지 수신 알림').props.disabled, true);
+  assert.equal(environmentSetting('캐릭터 선제 발화 알림').props.disabled, true);
+  assert.equal(environmentSetting('새 메시지 수신 알림').props.switchValue, false);
+  assert.equal(environmentSetting('캐릭터 선제 발화 알림').props.switchValue, false);
+  pauseSetting().props.onSwitchChange(false);
+  assert.deepEqual(notificationPatches.at(-1), { pushEnabled: true, proactiveEnabled: true });
+  assert.equal(environmentSetting('캐릭터 선제 발화 알림').props.switchValue, true);
+  const notificationSection = nodes(SettingsScreen()).find(node => node.type === 'SectionCard' && node.props.title === '알림');
+  const notificationRows = React.Children.toArray(notificationSection.props.children).filter(node => node.type === 'SettingsRow');
+  assert.deepEqual(notificationRows.map(node => node.props.label), [
+    '야간 에티켓 시간 (23:00 ~ 08:00)', '알림 일시정지 설정', '새 메시지 수신 알림', '캐릭터 선제 발화 알림',
+  ]);
+  const night = environmentSetting('야간 에티켓 시간 (23:00 ~ 08:00)');
+  assert.equal(night.props.showChevron, false);
+  assert.equal(night.props.hasSwitch, undefined);
+  assert.equal(night.props.subLabel, undefined);
+  notificationState = { ...notificationState, error: '설정 조회 오류', ready: false };
+  const retry = nodes(SettingsScreen()).find(node => node.props.title === '다시 불러오기');
+  assert.ok(retry);
+  retry.props.onPress();
+  assert.equal(notificationRetries, 1);
+  assert.equal(environmentSetting('새 메시지 수신 알림').props.disabled, true);
+  notificationState = { ...notificationState, error: undefined, ready: true };
   const fontSize = imports['../../theme/typography'].fontSize;
   for (const section of nodes(ChatRoomSettingsScreen()).filter(node => node.type === 'SectionCard')) {
     assert.equal(section.props.titleStyle.fontSize, fontSize.sm);
   }
-  for (const label of ['글자 크기', 'Enter 키로 전송', '배경 설정', '채팅방 나가기']) {
+  for (const label of ['글자 크기', 'Enter 키로 줄바꿈', '배경 설정', '채팅방 나가기']) {
     assert.equal(setting(label).props.labelStyle.fontSize, fontSize.base);
   }
   for (const label of ['글자 크기', '배경 설정']) {
@@ -228,7 +297,11 @@ test('chat settings controls update shared preferences and are absent from envir
     setting('글자 크기').props.onPress();
     assert.equal(setting('글자 크기').props.valueText, expected);
   }
-  setting('Enter 키로 전송').props.onSwitchChange(true);
+  assert.equal(setting('Enter 키로 줄바꿈').props.subLabel, undefined);
+  assert.equal(setting('Enter 키로 줄바꿈').props.switchValue, false);
+  setting('Enter 키로 줄바꿈').props.onSwitchChange(true);
+  assert.equal(setting('Enter 키로 줄바꿈'), undefined);
+  assert.equal(setting('Enter 키로 전송').props.subLabel, undefined);
   assert.equal(setting('Enter 키로 전송').props.switchValue, true);
   assert.deepEqual(patches.at(-1), { enterToSend: true });
   ready = false;
@@ -237,4 +310,9 @@ test('chat settings controls update shared preferences and are absent from envir
   assert.equal(nodes(SettingsScreen()).some(node => node.props.label === '배터리 사용량 최적화 제외'), false);
   assert.equal(nodes(SettingsScreen()).some(node => node.props.title === '메시지 수신 관리'), false);
   assert.equal(JSON.stringify(SettingsScreen()).includes('PeachTalk Mobile Framework'), false);
+  // 모르는 캐릭터의 대화방 설정은 다른 캐릭터의 설정 대신 안내만 보여 준다 (405)
+  routeCharacterId = '99';
+  const missing = nodes(ChatRoomSettingsScreen());
+  assert.equal(missing.find(node => node.type === 'ErrorState').props.message, '채팅방 설정을 열 수 없어요.');
+  assert.equal(missing.some(node => node.props.label === '배경 설정'), false);
 });

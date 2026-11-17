@@ -14,8 +14,12 @@ interface ChatListItemProps {
   lastMessage?: ChatMessage;
   unreadCount?: number;
   onPress: () => void;
-  onProfilePress: () => void;
+  // 없으면 아바타를 눌러도 아무 일도 없다 (숨긴 캐릭터, 405)
+  onProfilePress?: () => void;
 }
+
+// 관리자가 숨긴 캐릭터의 대화방 표시 (S15P31C109-405). 회원에게는 "숨김" 대신 이 말을 쓴다
+export const ENDED_CHAT_LABEL = '대화 종료';
 
 const formatChatTime = (isoString?: string): string => {
   if (!isoString) return '';
@@ -39,14 +43,16 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   const timeText = lastMessage?.createdAt
     ? formatChatTime(lastMessage.createdAt)
     : '오늘';
+  const ended = character.hidden === true;
 
   return (
     <View style={styles.container}>
       <TouchableOpacity
         onPress={onProfilePress}
+        disabled={!onProfilePress}
         activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel={`${character.name} 프로필 보기`}
+        accessibilityRole={onProfilePress ? 'button' : 'image'}
+        accessibilityLabel={onProfilePress ? `${character.name} 프로필 보기` : `${character.name} 사진`}
       >
         <Avatar
           size={64}
@@ -62,11 +68,19 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         onPress={onPress}
         activeOpacity={0.7}
         accessibilityRole="button"
-        accessibilityLabel={`${character.name} 대화방 열기`}
-        accessibilityHint={unreadCount > 0 ? `안 읽은 메시지 ${unreadCount}개` : undefined}
+        accessibilityLabel={`${character.name} 대화방 열기${ended ? `, ${ENDED_CHAT_LABEL}` : ''}`}
+        accessibilityHint={[
+          unreadCount > 0 ? `안 읽은 메시지 ${unreadCount}개` : null,
+          ended ? '지난 대화만 볼 수 있어요' : null,
+        ].filter(Boolean).join(', ') || undefined}
       >
         <View style={styles.topRow}>
           <Text style={styles.characterName} numberOfLines={1}>{roomName || character.name}</Text>
+          {ended && (
+            <View style={styles.endedPill}>
+              <Text style={styles.endedText}>{ENDED_CHAT_LABEL}</Text>
+            </View>
+          )}
           <Text style={styles.timeText}>{timeText}</Text>
         </View>
 
@@ -117,6 +131,19 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: fontSize.sm,
     color: colors.textMuted,
+  },
+  endedPill: {
+    backgroundColor: colors.backgroundTertiary,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginRight: spacing.sm,
+    flexShrink: 0,
+  },
+  endedText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary,
   },
   bottomRow: {
     flexDirection: 'row',

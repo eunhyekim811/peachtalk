@@ -8,6 +8,12 @@ const ts = require('typescript');
 function createServices(fetcher = () => assert.fail('Unexpected network request'), platform = 'web', modules = {}) {
   const cache = new Map();
   // 기기 암호화 저장소(expo-secure-store) 대역. harness마다 비어 있는 상태로 시작한다.
+  const asyncStorage = new Map();
+  const asyncStorageModule = {
+    getItem: async key => asyncStorage.get(key) ?? null,
+    setItem: async (key, value) => { asyncStorage.set(key, value); },
+    removeItem: async key => { asyncStorage.delete(key); },
+  };
   const secureStore = new Map();
   const secureStoreModule = {
     getItemAsync: async (key) => secureStore.get(key) ?? null,
@@ -29,6 +35,7 @@ function createServices(fetcher = () => assert.fail('Unexpected network request'
       if (name === 'react-native') return { Platform: { OS: platform } };
       if (name === 'expo-file-system') return {};
       if (name === 'expo-secure-store') return secureStoreModule;
+      if (name === '@react-native-async-storage/async-storage') return asyncStorageModule;
       if (!name.startsWith('.')) throw new Error(`Unexpected import ${name}`);
       const target = path.resolve(path.dirname(file), name);
       return load(path.relative(root, fs.existsSync(target + '.ts') ? target + '.ts' : target + '.tsx'));

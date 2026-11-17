@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 // 자동 갱신만 멈추고(CANCEL_SCHEDULED), 이미 결제한 기간은 만료일까지 그대로 쓴다
 // 기간이 끝나면 자동 갱신 스케줄러(226)가 결제 없이 계약을 종료(EXPIRED)한다
 // 해지 취소·해지 사유는 없고 카드는 지우지 않는다
+// 바로 끝내고 남은 기간을 환불받는 즉시 해지는 SUB-6(SubscriptionTerminateService, S15P31C109-385)
 // 이용 제한 회원(403) 확인은 컨트롤러에서 MemberAccessChecker로 한다
 @Service
 public class SubscriptionCancelService {

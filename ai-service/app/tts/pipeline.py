@@ -8,6 +8,14 @@ import wave
 
 import httpx
 
+_AYAA_STYLE = (
+    "가까운 사람에게 방금 있었던 일을 들려주듯 다정하고 또렷한 일상 한국어로 말해. "
+    "편한 보통 대화 속도로 말하고, 평소 말하는 음높이 주변의 아주 좁은 범위에서 이어가. "
+    "새 문장의 첫마디나 강조하는 단어에서도 음높이를 크게 바꾸지 않아. "
+    "마지막 어미는 음을 올리거나 길게 끌지 않고 가볍고 부드럽게 맺어. "
+    "다정함은 부드러운 발음과 담백한 호흡으로 전해."
+)
+
 _BASE_STYLE = (
     "Speak in everyday Korean as if talking to one person. "
     "Keep a comfortable conversational pace, with brief pauses at natural phrase boundaries."
@@ -25,6 +33,20 @@ _DEFAULT_EMOTION_STYLES = {
     "surprised": "React with a brief lift at the start, then settle into a natural tone.",
     "worried": "Sound gently concerned and sympathetic, with a soft voice and a slightly slower pace.",
     "shy": "Sound softly bashful, with a brief hesitation and a gentle delivery.",
+}
+_KOMI_STYLE = (
+    "마음이 조금씩 가까워지는 사람에게 편하게 말을 건네듯, 자연스러운 일상 한국어로 말해. "
+    "애정은 목소리에 은은하게 담아. 뜻이 이어지는 구절은 한 호흡으로 말하고, 생각이 바뀌는 곳에서 잠깐 쉬어. "
+    "질문은 궁금한 마음이 자연스럽게 묻어나게 하고, 평서문은 말끝을 부드럽게 맺어. "
+    "밝고 장난기 있게 말해. 가볍게 웃는 기색을 담고, 반가운 첫마디나 장난스러운 질문에만 살짝 탄력을 줘. "
+    "말은 경쾌하게 이어가고, 뒤 문장은 편한 대화 속도로 말해."
+)
+_KOMI_EMOTION_STYLES = {
+    "neutral": "평소 대화에서는 문장 앞과 중간에 가벼운 생기를 담고, 평서문의 마지막 어미는 음을 살짝 낮추며 편하게 맺어.",
+    "happy": "좋은 소식을 듣고 진심으로 반가워하듯, 첫마디에 따뜻한 웃음기를 살짝 담아. 이어지는 말은 평소 속도로 해.",
+    "surprised": "첫마디에 짧게 놀란 기색이 묻어나게 하고, 바로 평소 말투로 이어가.",
+    "worried": "상대의 이야기를 기다려주듯 부드럽게 말하고, 질문 뒤에 잠깐 여유를 둬.",
+    "shy": "첫마디를 살짝 조심스럽게 꺼내고, 이어지는 말은 편하게 해.",
 }
 _DECORATIVE_SYMBOLS = str.maketrans("", "", "♡♥☆★")
 
@@ -79,6 +101,20 @@ def _gms_audio(response):
     raise TtsError("gms", "invalid_audio")
 
 
+async def synthesize_niah(text, url, token, client):
+    text = text.translate(_DECORATIVE_SYMBOLS).strip()
+    if not text or len(text) > 1000:
+        raise TtsError("input", "invalid_request")
+    if not token:
+        raise TtsError("config", "not_configured")
+    response = await _post(
+        client, "runpod", url, 90,
+        headers={"Authorization": f"Bearer {token}", "Accept": "audio/wav"},
+        json={"text": text},
+    )
+    return wav_bytes(response.content, "runpod")
+
+
 async def synthesize(
     text: str,
     voice_id: str,
@@ -100,17 +136,26 @@ async def synthesize(
     if not text or len(text) > 1000 or not voice_id.strip():
         raise TtsError("input", "invalid_request")
     voice_style = voice_style.strip()
-    if voice_style:
+    use_komi_preset = voice_id == "komi_voice" and not voice_style
+    if voice_style or use_komi_preset:
+        text = text.translate(_DECORATIVE_SYMBOLS).strip()
+        if not text:
+            raise TtsError("input", "invalid_request")
+    if voice_id == "ayaa_voice" and not voice_style:
         text = text.translate(_DECORATIVE_SYMBOLS).strip()
         if not text:
             raise TtsError("input", "invalid_request")
     if not all((gms_url, gms_key, gms_model, gms_voice, runpod_url, runpod_token)):
         raise TtsError("config", "not_configured")
 
-    if voice_style:
+    if use_komi_preset:
+        style = f"{_KOMI_STYLE} {_KOMI_EMOTION_STYLES.get(emotion or 'neutral', _KOMI_EMOTION_STYLES['neutral'])}"
+    elif voice_style:
         style = " ".join(filter(None, (_BASE_STYLE, voice_style, _EMOTION_STYLES.get(emotion))))
     else:
         style = f"{_DEFAULT_STYLE} {_DEFAULT_EMOTION_STYLES.get(emotion, _DEFAULT_EMOTION_STYLES['neutral'])}"
+    if voice_id == "ayaa_voice" and not voice_style:
+        style = _AYAA_STYLE
     speech = await _post(
         client, "gms", gms_url, gms_timeout,
         headers={"x-goog-api-key": gms_key},

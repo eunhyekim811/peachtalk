@@ -31,8 +31,9 @@ export type RootStackParamList = {
   ChatRoomSettings: { characterId: CharacterId };
   Settings: undefined;
   ProfileEdit: undefined;
-  NotificationSettings: undefined;
   PaymentHistory: undefined;
+  // 사용자 사진첩: 얻은 포토카드 모아 보기 (S15P31C109-382)
+  PhotocardAlbum: undefined;
   Notices: undefined;
   CustomerSupport: undefined;
   PrivacyPolicy: undefined;

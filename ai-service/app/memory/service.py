@@ -39,7 +39,7 @@ from datetime import date, datetime, time, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -378,6 +378,12 @@ def delete_event(
     return result
 
 
+# 기억을 읽기만 하는 조회(답변 전 조회·의미 검색·활성 목록)는 벡터 열을 가져오지 않는다 (S15P31C109-392).
+# 벡터는 1건당 숫자 1,536개라 같이 읽으면 건수에 비례해 느려지는데(1,000건 0.4초, -384), 이 조회들은 벡터 값을 쓰지 않는다.
+# 거리는 DB가 계산한다. 같은 세션에서 나중에 벡터가 필요하면(정정 때 이어 쓰기) 그 속성을 읽는 순간 그 행만 따로 가져온다.
+WITHOUT_VECTOR = defer(MemoryVersion.embedding)
+
+
 def list_active_events(session: Session, user_id: int, character_id: int) -> MemoryEventList:
     """삭제되지 않은 사건의 current 버전만 사건 생성 순서대로 돌려준다.
 
@@ -394,6 +400,7 @@ def list_active_events(session: Session, user_id: int, character_id: int) -> Mem
                 MemoryEvent.deleted_at.is_(None),
                 MemoryVersion.version_status == "current",
             )
+            .options(WITHOUT_VECTOR)
             .order_by(MemoryEvent.id)
         ).all()
     return MemoryEventList(
@@ -480,6 +487,7 @@ def search_similar(
             select(MemoryEvent, MemoryVersion, distance)
             .join(MemoryVersion, MemoryVersion.event_id == MemoryEvent.id)
             .where(*conditions)
+            .options(WITHOUT_VECTOR)  # 거리 계산에는 쓰지만(SQL 안) 벡터 값 자체는 받아 오지 않는다
             .order_by(distance, MemoryEvent.last_source_message_id.desc(), MemoryEvent.id)
             .limit(limit)
         ).all()

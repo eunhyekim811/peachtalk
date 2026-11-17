@@ -6,7 +6,10 @@ import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.subscription.dto.PaymentHistoryItem;
 import com.peachfive.peachtalk.subscription.dto.PaymentHistoryResponse;
 import com.peachfive.peachtalk.subscription.entity.Payment;
+import com.peachfive.peachtalk.subscription.entity.PaymentRefund;
+import com.peachfive.peachtalk.subscription.entity.PaymentRefundStatus;
 import com.peachfive.peachtalk.subscription.entity.Plan;
+import com.peachfive.peachtalk.subscription.repository.PaymentRefundRepository;
 import com.peachfive.peachtalk.subscription.repository.PaymentRepository;
 import com.peachfive.peachtalk.subscription.repository.PlanRepository;
 import java.time.OffsetDateTime;
@@ -33,10 +36,13 @@ public class PaymentHistoryService {
 
     private final PaymentRepository paymentRepository;
     private final PlanRepository planRepository;
+    private final PaymentRefundRepository paymentRefundRepository;
 
-    public PaymentHistoryService(PaymentRepository paymentRepository, PlanRepository planRepository) {
+    public PaymentHistoryService(PaymentRepository paymentRepository, PlanRepository planRepository,
+                                 PaymentRefundRepository paymentRefundRepository) {
         this.paymentRepository = paymentRepository;
         this.planRepository = planRepository;
+        this.paymentRefundRepository = paymentRefundRepository;
     }
 
     // 승인된 결제만 승인 시각 최신순. page는 0부터, size는 1~50 (범위 밖이면 400, 잘라내지 않는다)
@@ -53,8 +59,14 @@ public class PaymentHistoryService {
         Map<String, Plan> plans = planRepository.findAllById(planCodes).stream()
                 .collect(Collectors.toMap(Plan::getCode, Function.identity()));
 
+        // 환불도 이 페이지의 결제 것만 한 번에 읽는다 (결제당 최대 하나, S15P31C109-385)
+        List<Long> paymentIds = payments.stream().map(Payment::getId).toList();
+        Map<Long, PaymentRefundStatus> refundStatuses = paymentIds.isEmpty() ? Map.of()
+                : paymentRefundRepository.findByPaymentIdIn(paymentIds).stream()
+                        .collect(Collectors.toMap(PaymentRefund::getPaymentId, PaymentRefund::getStatus));
+
         List<PaymentHistoryItem> items = payments.stream()
-                .map(payment -> toItem(payment, plans.get(payment.getPlanCode())))
+                .map(payment -> toItem(payment, plans.get(payment.getPlanCode()), refundStatuses.get(payment.getId())))
                 .toList();
         return new PaymentHistoryResponse(items, page, size, payments.hasNext());
     }
@@ -63,11 +75,12 @@ public class PaymentHistoryService {
     // approvedAt: 승인된 결제는 항상 있다 (DB 제약 ck_payments_approved)
     //             앱에 내보내는 시각은 한국 시간(+09:00)으로 맞춘다 (SUB-2·회원 API와 같음, S15P31C109-285)
     //             DB에서 읽은 값은 UTC로 올 수 있다
-    private static PaymentHistoryItem toItem(Payment payment, Plan plan) {
+    // refundStatus: 환불이 없으면 null
+    private static PaymentHistoryItem toItem(Payment payment, Plan plan, PaymentRefundStatus refundStatus) {
         String type = payment.isFirstPayment() ? PaymentHistoryItem.TYPE_FIRST : PaymentHistoryItem.TYPE_RENEWAL;
         OffsetDateTime approvedAt = payment.getApprovedAt().atZoneSameInstant(ClockConfig.KST).toOffsetDateTime();
         return new PaymentHistoryItem(payment.getId(), PaymentOrderService.orderName(plan), payment.getPlanCode(),
-                payment.getAmount(), type, approvedAt, card(payment));
+                payment.getAmount(), type, approvedAt, card(payment), refundStatus);
     }
 
     // 결제에 카드 정보가 하나도 없으면 null (SUB-2의 card: null과 같은 방식)

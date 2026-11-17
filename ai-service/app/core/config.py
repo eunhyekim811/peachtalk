@@ -63,6 +63,17 @@ class Settings(BaseSettings):
     # 같은 대화의 뒤 작업도 함께 기다린다. /chat 전체 제한(25초)보다 길고 저장 지연 한도(240초, 20턴 소요 시간)보다
     # 짧아야 한다. 600 → 60초(S15P31C109-356, 근거 eval/results/memory-delay-budget-2026-11-11.md).
     memory_job_registered_timeout_seconds: int = 60
+    # 끝난 작업 기록 정리(S15P31C109-393, app/memory/job_cleanup.py). 기억 워커가 시작할 때와 그 뒤 주기마다 돌린다.
+    # done이 된 지 이 일수가 지난 행은 지운다. 0이면 지우지 않는다. 지우면 그 작업의 처리 기록(게이트 판정 등)도 사라지므로
+    # 운영 기록으로 하는 측정(-390 게이트 놓침)에 필요한 기간보다 길게 둔다.
+    memory_job_done_retention_days: int = Field(default=90, ge=0)
+    # failed가 된 지 이 일수가 지난 행은 원문 사본(payload)만 비운다(행·result는 남김). 0이면 비우지 않는다.
+    # 비운 작업은 다시 처리할 수 없다. 원문의 영구 보관처는 public.messages다(-264 제안).
+    memory_job_failed_payload_days: int = Field(default=30, ge=0)
+    memory_job_cleanup_interval_seconds: float = Field(default=3600.0, gt=0)
+    # 한 번에 지우는 건수와 한 번 실행의 묶음 수. 남은 것은 다음 주기가 이어서 한다(기본값이면 시간당 최대 2만 건).
+    memory_job_cleanup_batch: int = Field(default=1000, ge=1)
+    memory_job_cleanup_max_batches: int = Field(default=20, ge=1)
 
     # 답변 전 기억 구간(작업 등록·기억 조회) 소요 시간 기록 파일(JSONL, S15P31C109-238). 비우면 로그만 남긴다.
     # 지연 측정을 할 때만 켠다. 집계는 `python eval/memory_timing_report.py <파일>`.

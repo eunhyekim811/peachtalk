@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
+import java.util.Objects;
 
 /**
  * subscriptions 테이블 (V2__create_subscription_tables.sql).
@@ -61,6 +62,20 @@ public class Subscription {
     public static Subscription paid(Long memberId, String planCode, Long paymentId,
                                     OffsetDateTime startedAt, OffsetDateTime expiresAt) {
         return new Subscription(memberId, planCode, paymentId, startedAt, expiresAt);
+    }
+
+    // 즉시 해지 (S15P31C109-385): 이용 기간 끝을 해지 시각으로 당긴다
+    // 현재 플랜 판정(만료 전 유료 구독)이 바로 FREE가 되게 하려는 것이다. 원래 기간 끝은 payment_refunds.period_end에 남는다
+    // 유료 기간이고 지금이 기간 안(시작 후·끝 전)일 때만. 이미 끝난 기간은 당길 게 없으니 부른 쪽이 건너뛴다
+    public void endNow(OffsetDateTime now) {
+        Objects.requireNonNull(now, "now");
+        if (isFree()) {
+            throw new IllegalStateException("FREE 구독은 기간을 끝낼 수 없습니다.");
+        }
+        if (!now.isAfter(startedAt) || !now.isBefore(expiresAt)) {
+            throw new IllegalStateException("이용 기간 안에서만 끝낼 수 있습니다. 시작: " + startedAt + ", 끝: " + expiresAt);
+        }
+        this.expiresAt = now;
     }
 
     public boolean isFree() {

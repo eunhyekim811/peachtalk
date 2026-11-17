@@ -137,7 +137,8 @@ async function main() {
     '../../assets/cinemaCharacters': { getCinemaPresentation: () => undefined },
     'expo-clipboard': { setStringAsync: async text => { copied = text; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
-    '../../state/AppContext': { useApp: () => ({ characters: [{ id: '12', code: 'komi', name: '코미' }],
+    '../../state/AppContext': { useApp: () => ({ findCharacter: id => (id === '12' ? { id: '12', code: 'komi', name: '코미' } : undefined),
+      applyChatSessions() {},
       user: { id: '7', name: '신' }, chatPreferences: preferences, chatRoomSettings: { '12': { roomName: '코미' } }, reopenChatRoom() {} }) },
     '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: '12' } }),
       useNavigation: () => ({ navigate: (...args) => navigationCalls.push(args) }) },
@@ -309,7 +310,20 @@ async function main() {
   assert.equal(find(completedBubble, 'ReplyPendingIndicator'), undefined);
   const beforeSwitch = find(renderScreen(), 'FlatList').props.data.map(message => message.id);
   let actions = find(renderScreen(), 'AppHeader').props.rightActions;
-  assert.deepEqual(actions.map(action => action.icon), ['film', 'search', 'settings']);
+  assert.deepEqual(actions.map(action => action.icon), ['film', 'search', 'more-vertical']);
+  assert.equal(actions[2].accessibilityLabel, '채팅방 더보기');
+  const chatMenu = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(chatMenu.props.menuVisible, false);
+  actions[2].onPress();
+  const openedChatMenu = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(openedChatMenu.props.characterId, '12');
+  assert.equal(openedChatMenu.props.menuVisible, true);
+  assert.equal(openedChatMenu.children[0].props.label, '대사 음량');
+  assert.deepEqual(navigationCalls, []);
+  openedChatMenu.props.onCloseMenu();
+  assert.equal(find(renderScreen(), 'AppHeader').props.titleAccessory.props.menuVisible, false);
+  openedChatMenu.props.onOpenRoomSettings();
+  assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: '12' }]]);
   actions[0].onPress();
   preferences.textSize = '작게';
   assert.equal(find(renderScreen(), 'CinemaChatView').props.textScale, 0.9);
@@ -324,14 +338,89 @@ async function main() {
   find(renderScreen(), 'ChatSearchModal').props.onClose();
   actions[2].onPress();
   const cinemaBgm = find(renderScreen(), 'AppHeader').props.titleAccessory;
+  assert.equal(cinemaBgm.type, chatMenu.type);
   assert.equal(cinemaBgm.props.characterId, '12');
+  assert.equal(cinemaBgm.props.characterCode, 'komi');
+  assert.equal(cinemaBgm.props.bgmAvailable, chatMenu.props.bgmAvailable);
+  assert.equal(cinemaBgm.children[0].props.label, '대사 음량');
   assert.equal(cinemaBgm.props.menuVisible, true);
   cinemaBgm.props.onCloseMenu();
   cinemaBgm.props.onOpenRoomSettings();
-  assert.deepEqual(navigationCalls, [['ChatRoomSettings', { characterId: '12' }]]);
+  assert.deepEqual(navigationCalls, [
+    ['ChatRoomSettings', { characterId: '12' }],
+    ['ChatRoomSettings', { characterId: '12' }],
+  ]);
   actions[0].onPress();
   assert.equal(savedModes.get('chat-view-mode:7:12'), 'chat');
   assert.deepEqual(find(renderScreen(), 'FlatList').props.data.map(message => message.id), beforeSwitch);
   console.log('Send UI checks passed: first-only concurrency, rejection draft, busy notice, unlock. Hook harness; no device rendering.');
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+// 관리자가 숨긴 캐릭터의 대화방 (S15P31C109-405)
+async function hiddenRoom() {
+  const applied = [];
+  let hidden = false, sendCalls = 0;
+  const roomCharacter = () => ({ id: '12', code: 'komi', name: '코미', profileImageUrl: null, unreadCount: 0, ...(hidden && { hidden: true, bgmAvailable: false }) });
+  const imports = {
+    '../../types/chatPreferences': createServices().load('src/types/chatPreferences.ts'),
+    'react-native': native,
+    '../../components/chat/CinemaBgmButton': { useSavedVolume: () => ({ volume: 100 }) },
+    'expo-audio': { useAudioPlayer: () => ({}), useAudioPlayerStatus: () => ({ error: null }) },
+    '@react-navigation/native': { useFocusEffect: () => {} },
+    '@react-native-async-storage/async-storage': { setItem: async () => {} },
+    '../../services/subscriptionService': { subscriptionService: { getTodayUsage: async () => { throw new Error('usage unavailable'); } } },
+    '../../assets/cinemaCharacters': { getCinemaPresentation: () => undefined },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
+    '../../state/AppContext': { useApp: () => ({
+      findCharacter: id => (id === '12' ? roomCharacter() : undefined),
+      applyChatSessions: (sessions, complete) => applied.push({ sessions, complete }),
+      user: { id: '7', name: '신' }, chatPreferences: { textSize: '보통', enterToSend: false },
+      chatRoomSettings: { '12': { roomName: '코미' } }, reopenChatRoom() {},
+    }) },
+    '../../navigation/NavigationContext': { useRoute: () => ({ params: { characterId: route } }), useNavigation: () => ({ navigate() {} }) },
+    '../../services/apiClient': { ApiError },
+    '../../utils/proactiveRetry': createServices().load('src/utils/proactiveRetry.ts'),
+    '../../services/chatService': { chatService: {
+      sendMessage: async () => { sendCalls++; throw new ApiError('CHARACTER_HIDDEN', '지금은 대화할 수 없는 캐릭터입니다.', 409); },
+      retryMessage: async () => { throw new Error('not used'); },
+      getMessagePage: async () => ({ items: [], nextCursor: null }),
+    } },
+  };
+  let route = '12';
+  const module = load('src/screens/chat/ChatRoomScreen.tsx', imports, '\nexports.testContent = ChatRoomContent; exports.testLookup = ChatRoomLookup;');
+  // 어느 쪽에도 없는 캐릭터면 대화방 대신 서버에 물어보는 화면을 그린다
+  route = '99';
+  cursor = 0;
+  assert.equal(module.ChatRoomScreen({}).type, module.testLookup);
+  route = '12';
+  cursor = 0;
+  assert.equal(module.ChatRoomScreen({}).type, module.testContent);
+
+  // 대화방을 연 사이에 숨겨짐: 보내면 409 → 말풍선을 지우고 글을 되돌리며 숨김으로 알린다
+  slots = []; cursor = 0;
+  const render = () => { cursor = 0; return module.testContent({}); };
+  render();
+  slots[2] = false; // 대화 불러오기 끝남
+  assert.equal(find(render(), 'ChatInput').props.onSend('숨기기 직전 메시지'), true);
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sendCalls, 1);
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].complete, false);
+  assert.deepEqual([applied[0].sessions[0].characterId, applied[0].sessions[0].characterHidden], ['12', true]);
+  let tree = render();
+  assert.equal(find(tree, 'FlatList').props.data.some(message => message.sender === 'user'), false);
+  assert.equal(find(tree, 'ChatInput').props.restoreDraft.text, '숨기기 직전 메시지');
+
+  // 숨긴 캐릭터로 다시 그리면 입력창 자리에 안내가 보이고 보내기·재전송이 막힌다
+  hidden = true;
+  tree = render();
+  const chatInput = find(tree, 'ChatInput');
+  assert.deepEqual(chatInput.props.lockedNotice, { message: module.HIDDEN_CHARACTER_NOTICE });
+  assert.equal(chatInput.props.disabled, true);
+  assert.equal(chatInput.props.onSend('또 보내기'), false);
+  assert.ok(find(tree, 'FlatList')); // 지난 대화 목록은 그대로 보인다
+  assert.equal(sendCalls, 1);
+  console.log('Hidden character room checks passed: lookup, send rejection, read-only input.');
+}
+
+main().then(hiddenRoom).catch(error => { console.error(error); process.exitCode = 1; });

@@ -39,6 +39,7 @@ public class ProactiveScanJobConfig {
     // 선제발화 대상 대화방. 거르기는 전부 여기(DB)서 하고, 보낼 시각 계산은 SendTimeRule(Java)이 한다 (설계 3절)
     //  - 기준 시각(마지막 메시지·마지막 계획 send_at 중 늦은 쪽) + 캐릭터 N시간 <= 지금
     //  - 회원이 ACTIVE이고 선제발화 수신 켬
+    //  - 관리자가 숨긴 캐릭터(hidden_at 있음)의 대화방은 제외 (S15P31C109-404)
     //  - 같은 대화에 PLANNED 없음(일정 기반 계획 포함. 일정 스텝이 먼저 돈다), 연속 무응답 3회 미만
     //  - 회원당 하루 1건: 같은 회원에게 오늘(서비스 날짜) 나갈 예정(PLANNED)이거나 이미 나간(SENT) 계획 없음. 일정 계획도 센다.
     //    만든 시각(created_at) 24시간이 아니라 보낼 시각(send_at)의 날짜로 센다 (DailyPlanLimit 설명 참고).
@@ -51,7 +52,7 @@ public class ProactiveScanJobConfig {
                    ch.proactive_min_hours, ch.proactive_max_hours,
                    COALESCE(lp.no_reply_streak, 0) AS no_reply_streak
             FROM conversations c
-            JOIN characters ch ON ch.id = c.character_id
+            JOIN characters ch ON ch.id = c.character_id AND ch.hidden_at IS NULL
             JOIN members mb ON mb.id = c.member_id AND mb.status = 'ACTIVE' AND mb.proactive_enabled
             JOIN LATERAL (
                 SELECT MAX(m.created_at) AS last_message_at,

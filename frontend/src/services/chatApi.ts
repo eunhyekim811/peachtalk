@@ -1,15 +1,43 @@
 import type {
-  ChatMessage, ChatSession, MessageContext, MessagePage, SendMessagePayload, SendMessageResult, VoiceAudioSource, VoiceAudioState,
+  ChatMessage, ChatMessageEvent, ChatSession, MessageContext, MessagePage, SendMessagePayload, SendMessageResult, VoiceAudioSource,
+  VoiceAudioState,
 } from '../types/chat';
 import { ApiError, apiRequest, requestUrl } from './apiClient';
 import { getAccessToken } from './apiConfig';
-import { cursor, id, invalidResponse, record, string } from './apiValidation';
+import { cursor, id, imageUrl, invalidResponse, record, string } from './apiValidation';
 import { assistantText } from '../utils/assistantText';
+import type { Photocard } from '../types/photocard';
+import { parsePhotocard } from './photocardService';
 
 const roomPath = (characterId: string) => `/chats/${id(characterId)}`;
 
+// 메시지 전송 응답의 acquiredPhotocard (S15P31C109-380·382). 없거나 null이면 얻지 못한 것
+// 카드 모양이 이상해도 대화는 정상으로 처리한다 (알림만 생략. 카드는 사진첩에서 볼 수 있다)
+function parseAcquiredPhotocard(value: unknown): Photocard | null {
+  if (value == null) return null;
+  try {
+    return parsePhotocard(value);
+  } catch {
+    return null;
+  }
+}
+
 // 답변 음성 상태 (S15P31C109-328). 서버 VOICE-2와 같은 네 값이다. 사용자 메시지는 항상 none
 const VOICE_STATES: readonly VoiceAudioState[] = ['none', 'generating', 'ready', 'failed'];
+
+// 캐릭터 이벤트 공지 (S15P31C109-418·419). 없거나 null이면 일반 메시지 (이 필드가 없는 예전 서버도 같다)
+// 공지 자체는 있는데 링크 모양만 이상하면 링크만 빼고 공지로 보여 준다 (대화 화면이 깨지지 않게)
+// 링크는 https://만 연다 (서버도 https만 저장한다)
+function parseEvent(value: unknown, sender: unknown): ChatMessageEvent | null {
+  if (value == null || sender !== 'ai') return null;
+  const data = record(value);
+  const link = data.link;
+  if (link == null || typeof link !== 'object') return { link: null };
+  const { url, label } = link as Record<string, unknown>;
+  if (typeof url !== 'string' || !url.startsWith('https://') || url.length <= 'https://'.length
+    || typeof label !== 'string' || label.trim() === '') return { link: null };
+  return { link: { url, label } };
+}
 
 export function parseMessage(value: unknown): ChatMessage {
   const data = record(value);
@@ -17,12 +45,14 @@ export function parseMessage(value: unknown): ChatMessage {
   const voiceState = data.voiceState as VoiceAudioState;
   if (!VOICE_STATES.includes(voiceState) || (data.sender === 'user' && voiceState !== 'none')) return invalidResponse();
   const emotion = data.emotion;
-  const display = data.sender === 'ai' ? assistantText(string(data.text)) : { text: string(data.text) };
+  const event = parseEvent(data.event, data.sender);
+  // 공지는 관리자가 쓴 문구 그대로 보여 준다. 답변용 정리(assistantText)는 {…}를 지우므로 공지에는 쓰지 않는다
+  const display = data.sender === 'ai' && !event ? assistantText(string(data.text)) : { text: string(data.text) };
   if (emotion != null && !['neutral', 'happy', 'shy', 'worried', 'surprised'].includes(string(emotion))) return invalidResponse();
   return {
     id: id(data.id), characterId: id(data.characterId), sender: data.sender as ChatMessage['sender'],
     text: display.text, createdAt: string(data.createdAt), status: 'sent', voiceState,
-    emotion: emotion as ChatMessage['emotion'],
+    emotion: emotion as ChatMessage['emotion'], event,
   };
 }
 
@@ -34,11 +64,21 @@ function parsePage(value: unknown, characterId?: string): MessagePage {
   return { items, nextCursor: cursor(data.nextCursor) };
 }
 
+// 대화 목록 한 줄과 대화방 열기 응답 (S15P31C109-404·405)
+// 캐릭터 이름·사진·숨김 여부는 숨김 기능이 들어간 서버만 보낸다. 없으면 이름·사진 null, 숨김 false로 본다
 function parseSession(value: unknown): ChatSession {
   const data = record(value);
   if (typeof data.unreadCount !== 'number' || !Number.isSafeInteger(data.unreadCount) || data.unreadCount < 0) return invalidResponse();
-  return { characterId: id(data.characterId), lastMessage: data.lastMessage == null ? undefined : parseMessage(data.lastMessage),
-    unreadCount: data.unreadCount, updatedAt: string(data.updatedAt) };
+  if (data.characterHidden != null && typeof data.characterHidden !== 'boolean') return invalidResponse();
+  return {
+    characterId: id(data.characterId),
+    characterName: data.characterName == null ? null : string(data.characterName),
+    characterProfileImageUrl: imageUrl(data.characterProfileImageUrl),
+    characterHidden: data.characterHidden === true,
+    lastMessage: data.lastMessage == null ? undefined : parseMessage(data.lastMessage),
+    unreadCount: data.unreadCount,
+    updatedAt: string(data.updatedAt),
+  };
 }
 
 // 답변 음성 상태 응답 (VOICE-1·2, S15P31C109-315·328). retryAfterMs는 generating일 때만 온다
@@ -108,7 +148,8 @@ export const chatApi = {
     const quota = data.remainingQuota;
     if (quota !== undefined && quota !== null && !(typeof quota === 'number' && Number.isSafeInteger(quota) && quota >= 0)) return invalidResponse();
     const result = { clientMessageId: string(data.clientMessageId), userMessage: parseMessage(data.userMessage), aiMessage: parseMessage(data.aiMessage),
-      remainingQuota: typeof quota === 'number' ? quota : null };
+      remainingQuota: typeof quota === 'number' ? quota : null,
+      acquiredPhotocard: parseAcquiredPhotocard(data.acquiredPhotocard) };
     if (result.clientMessageId !== payload.clientMessageId || result.userMessage.sender !== 'user' || result.aiMessage.sender !== 'ai'
       || result.userMessage.characterId !== payload.characterId || result.aiMessage.characterId !== payload.characterId) return invalidResponse();
     return result;

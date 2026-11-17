@@ -123,6 +123,12 @@ function MessageBubble({ message, characterName }: { message: ConversationMessag
         </Typography.Text>
         {blocked && <Tag color="red">차단됨</Tag>}
         {message.proactive && <Tag color="purple">선제발화</Tag>}
+        {/* 관리자가 등록한 이벤트 메시지로 보낸 것 (418). 앱에서는 "이벤트 공지"로 보인다 */}
+        {message.event && (
+          <Tag color="magenta" title={`이벤트 #${message.event.id}`}>
+            이벤트 공지 · {message.event.title}
+          </Tag>
+        )}
         {message.emotion && <Tag>{message.emotion}</Tag>}
       </Space>
       <div

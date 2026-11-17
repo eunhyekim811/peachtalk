@@ -169,6 +169,34 @@ class VoiceApiTest {
                 .andExpect(jsonPath("$.voiceState").value("ready"));
     }
 
+    // 숨긴 캐릭터 (S15P31C109-404): 새 합성은 409 CHARACTER_HIDDEN이고 한도도 줄지 않는다
+    // 이미 만든 음성은 그대로 다시 들을 수 있다 (읽기 전용)
+    // 이 테스트 클래스는 트랜잭션 롤백이 없어 시드 캐릭터의 숨김을 finally에서 되돌린다
+    @Test
+    void hiddenCharacter_blocksNewSynthesis_butReadyVoiceIsReplayable() throws Exception {
+        Message ready = answer(conversationId);
+        mockMvc.perform(as(proMember, post(voiceUrl(characterId, ready)))).andExpect(status().isAccepted());
+        awaitFinished(ready);
+        Message fresh = answer(conversationId);
+
+        jdbcTemplate.update("UPDATE characters SET hidden_at = now() WHERE id = ?", characterId);
+        try {
+            mockMvc.perform(as(proMember, post(voiceUrl(characterId, fresh))))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("CHARACTER_HIDDEN"));
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM usage_charges WHERE member_id = ?",
+                    Integer.class, proMember.getId())).isEqualTo(1);   // 앞서 만든 음성 1건만
+
+            mockMvc.perform(as(proMember, post(voiceUrl(characterId, ready))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.voiceState").value("ready"));
+            mockMvc.perform(as(proMember, get(voiceUrl(characterId, ready) + "/audio")))
+                    .andExpect(status().isOk());
+        } finally {
+            jdbcTemplate.update("UPDATE characters SET hidden_at = NULL WHERE id = ?", characterId);
+        }
+    }
+
     // 요청한 적 없으면 상태는 none, 파일은 409
     @Test
     void beforeRequest_stateIsNone_andAudioIs409() throws Exception {

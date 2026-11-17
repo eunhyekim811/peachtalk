@@ -51,10 +51,10 @@ RESULTS_DIR = ROOT / "eval" / "results"
 VERDICTS = ("rule", "gate_no", "gate_yes")
 LABELS = {"1": 1, "0": 0, "?": None}
 POSITIVE_TYPES = ("explicit", "short_reply", "indirect", "mixed", "name")
-NEGATIVE_TYPES = ("chat", "mood", "question", "other")
+NEGATIVE_TYPES = ("chat", "mood", "question", "other", "lookalike")
 TYPE_NAMES = {
     "explicit": "분명하게 말함", "short_reply": "직전 말에 기대는 짧은 답", "indirect": "돌려 말함", "mixed": "잡담·웃음에 섞임", "name": "불러 달라는 이름·호칭",
-    "chat": "인사·맞장구·잡담", "mood": "지금 기분만", "question": "캐릭터에게 묻기", "other": "캐릭터·남의 이야기",
+    "chat": "인사·맞장구·잡담", "mood": "지금 기분만", "question": "캐릭터에게 묻기", "other": "캐릭터·남의 이야기", "lookalike": "낱말 하나지만 이름 아님",
 }
 
 
@@ -345,6 +345,7 @@ def main() -> int:
     run.add_argument("--repeat", type=int, default=3)
     run.add_argument("--concurrency", type=int, default=2, help="동시에 보내는 호출 수(4개에서 거절이 있었다, -371)")
     run.add_argument("--only-type", default=None, help="이 종류의 항목만 돌린다(예: name). 결과 파일 이름에 종류가 붙는다")
+    run.add_argument("--tag", default=None, help="결과 파일 이름 끝에 붙일 말(예: before, after)")
     run.add_argument("--dry-run", action="store_true", help="호출하지 않고 항목 수·예상 호출 수만 본다")
 
     args = parser.parse_args()
@@ -381,7 +382,7 @@ def main() -> int:
     results = asyncio.run(run_set(items, args.repeat, gate_llm, args.concurrency))
     summary = summarize_run(results)
     RESULTS_DIR.mkdir(exist_ok=True)
-    suffix = f"-{args.only_type}" if args.only_type else ""
+    suffix = "".join(f"-{part}" for part in (args.only_type, args.tag) if part)
     out = RESULTS_DIR / f"gate-miss-set-{date.today().isoformat()}{suffix}.json"
     out.write_text(json.dumps({"repeat": args.repeat, "model": gate_llm.model, "results": results, "summary": summary}, ensure_ascii=False, indent=1), encoding="utf-8")
     print()

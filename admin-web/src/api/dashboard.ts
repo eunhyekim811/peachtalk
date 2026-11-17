@@ -14,7 +14,10 @@ export type Dashboard = {
   }
   subscriptions: {
     plans: { planCode: string; planName: string; members: number }[] // 플랜별 현재 이용 회원 수
-    revenueThisMonth: number // 이번 달 승인된 결제 금액 합계 (원)
+    // 이번 달 매출 (원) = 이번 달 승인된 결제 금액 − refundedThisMonth (387)
+    // 환불은 완료된 달에서 빼므로, 지난달 결제를 이번 달에 많이 환불하면 음수가 될 수 있다
+    revenueThisMonth: number
+    refundedThisMonth: number // 이번 달 완료된 즉시 해지 환불 합계 (원). 처리 중·실패는 넣지 않는다
   }
   chat: {
     userMessagesToday: number // 차단된 메시지 포함
@@ -22,7 +25,8 @@ export type Dashboard = {
     blockedMessagesToday: number
     activeMembersToday: number // 오늘 메시지를 보낸 회원 수
   }
-  characters: { characterId: number; name: string; conversations: number; messagesLast7Days: number }[]
+  // hidden: 관리자가 숨긴 캐릭터 (404). 숨겨도 지난 이용 숫자는 그대로 온다
+  characters: { characterId: number; name: string; hidden: boolean; conversations: number; messagesLast7Days: number }[]
   proactive: {
     sentLast7Days: number
     repliedLast7Days: number

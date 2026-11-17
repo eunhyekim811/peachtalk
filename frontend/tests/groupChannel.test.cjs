@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const ts = require('typescript');
+const { createServices } = require('./helpers/loadServices.cjs');
 
 function groupChannel(width = 390, fontScale = 1, characters = [
   { id: '42', name: '코미', englishName: 'KOMI', themeColor: '#F6C6D9', profileImageUrl: 'https://example.test/komi.png' },
@@ -14,6 +15,11 @@ function groupChannel(width = 390, fontScale = 1, characters = [
   const user = { name: '테스트 사용자', avatarImageUri: 'https://example.test/user.png' };
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useRef(initial) {
+      const position = index++;
+      if (!(position in slots)) slots[position] = { current: initial };
+      return slots[position];
+    },
     useState(initial) {
       const position = index++;
       if (!(position in slots)) slots[position] = initial;
@@ -46,6 +52,7 @@ function groupChannel(width = 390, fontScale = 1, characters = [
     if (name.endsWith('/colors')) return { colors: { peachPrimary: '#F45B98', white: '#FFFFFF' } };
     if (name.endsWith('/typography')) return { fontSize: { title: 18 } };
     if (name.endsWith('/noticeStore')) return { showNotice() {} };
+    if (name.endsWith('/groupChannels')) return createServices().load('src/content/groupChannels.ts');
     if (name.endsWith('peachtalk-welcome.png')) return 'welcome-photo';
     if (name.endsWith('peach-girls-logo.png')) return 'group-logo';
     if (name.endsWith('platforms/bugs.png')) return 'bugs-logo';
@@ -85,12 +92,14 @@ test('group banner is immediately followed by horizontal tabs and artist details
   assert.equal(track.props.horizontal, true);
   assert.equal(track.props.contentContainerStyle.flexDirection, 'row');
   assert.deepEqual(track.children.flat().map(node => node.props.accessibilityLabel), ['Artist', 'Video', 'Media']);
-  assert.deepEqual(scroll.props.stickyHeaderIndices, [1]);
+  assert.equal(scroll.props.stickyHeaderIndices, undefined);
   assert.equal(screen.tab('Artist').props.accessibilityState.selected, true);
   assert.equal(screen.find(node => node.children.includes('멤버 목록 보기')), undefined);
-  for (const text of ['상세정보', '크레딧', '발매곡 4', '데뷔', '2025.12.01', '데뷔곡', '유형', '그룹', '소속사', '피치파이브', '멤버']) {
+  for (const text of ['상세정보', '데뷔', '2025.12.01', '데뷔곡', '유형', '그룹', '소속사', '피치파이브', '멤버']) {
     assert.ok(screen.find(node => node.children.includes(text)), text);
   }
+  assert.equal(screen.find(node => node.children.includes('크레딧')), undefined);
+  assert.equal(screen.find(node => node.children.includes('발매곡 4')), undefined);
   assert.equal(screen.find(node => node.props.accessibilityLabel === '그룹 소개 전체보기'), undefined);
   assert.equal(screen.find(node => node.children.includes('피치걸스를 소개합니다')), undefined);
   assert.ok(screen.find(node => node.children.includes('음악으로 마음을 전하는 17살 3인조 걸그룹, 피치걸스.')));
@@ -225,6 +234,14 @@ test('member lists stay on one horizontally scrollable row as the group grows', 
   }
 });
 
+test('member list shows only peach girls group characters, or everyone when the server sends no group', () => {
+  const member = (id, groupCode) => ({ id, name: `멤버${id}`, englishName: '', themeColor: '#F6C6D9', groupCode });
+  const ids = characters => groupChannel(390, 1, characters)
+    .find(node => node.props.accessibilityLabel === '멤버 목록').children.flat().map(button => button.props.key);
+  assert.deepEqual(ids([member('1', 'peachgirls'), member('2', 'other-ip'), member('3', 'peachgirls')]), ['1', '3']);
+  assert.deepEqual(ids([member('1'), member('2')]), ['1', '2']);
+});
+
 test('five logo-only media links share one row across screen widths and font settings', () => {
   for (const width of [320, 360, 390, 430, 768]) {
     for (const fontScale of [1, 2]) {
@@ -296,7 +313,7 @@ test('welcome post shows official profile and photo, toggles a bookmark heart an
   assert.ok(screen.find(node => node.children.includes(screen.user.name)));
   assert.ok(screen.find(node => node.children[0] === '댓글 ' && node.children[1] === 1));
   assert.equal(input().props.value, '');
-  assert.equal(screen.keyboard.dismissed, 1);
+  assert.equal(screen.keyboard.dismissed, 2);
 });
 
 test('post image opens an uncropped full-screen preview and closes through the button or Android back', () => {
@@ -306,7 +323,7 @@ test('post image opens an uncropped full-screen preview and closes through the b
   const modal = () => screen.find(node => node.type === 'Modal');
   assert.equal(modal(), undefined);
   openImage();
-  assert.equal(screen.keyboard.dismissed, 1);
+  assert.equal(screen.keyboard.dismissed, 2);
   assert.equal(modal().props.visible, true);
   const image = screen.find(node => node.props.accessibilityLabel === '확대한 피치걸스 단체사진');
   assert.equal(image.props.source, 'welcome-photo');
@@ -320,4 +337,36 @@ test('post image opens an uncropped full-screen preview and closes through the b
   openImage();
   modal().props.onRequestClose();
   assert.equal(modal(), undefined);
+});
+
+test('pinned group tabs receive presses outside vertical scrolling and stop momentum when switching', () => {
+  for (const width of [320, 390, 768]) {
+    const screen = groupChannel(width);
+    const mainScroll = () => screen.find(node => node.type === 'ScrollView' && !node.props.horizontal);
+    const scrollCalls = [];
+    mainScroll().props.ref.current = { scrollTo: options => scrollCalls.push(options) };
+    mainScroll().children[0].props.onLayout({ nativeEvent: { layout: { height: 300 } } });
+    screen.find(node => node.props.accessibilityRole === 'tablist').props.onLayout({ nativeEvent: { layout: { height: 64 } } });
+    mainScroll().props.onScroll({ nativeEvent: { contentOffset: { y: 800 } } });
+    assert.deepEqual(mainScroll().children[1].props.style, { height: 64 });
+    const pinned = screen.find(node => node.props.style?.position === 'absolute' && node.children[0]?.props.accessibilityRole === 'tablist');
+    assert.ok(pinned);
+    assert.equal(pinned.props.style.top, 0);
+    assert.equal(screen.findAll(node => node.props.accessibilityRole === 'tablist').length, 1);
+    assert.equal(pinned.children[0].children[0].props.keyboardShouldPersistTaps, 'always');
+    screen.tab('Video').props.onPress();
+    assert.equal(screen.tab('Video').props.accessibilityState.selected, true);
+    assert.deepEqual(scrollCalls.at(-1), { y: 300, animated: false });
+    mainScroll().props.onScroll({ nativeEvent: { contentOffset: { y: 1200 } } });
+    screen.tab('Media').props.onPress();
+    assert.equal(screen.tab('Media').props.accessibilityState.selected, true);
+    assert.deepEqual(scrollCalls.at(-1), { y: 300, animated: false });
+    assert.ok(screen.find(node => node.children.includes('게시글')));
+    mainScroll().props.onScroll({ nativeEvent: { contentOffset: { y: 160 } } });
+    assert.equal(mainScroll().children[1].props.accessibilityRole, 'tablist');
+    assert.equal(screen.findAll(node => node.props.accessibilityRole === 'tablist').length, 1);
+    screen.tab('Artist').props.onPress();
+    assert.equal(screen.tab('Artist').props.accessibilityState.selected, true);
+    assert.deepEqual(scrollCalls.at(-1), { y: 160, animated: false });
+  }
 });

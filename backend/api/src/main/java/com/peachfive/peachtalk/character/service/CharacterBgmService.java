@@ -30,6 +30,10 @@ public class CharacterBgmService {
         members.checkUsable(memberId);
         Character character = characters.findById(characterId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        // 숨긴 캐릭터의 BGM은 내보내지 않는다 (S15P31C109-404)
+        if (character.isHidden()) {
+            throw new BusinessException(ErrorCode.CHARACTER_HIDDEN);
+        }
         String key = character.getBgmStorageKey();
         // DB를 통한 다른 회원 파일·다른 캐릭터 파일 접근도 막는다.
         if (key == null || !key.matches("characters/" + characterId + "/bgm/[A-Za-z0-9_-]+\\.wav")) {

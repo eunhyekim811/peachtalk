@@ -1,4 +1,5 @@
 import { CharacterId } from './character';
+import type { Photocard } from './photocard';
 
 export type MessageSender = 'user' | 'ai';
 
@@ -24,10 +25,22 @@ export interface ChatMessage {
   voiceState: VoiceAudioState;        // 음성 준비/재생 가능 상태
   voiceUrl?: string | null;           // S3 mp3 URL (추후 연동)
   audioDurationSec?: number;          // 음성 길이 (초)
+  event?: ChatMessageEvent | null;    // 관리자가 등록한 캐릭터 이벤트 공지면 채워진다 (S15P31C109-418·419). 일반 메시지는 null
+}
+
+// 캐릭터 이벤트 공지 (S15P31C109-419). 말풍선 위에 공지 표시를 붙이고 음성 버튼을 숨긴다
+// link: 말풍선 아래 링크 버튼 (https://만). 관리자가 링크를 넣지 않았으면 null
+export interface ChatMessageEvent {
+  link: { url: string; label: string } | null;
 }
 
 export interface ChatSession {
   characterId: CharacterId;
+  // 관리자가 숨긴 캐릭터는 캐릭터 목록(/characters)에서 빠지므로, 대화 목록이 이름·사진을 함께 준다 (S15P31C109-404·405)
+  // 숨김 기능이 없는 서버는 세 값을 보내지 않는다 → 이름·사진 null, 숨김 false로 읽는다
+  characterName: string | null;
+  characterProfileImageUrl: string | null;  // 대표 사진(갤러리 1순위). 없으면 null
+  characterHidden: boolean;                 // true면 기존 대화는 읽기만 되고 새로 보낼 수 없다
   lastMessage?: ChatMessage;
   unreadCount: number;
   updatedAt: string;
@@ -52,4 +65,6 @@ export interface SendMessageResult {
   aiMessage: ChatMessage;
   // 이번 답변까지 반영한 오늘 남은 대화 횟수 (S15P31C109-222·292). 서버가 보내지 않으면 null
   remainingQuota: number | null;
+  // 이번 답변으로 얻은 포토카드 (S15P31C109-380·382). 대화 50번마다 한 장. 얻지 못했으면 null
+  acquiredPhotocard: Photocard | null;
 }

@@ -70,6 +70,18 @@ public class AdminDashboardQuery {
         return sum == null ? 0 : sum;
     }
 
+    // 완료된 환불 금액 합계 (즉시 해지 환불, S15P31C109-387). from 이상 to 미만에 완료된 것만
+    // 처리 중(REQUESTED)·실패(FAILED)는 돈이 나가지 않았으므로 빼지 않는다
+    // V21의 부분 인덱스 ix_payment_refunds_completed(completed_at) WHERE status = 'DONE'을 탄다
+    public long sumCompletedRefunds(OffsetDateTime from, OffsetDateTime to) {
+        Long sum = jdbc.queryForObject("""
+                SELECT coalesce(sum(amount), 0)
+                FROM payment_refunds
+                WHERE status = 'DONE' AND completed_at >= :from AND completed_at < :to
+                """, Map.of("from", from, "to", to), Long.class);
+        return sum == null ? 0 : sum;
+    }
+
     public Chat countChat(OffsetDateTime todayStart) {
         return jdbc.queryForObject("""
                 SELECT count(*) FILTER (WHERE m.role = 'USER')                    AS user_messages,
@@ -85,9 +97,10 @@ public class AdminDashboardQuery {
     }
 
     // 캐릭터마다 대화방 수와 since 이후 메시지 수. 대화가 없는 캐릭터도 0으로 나온다
+    // 숨긴 캐릭터(404)도 빼지 않고 숨김 여부를 함께 준다
     public List<CharacterUsage> countCharacterUsage(OffsetDateTime since) {
         return jdbc.query("""
-                SELECT ch.id, ch.name,
+                SELECT ch.id, ch.name, ch.hidden_at IS NOT NULL AS hidden,
                        (SELECT count(*) FROM conversations c WHERE c.character_id = ch.id) AS conversations,
                        (SELECT count(*)
                         FROM messages m
@@ -96,7 +109,7 @@ public class AdminDashboardQuery {
                 FROM characters ch
                 ORDER BY ch.id
                 """, Map.of("since", since),
-                (rs, rowNum) -> new CharacterUsage(rs.getLong("id"), rs.getString("name"),
+                (rs, rowNum) -> new CharacterUsage(rs.getLong("id"), rs.getString("name"), rs.getBoolean("hidden"),
                         rs.getLong("conversations"), rs.getLong("recent_messages")));
     }
 

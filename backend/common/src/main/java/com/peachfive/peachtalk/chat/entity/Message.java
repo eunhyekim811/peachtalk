@@ -48,6 +48,10 @@ public class Message {
     @Column(name = "client_message_id", length = 100)
     private String clientMessageId;
 
+    // 캐릭터 이벤트로 보낸 메시지면 그 이벤트 ID (V24, 418). 링크 버튼·관리자 표시에 쓴다. 나머지는 null
+    @Column(name = "character_event_id")
+    private Long characterEventId;
+
     protected Message() {
         // JPA가 사용하는 기본 생성자
     }
@@ -56,6 +60,13 @@ public class Message {
     public static Message user(Long conversationId, String text, String clientMessageId) {
         Message message = new Message(conversationId, MessageRole.USER, text);
         message.clientMessageId = clientMessageId;
+        return message;
+    }
+
+    // 배치가 보내는 캐릭터 이벤트 메시지 (418). 본문은 닉네임을 바꾼 뒤의 것
+    public static Message characterEvent(Long conversationId, String text, Long characterEventId) {
+        Message message = new Message(conversationId, MessageRole.ASSISTANT, text);
+        message.characterEventId = characterEventId;
         return message;
     }
 
@@ -108,5 +119,9 @@ public class Message {
 
     public String getClientMessageId() {
         return clientMessageId;
+    }
+
+    public Long getCharacterEventId() {
+        return characterEventId;
     }
 }

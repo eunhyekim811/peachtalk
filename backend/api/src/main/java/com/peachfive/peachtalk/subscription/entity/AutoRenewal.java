@@ -138,7 +138,8 @@ public class AutoRenewal {
         this.currentPeriodEnd = newPeriodEnd;
     }
 
-    // 계약 종료 (해지 후 만료, 갱신 결제 거절, 탈퇴)
+    // 계약 종료 (해지 후 만료, 갱신 결제 거절, 탈퇴, 즉시 해지 TERMINATED)
+    // 즉시 해지는 ACTIVE·CANCEL_SCHEDULED 모두 바로 끝낸다. 남은 기간 환불은 서비스가 payment_refunds로 처리한다
     public void end(AutoRenewalEndType type, OffsetDateTime now) {
         Objects.requireNonNull(type, "type");
         requireLive();

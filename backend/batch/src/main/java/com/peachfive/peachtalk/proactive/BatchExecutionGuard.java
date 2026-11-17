@@ -65,11 +65,12 @@ public class BatchExecutionGuard implements BeanPostProcessor {
         connection.setAutoCommit(false);
         try (var statement = connection.createStatement()) {
             // The exclusive lock proves no cooperating launcher is still executing.
-            // Limit repair to this module's two jobs; never edit business plan/message rows.
+            // Limit repair to this module's jobs; never edit business plan/message rows.
+            // characterEventSendJob: 캐릭터 이벤트 메시지 발송 (S15P31C109-418)
             String interrupted = """
                     SELECT e.job_execution_id FROM batch.batch_job_execution e
                     JOIN batch.batch_job_instance i USING (job_instance_id)
-                    WHERE i.job_name IN ('proactiveSendJob', 'proactiveScanJob')
+                    WHERE i.job_name IN ('proactiveSendJob', 'proactiveScanJob', 'characterEventSendJob')
                       AND e.status IN ('STARTING', 'STARTED', 'STOPPING')
                     """;
             statement.executeUpdate("""

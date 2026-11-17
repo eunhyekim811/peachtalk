@@ -35,6 +35,8 @@ ai-service/
 │   │   ├── llm.py          추출용 LLM 연결 (페르소나 GMS 클라이언트 재사용)
 │   │   ├── worker.py       응답 뒤 추출·적용 최소판 (BackgroundTasks용, /chat 요청 → 추출 입력 변환)
 │   │   ├── jobs.py         memory_jobs 작업 등록·워커 루프·재시도 (설정 MEMORY_WORKER_ENABLED, 또는 python -m app.memory.jobs)
+│   │   ├── job_cleanup.py  끝난 작업 기록 정리: done 90일 뒤 삭제, failed 30일 뒤 원문 비움 (워커가 1시간마다, 또는 python -m app.memory.job_cleanup --dry-run)
+│   │   ├── job_admin.py    실패한 작업 뒤의 멈춤 풀기: python -m app.memory.job_admin list | retry <번호> | skip <번호> (--dry-run)
 │   │   └── prompts.py      게이트·추출 프롬프트
 │   ├── persona/            페르소나·답변 생성 (담당: 김신정)  /persona/...
 │   └── guardrail/          입력·출력 검사 (담당: 우희연)     /guardrail/...

@@ -50,9 +50,13 @@ public class AdminDashboardService {
         Members members = new Members(notWithdrawn, memberCounts.active(), memberCounts.suspended(),
                 memberCounts.withdrawn(), memberCounts.joinedToday());
 
+        // 매출 = 이번 달 승인 금액 − 이번 달 완료된 환불 (S15P31C109-387)
+        // 환불은 완료된 달에서 뺀다: 지난달 결제를 이번 달에 환불하면 이번 달 매출이 줄어든다
+        long refunded = query.sumCompletedRefunds(monthStart, nextMonthStart);
         Subscriptions subscriptions = new Subscriptions(
                 countPlanMembers(notWithdrawn),
-                query.sumApprovedPayments(monthStart, nextMonthStart));
+                query.sumApprovedPayments(monthStart, nextMonthStart) - refunded,
+                refunded);
 
         ProactiveCounts proactiveCounts = query.countProactive(recentStart);
         Proactive proactive = new Proactive(proactiveCounts.sent(), proactiveCounts.replied(),

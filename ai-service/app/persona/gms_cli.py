@@ -22,12 +22,11 @@ from app.persona.generation_audit import PROMPT_TEMPLATE_VERSION
 from app.persona.output_style import clean_persona_text
 from app.persona.gms_errors import GmsResponseError
 
-from app.persona.conversation_rules import FALLBACK_RULE
+from app.persona.chat_prompt import build_rewrite_messages
 
 EVENT_RULES = {
     "opening": "사용자가 CLI에 접속했고 아직 아무 말도 하지 않았다. 캐릭터가 자신의 이름을 짧게 먼저 소개하고 일상 화제 하나를 구체적으로 꺼낸다. 첫 접속을 재회로 표현하지 않고, 사용자 이름·현재 상황은 추측하지 않는다.",
     "idle": "사용자 입력이 잠시 없는 동안 캐릭터가 한 번 먼저 말을 건다. 답장을 재촉하거나 기다렸다고 부담을 주지 말고, 가벼운 자기 생각이나 새로운 일상 화제 하나만 짧게 꺼낸다.",
-    "fallback": FALLBACK_RULE,
 }
 
 def cli_messages(character, history, *, text=None, event=None, prompt_mode="current"):
@@ -41,8 +40,7 @@ def cli_messages(character, history, *, text=None, event=None, prompt_mode="curr
         raise ValueError("unknown initiative event")
     if event is not None:
         rule = EVENT_RULES[event]
-        if event != "fallback":
-            rule += "\n" + '진행 중인 화제는 구체적으로 한 단계 이어가되, 이미 끝났거나 거절된 화제를 억지로 끌지 않는다. 새 화제가 필요하면 자신의 성격에 맞는 작은 생각·제안 하나를 실제 내용과 함께 건넨다. 연관 없는 대표색·꾸미기·대표 음식·아이돌 연습을 끼워 넣지 않는다. 직전 답변을 그대로 복사하거나 질문만 되풀이하지 않는다. 나레이션·행동지문 없이 캐릭터가 보내는 채팅 말만 쓴다. 자기 이야기를 일방적으로 선언하지 말고 부드럽게 건네며, 매번 허락을 묻지는 않는다.'
+        rule += "\n" + '진행 중인 화제는 구체적으로 한 단계 이어가되, 이미 끝났거나 거절된 화제를 억지로 끌지 않는다. 새 화제가 필요하면 자신의 성격에 맞는 작은 생각·제안 하나를 실제 내용과 함께 건넨다. 연관 없는 대표색·꾸미기·대표 음식·아이돌 연습을 끼워 넣지 않는다. 직전 답변을 그대로 복사하거나 질문만 되풀이하지 않는다. 나레이션·행동지문 없이 캐릭터가 보내는 채팅 말만 쓴다. 자기 이야기를 일방적으로 선언하지 말고 부드럽게 건네며, 매번 허락을 묻지는 않는다.'
         messages.append({"role": "developer", "content": rule})
     if text is not None:
         messages.append({"role": "user", "content": text})
@@ -111,7 +109,8 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
         first_text_at = None
         stage = "input"
         try:
-            messages = cli_messages(character, history, text=text, event=event, prompt_mode=prompt_mode)
+            base_messages = cli_messages(character, history, text=text, event=event, prompt_mode=prompt_mode)
+            messages = base_messages
             prepared = perf_counter()
             input_check_ms = 0.0
             if text is not None:
@@ -160,10 +159,7 @@ async def run(character: str, *, stream: bool = True, opening: bool = True, idle
                 if not inspection.blocked:
                     break
                 regenerations += 1
-                # Start immediately with only the character profile and a fresh topic rule.
-                # Do not send the failed input, answer, reason, or earlier conversation.
-                event = "fallback"
-                messages = cli_messages(character, [], event=event, prompt_mode=prompt_mode)
+                messages = build_rewrite_messages(base_messages, inspection.reason)
         except Exception as error:
             if preview_started:
                 print()

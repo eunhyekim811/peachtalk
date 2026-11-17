@@ -14,8 +14,26 @@ import { chatService } from '../services/chatService';
 import type { ChatPreferences } from '../types/chatPreferences';
 import { useChatPreferences } from './useChatPreferences';
 import { pushService } from '../services/pushService';
+import type { ChatSession } from '../types/chat';
 
 const backgroundStorageKey = (memberId: string, characterId: CharacterId) => `chat-background-${memberId}-${characterId}`;
+
+const defaultRoomSettings = (name: string): ChatRoomSettings => ({
+  roomName: `${name}와의 대화방`,
+  backgroundColor: colors.chatBackground, backgroundImageUri: null,
+});
+
+// 숨긴 캐릭터 (S15P31C109-404·405): 캐릭터 목록·상세에서 빠지므로 대화 목록 응답의 이름·사진으로 최소한의 캐릭터를 만든다
+// 소개·말투 같은 값은 받을 수 없어 비워 둔다. 숨긴 캐릭터의 화면은 지난 대화 읽기만 하므로 이 값들을 쓰지 않는다
+export function hiddenCharacterFromSession(session: ChatSession): Character {
+  const name = session.characterName?.trim() || '대화할 수 없는 캐릭터';
+  return {
+    id: session.characterId, name, englishName: '', role: '', shortBio: '', bio: '',
+    themeColor: colors.textMuted, profileImageUrl: session.characterProfileImageUrl, bgmAvailable: false,
+    placeholderText: name, unreadCount: session.unreadCount, personaPromptStub: '', initialMessage: '',
+    hidden: true,
+  };
+}
 
 interface AppContextType {
   user: UserProfile;
@@ -23,6 +41,15 @@ interface AppContextType {
   /** 앱 시작 시 저장된 로그인을 복원하는 중이면 true. 시작 화면이 이 값을 기다린다. */
   isRestoringSession: boolean;
   characters: Character[];
+  /** 관리자가 숨긴 캐릭터 중 회원과 대화방이 있는 캐릭터 (404·405). 대화 목록·대화방 열기 응답으로 채운다 */
+  hiddenCharacters: Character[];
+  /** 캐릭터 목록에서 먼저 찾고, 없으면 숨긴 캐릭터에서 찾는다. 둘 다 없으면 undefined */
+  findCharacter: (characterId: CharacterId | undefined) => Character | undefined;
+  /**
+   * 대화 목록(complete: true)이나 대화방 열기(complete: false) 응답으로 숨긴 캐릭터 정보를 갱신한다.
+   * 대화 목록은 전체라 숨김이 풀린 캐릭터를 빼고, 대화방 열기는 그 캐릭터 하나만 넣거나 뺀다
+   */
+  applyChatSessions: (sessions: ChatSession[], complete: boolean) => void;
   charactersLoading: boolean;
   charactersError: boolean;
   currentPlan: PlanTier;
@@ -39,7 +66,7 @@ interface AppContextType {
   markCharacterRead: (characterId: CharacterId, messageId?: string) => void;
   refreshCharacters: () => Promise<void>;
   /** 화면을 그대로 둔 채 캐릭터 목록을 다시 받아 바꾼다. 관리자가 바꾼 사진 등을 반영할 때 쓴다 (실패하면 예전 목록 유지) */
-  refreshCharactersSilently: () => void;
+  refreshCharactersSilently: () => Promise<void>;
   /** 상세 API로 받은 최신 캐릭터를 공통 목록에도 반영한다 (아바타·프로필 화면이 바로 같은 사진을 쓰도록) */
   applyCharacterDetail: (character: Character) => void;
   updateChatRoomSettings: (characterId: CharacterId, patch: Partial<ChatRoomSettings>) => void;
@@ -61,13 +88,46 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [hiddenChatIds, setHiddenChatIds] = useState<CharacterId[]>([]);
   const { preferences: chatPreferences, ready: chatPreferencesReady, updatePreferences: updateChatPreferences } = useChatPreferences(user.id);
   const charactersRequest = useRef(0);
+  const [hiddenCharacters, setHiddenCharacters] = useState<Character[]>([]);
+  // applyCharacters가 숨긴 캐릭터의 대화방 설정을 지우지 않도록 최신 목록을 함께 둔다
+  const hiddenCharactersRef = useRef<Character[]>([]);
+  useEffect(() => { hiddenCharactersRef.current = hiddenCharacters; }, [hiddenCharacters]);
 
   const applyCharacters = (list: Character[]) => {
-    setChatRoomSettings((previous) => Object.fromEntries(list.map(({ id, name }) => [id, Object.prototype.hasOwnProperty.call(previous, id) ? previous[id] : {
-      roomName: `${name}와의 대화방`,
-      backgroundColor: colors.chatBackground, backgroundImageUri: null,
-    }])));
+    const hiddenIds = new Set(hiddenCharactersRef.current.map(({ id }) => id));
+    setChatRoomSettings((previous) => {
+      const has = (id: CharacterId) => Object.prototype.hasOwnProperty.call(previous, id);
+      return {
+        // 숨긴 캐릭터의 방 이름·배경(기기에만 저장)은 목록을 다시 받아도 유지한다
+        ...Object.fromEntries(Object.entries(previous).filter(([id]) => hiddenIds.has(id))),
+        ...Object.fromEntries(list.map(({ id, name }) => [id, has(id) ? previous[id] : defaultRoomSettings(name)])),
+      };
+    });
     setCharacters(list);
+  };
+
+  // 숨긴 캐릭터를 먼저 본다: 캐릭터 목록은 숨기기 전에 받아 둔 것일 수 있고, 숨김 여부는 대화 목록 응답이 더 최신이다
+  // (숨김이 풀리면 applyChatSessions가 숨긴 캐릭터에서 빼므로 목록의 캐릭터가 쓰인다)
+  const findCharacter = (characterId: CharacterId | undefined) => characterId === undefined ? undefined
+    : hiddenCharacters.find(({ id }) => id === characterId) ?? characters.find(({ id }) => id === characterId);
+
+  const applyChatSessions = (sessions: ChatSession[], complete: boolean) => {
+    const incoming = sessions.filter((session) => session.characterHidden).map(hiddenCharacterFromSession);
+    const touched = new Set(sessions.map(({ characterId }) => characterId));
+    setHiddenCharacters((previous) => {
+      const kept = complete ? [] : previous.filter(({ id }) => !touched.has(id));
+      const next = [...kept, ...incoming];
+      // 바뀐 것이 없으면 같은 배열을 돌려줘 화면을 다시 그리지 않는다 (대화 목록은 5초마다 다시 받는다)
+      return JSON.stringify(next) === JSON.stringify(previous) ? previous : next;
+    });
+    if (incoming.length) {
+      setChatRoomSettings((previous) => {
+        const missing = incoming.filter(({ id }) => !Object.prototype.hasOwnProperty.call(previous, id));
+        return missing.length
+          ? { ...previous, ...Object.fromEntries(missing.map(({ id, name }) => [id, defaultRoomSettings(name)])) }
+          : previous;
+      });
+    }
   };
 
   const loadCharacters = async () => {
@@ -93,13 +153,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setUser(EMPTY_USER_PROFILE);
         setCurrentPlan('FREE');
         setCharacters([]);
+        setHiddenCharacters([]);
         setChatRoomSettings({});
         setHiddenChatIds([]);
       }
     });
   }, []);
 
-  const characterIdsKey = JSON.stringify(characters.map(({ id }) => id));
+  // 숨긴 캐릭터의 대화방도 기기에 저장한 배경 사진을 불러온다
+  const characterIdsKey = JSON.stringify([...characters, ...hiddenCharacters].map(({ id }) => id));
   useEffect(() => {
     let active = true;
     const characterIds: CharacterId[] = JSON.parse(characterIdsKey);
@@ -157,6 +219,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setUser(EMPTY_USER_PROFILE);
       setCurrentPlan('FREE');
       setCharacters([]);
+      setHiddenCharacters([]);
       setChatRoomSettings({});
       setHiddenChatIds([]);
     }
@@ -172,8 +235,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!messageId) return;
     const version = getSessionVersion();
     void chatService.markRead(characterId, messageId).then((unreadCount) => {
-      if (version === getSessionVersion()) setCharacters((previous) => previous.map((character) =>
-        character.id === characterId ? { ...character, unreadCount } : character));
+      if (version !== getSessionVersion()) return;
+      const update = (previous: Character[]) => previous.map((character) =>
+        character.id === characterId ? { ...character, unreadCount } : character);
+      setCharacters(update);
+      setHiddenCharacters(update);
     }).catch(() => {});
   };
 
@@ -186,11 +252,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // 그사이 로그아웃·새 로그인으로 목록 요청이 바뀌었으면(charactersRequest가 달라짐) 결과를 버린다
   // 목록을 처음 받는 중이거나 이미 조용한 새로고침 중이면 다시 부르지 않는다
   const silentRefreshing = useRef(false);
-  const refreshCharactersSilently = () => {
-    if (silentRefreshing.current || charactersLoading || !isAuthenticated) return;
+  // 끝나면 풀리는 Promise를 돌려준다 (실패해도 풀린다). 대화방 확인 화면(405)이 목록을 다시 받은 뒤를 기다릴 때 쓴다
+  const refreshCharactersSilently = (): Promise<void> => {
+    if (silentRefreshing.current || charactersLoading || !isAuthenticated) return Promise.resolve();
     silentRefreshing.current = true;
     const requestId = charactersRequest.current;
-    characterService.getCharacters()
+    return characterService.getCharacters()
       .then((list) => { if (requestId === charactersRequest.current) applyCharacters(list); })
       .catch(() => {})
       .finally(() => { silentRefreshing.current = false; });
@@ -231,6 +298,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isAuthenticated,
         isRestoringSession,
         characters,
+        hiddenCharacters,
+        findCharacter,
+        applyChatSessions,
         charactersLoading,
         charactersError,
         currentPlan,

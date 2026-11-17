@@ -21,6 +21,7 @@ export const MoreScreen: React.FC = () => {
 
   const menuItems: MenuItem[] = [
     { title: '마이페이지', icon: 'user', onPress: () => navigation.navigate('ProfileEdit') },
+    { title: '포토카드 사진첩', icon: 'image', onPress: () => navigation.navigate('PhotocardAlbum') },
     { title: '구독 관리', icon: 'credit-card', onPress: () => navigation.navigate('Subscription') },
     { title: '공지사항', icon: 'bell', onPress: () => navigation.navigate('Notices') },
     { title: '자주 묻는 질문', icon: 'help', onPress: () => navigation.navigate('CustomerSupport') },

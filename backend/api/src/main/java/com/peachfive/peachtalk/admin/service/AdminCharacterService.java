@@ -6,6 +6,7 @@ import com.peachfive.peachtalk.admin.dto.AdminCharacterGroupCreateRequest;
 import com.peachfive.peachtalk.admin.dto.AdminCharacterGroupResponse;
 import com.peachfive.peachtalk.admin.dto.AdminCharacterSummaryResponse;
 import com.peachfive.peachtalk.admin.dto.AdminCharacterUpdateRequest;
+import com.peachfive.peachtalk.admin.dto.AdminCharacterVisibility;
 import com.peachfive.peachtalk.character.entity.Character;
 import com.peachfive.peachtalk.character.entity.CharacterGroup;
 import com.peachfive.peachtalk.character.repository.CharacterGroupRepository;
@@ -18,7 +19,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// 관리자 캐릭터 조회·수정(S15P31C109-339)·신규 등록과 그룹 조회·등록(357)
+// 관리자 캐릭터 조회·수정(S15P31C109-339)·신규 등록과 그룹 조회·등록(357)·숨김과 숨김 해제(404)
 // 관리자인지는 여기서 보지 않는다. /api/admin/** 경로에서 SecurityConfig·AdminAccessInterceptor가 먼저 막는다 (329)
 @Service
 public class AdminCharacterService {
@@ -40,12 +41,18 @@ public class AdminCharacterService {
         this.adminCharacterImageService = adminCharacterImageService;
     }
 
+    // visibility: 공개 상태 필터 (404). VISIBLE(기본)·HIDDEN·ALL
     @Transactional(readOnly = true)
-    public List<AdminCharacterSummaryResponse> getCharacters() {
+    public List<AdminCharacterSummaryResponse> getCharacters(AdminCharacterVisibility visibility) {
         // 그룹 이름은 그룹을 한 번에 읽어 붙인다 (캐릭터마다 따로 읽지 않는다)
         Map<Long, String> groupNames = characterGroupRepository.findAll().stream()
                 .collect(Collectors.toMap(CharacterGroup::getId, CharacterGroup::getName));
-        return characterRepository.findAllByOrderByIdAsc().stream()
+        List<Character> characters = switch (visibility) {
+            case VISIBLE -> characterRepository.findAllByHiddenAtIsNullOrderByIdAsc();
+            case HIDDEN -> characterRepository.findAllByHiddenAtIsNotNullOrderByIdAsc();
+            case ALL -> characterRepository.findAllByOrderByIdAsc();
+        };
+        return characters.stream()
                 .map(character -> AdminCharacterSummaryResponse.of(character, groupNames.get(character.getGroupId())))
                 .toList();
     }
@@ -97,8 +104,31 @@ public class AdminCharacterService {
         return toDetail(characterRepository.saveAndFlush(character));
     }
 
+    // 숨김 (404). 데이터는 지우지 않고 숨긴 시각만 남긴다
+    // 숨기면 앱 목록·상세, 새 대화·음성·BGM, 선제발화 스캔·발송에서 빠진다. 기존 대화방은 회원이 계속 읽을 수 있다
+    @Transactional
+    public AdminCharacterDetailResponse hide(Long characterId) {
+        Character character = find(characterId);
+        if (character.isHidden()) {
+            throw new BusinessException(ErrorCode.CHARACTER_ALREADY_HIDDEN);
+        }
+        character.hide();
+        return toDetail(characterRepository.saveAndFlush(character));
+    }
+
+    // 숨김 해제 (404). 다시 앱 목록에 나오고, 기존 대화방에서 대화를 이어 갈 수 있다
+    @Transactional
+    public AdminCharacterDetailResponse unhide(Long characterId) {
+        Character character = find(characterId);
+        if (!character.isHidden()) {
+            throw new BusinessException(ErrorCode.CHARACTER_NOT_HIDDEN);
+        }
+        character.unhide();
+        return toDetail(characterRepository.saveAndFlush(character));
+    }
+
     // 신규 등록 (357). 등록하면 바로 앱 캐릭터 목록(GET /api/characters)에 나오고 대화방을 열 수 있다
-    // 숨김·삭제 기능은 없다. 잘못 등록하면 수정으로 고치거나 DB에서 직접 지운다
+    // 삭제 기능은 없다. 앱에서 내리려면 숨긴다(404)
     @Transactional
     public AdminCharacterDetailResponse create(AdminCharacterCreateRequest request) {
         CharacterGroup group = characterGroupRepository.findById(request.groupId())

@@ -7,6 +7,7 @@ import type { UserProfile } from '../../types/user';
 import { colors } from '../../theme/colors';
 import { CharacterImage } from '../common/CharacterImage';
 import { ReplyPendingIndicator } from './ReplyPendingIndicator';
+import { EventLinkButton, EventNoticeBadge } from './EventNotice';
 import { CinemaSceneFade } from './CinemaSceneFade';
 import { CinemaCharacterPortrait } from './CinemaCharacterPortrait';
 import { getCinemaPresentation, CINEMA_EXPRESSION_KEYS } from '../../assets/cinemaCharacters';
@@ -46,7 +47,9 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
   const canGoNext = index >= 0 && index < messages.length - 1;
   const isVoicePending = message?.voiceState === 'generating';
   const isVoicePlaying = Boolean(message && message.id === playingVoiceId);
-  const voiceMessage = !isLoading && message?.sender === 'ai' && message.status === 'sent' && /^\d+$/.test(message.id)
+  // 캐릭터 이벤트 공지(419)는 공지 표시와 링크 버튼을 붙이고 음성 버튼은 두지 않는다
+  const event = !isLoading && message?.sender === 'ai' ? message.event ?? null : null;
+  const voiceMessage = !isLoading && !event && message?.sender === 'ai' && message.status === 'sent' && /^\d+$/.test(message.id)
     ? message : undefined;
   const compact = sceneHeight < 260;
   const tiny = sceneHeight < 160;
@@ -76,6 +79,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
       <View style={[styles.dialogueWrap, compact && styles.dialogueWrapCompact]}>
         <View style={[styles.speaker, isAi ? styles.aiSpeaker : styles.userSpeaker]}>
           <Text style={styles.speakerName}>{isAi ? character.name : user.name}</Text>
+          {event && <EventNoticeBadge tone="dark" />}
           {voiceMessage && (
             <TouchableOpacity
               style={styles.speakerVoiceButton}
@@ -103,6 +107,7 @@ export const CinemaChatView: React.FC<CinemaChatViewProps> = ({ character, user,
                 {message?.text || '대화를 시작해 보세요.'}
               </Text>
             </Pressable>}
+            {event && <EventLinkButton event={event} />}
           </ScrollView>
           {message?.status === 'failed' && (
             <TouchableOpacity style={styles.retry} onPress={() => onRetry(message)} accessibilityRole="button" accessibilityLabel="메시지 재전송">

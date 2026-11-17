@@ -23,8 +23,8 @@ import { SubscriptionCheckoutScreen } from '../screens/subscription/Subscription
 import { MoreScreen } from '../screens/more/MoreScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { ProfileEditScreen } from '../screens/profile/ProfileEditScreen';
-import { NotificationSettingsScreen } from '../screens/settings/NotificationSettingsScreen';
 import { PaymentHistoryScreen } from '../screens/more/PaymentHistoryScreen';
+import { PhotocardAlbumScreen } from '../screens/more/PhotocardAlbumScreen';
 import { NoticesScreen } from '../screens/more/NoticesScreen';
 import { CustomerSupportScreen } from '../screens/more/CustomerSupportScreen';
 import { PrivacyPolicyScreen } from '../screens/more/PrivacyPolicyScreen';
@@ -72,17 +72,16 @@ function MainTabs() {
 }
 
 export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string | undefined) => void }) {
-  const { isAuthenticated, characters } = useApp();
+  const { isAuthenticated } = useApp();
 
   // 알림을 눌러 연 채팅방으로 이동한다 (S15P31C109-280). 로그인 전이면 꺼내지 않고 남겨 두었다가 로그인 뒤 이동한다.
-  // 이 화면은 캐릭터 목록을 받은 뒤에만 그려지므로, 목록에 없는 캐릭터(삭제 등)는 버린다
+  // 캐릭터 목록에 없는 캐릭터도 이동한다: 관리자가 숨긴 캐릭터의 지난 대화는 읽기 전용으로 열리고,
+  // 모르는 캐릭터면 대화방 화면이 서버에 확인해 안내한다 (405)
   const openPendingChat = useCallback(() => {
     if (!isAuthenticated || !navigationRef.isReady()) return;
     const characterId = takePendingChat();
-    if (characterId && characters.some(({ id }) => id === characterId)) {
-      navigationRef.navigate('ChatRoom', { characterId });
-    }
-  }, [isAuthenticated, characters]);
+    if (characterId) navigationRef.navigate('ChatRoom', { characterId });
+  }, [isAuthenticated]);
   useEffect(() => {
     openPendingChat();
     return setOpenChatListener(openPendingChat);
@@ -104,8 +103,8 @@ export function AppNavigator({ onRouteChange }: { onRouteChange?: (name: string 
             <Stack.Screen name="ChatRoomSettings" component={ChatRoomSettingsScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
             <Stack.Screen name="ProfileEdit" component={ProfileEditScreen} />
-            <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
             <Stack.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
+            <Stack.Screen name="PhotocardAlbum" component={PhotocardAlbumScreen} />
             <Stack.Screen name="Notices" component={NoticesScreen} />
             <Stack.Screen name="CustomerSupport" component={CustomerSupportScreen} />
           </>

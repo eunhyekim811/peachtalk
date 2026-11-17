@@ -16,6 +16,9 @@ import { characterService } from '../../services/characterService';
 import type { Character, CharacterId, CharacterIntroductionSection } from '../../types/character';
 import { colors } from '../../theme/colors';
 import { MOCK_CHARACTER_INTRODUCTIONS } from '../../mocks/characterIntroductions';
+import { showNotice } from '../../state/noticeStore';
+import { CHARACTER_UNAVAILABLE_NOTICE, isCharacterUnavailable } from '../../utils/characterAvailability';
+import { groupChannelScreen } from '../../content/groupChannels';
 
 // 갤러리 화면이 그리는 사진 한 장 (서버 galleryImages 항목)
 interface CharacterGalleryPhoto {
@@ -105,17 +108,26 @@ const GalleryViewer: React.FC<{
 };
 
 export const CharacterChannelScreen: React.FC = () => {
-  const { characters, applyCharacterDetail } = useApp();
+  const { findCharacter, applyCharacterDetail, refreshCharactersSilently } = useApp();
   // 함수는 그릴 때마다 새로 만들어지므로 ref로 최신 함수를 부른다 (상세 조회 effect가 캐릭터가 바뀔 때만 돌게)
   const applyDetailRef = useRef(applyCharacterDetail);
   applyDetailRef.current = applyCharacterDetail;
   const { width, fontScale } = useWindowDimensions();
   const navigation = useNavigation();
+  // 상세가 404면 그사이 관리자가 숨긴 것이므로 안내하고 돌아가며 캐릭터 목록을 다시 받는다 (405)
+  const leaveRef = useRef(() => {});
+  leaveRef.current = () => {
+    showNotice(CHARACTER_UNAVAILABLE_NOTICE, { kind: 'error' });
+    navigation.goBack();
+    void refreshCharactersSilently();
+  };
   const route = useRoute<{ characterId: CharacterId }>();
   const characterId = route.params?.characterId;
   const [detail, setDetail] = useState<Character | null>(null);
   const [detailError, setDetailError] = useState(false);
-  const character = detail?.id === characterId ? detail : characters.find((item) => item.id === characterId);
+  // 숨긴 캐릭터(405)는 소개를 보여 주지 않는다
+  const listed = findCharacter(characterId);
+  const character = detail?.id === characterId ? detail : listed && !listed.hidden ? listed : undefined;
   const [photoChoice, setPhotoChoice] = useState({ characterId: '', id: '' });
   const [viewerCharacterId, setViewerCharacterId] = useState<string | null>(null);
   const [sectionChoice, setSectionChoice] = useState({ characterId: '', id: '' });
@@ -137,7 +149,11 @@ export const CharacterChannelScreen: React.FC = () => {
         setDetail(result);
         // 최신 상세를 공통 목록에도 반영한다 → 돌아간 프로필 화면·아바타도 같은 사진을 쓴다 (S15P31C109-360)
         applyDetailRef.current(result);
-      }).catch(() => { if (active) setDetailError(true); });
+      }).catch((failure: unknown) => {
+        if (!active) return;
+        if (isCharacterUnavailable(failure)) leaveRef.current();
+        else setDetailError(true);
+      });
     }
     return () => { active = false; };
   }, [characterId]);
@@ -179,9 +195,11 @@ export const CharacterChannelScreen: React.FC = () => {
     },
   ];
   const section = sections.find((item) => sectionChoice.characterId === character.id && item.id === sectionChoice.id) || sections[0];
-  const openOfficialChannel = () => navigation.navigate('MainTabs', {
+  // 공식 채널 화면은 그 화면이 있는 그룹(피치걸스 등)의 캐릭터에게만 보여 준다. 새로 등록한 다른 IP 캐릭터는 버튼 없음
+  const channelScreen = groupChannelScreen(character);
+  const openOfficialChannel = () => channelScreen && navigation.navigate('MainTabs', {
     screen: 'CharactersTab',
-    params: { screen: 'PeachGirls', initial: false },
+    params: { screen: channelScreen, initial: false },
   }, { pop: true });
 
   return (
@@ -336,10 +354,12 @@ export const CharacterChannelScreen: React.FC = () => {
       </ScrollView>
 
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.officialButton} onPress={openOfficialChannel} accessibilityRole="button" accessibilityLabel="피치걸스 공식 채널 열기">
-          <Megaphone size={24} color={colors.peachPrimary} strokeWidth={1.8} />
-          <Text style={styles.officialButtonText}>공식 채널</Text>
-        </TouchableOpacity>
+        {channelScreen && (
+          <TouchableOpacity style={styles.officialButton} onPress={openOfficialChannel} accessibilityRole="button" accessibilityLabel="공식 채널 열기">
+            <Megaphone size={24} color={colors.peachPrimary} strokeWidth={1.8} />
+            <Text style={styles.officialButtonText}>공식 채널</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={styles.chatButton}
           onPress={() => navigation.navigate('ChatRoom', { characterId: character.id })}

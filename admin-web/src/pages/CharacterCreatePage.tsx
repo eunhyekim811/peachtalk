@@ -1,11 +1,17 @@
+import { PictureOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Col, Form, Input, Modal, Row, Select, Space, Tooltip, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { createCharacter, createCharacterGroup, listCharacterGroups } from '../api/characters'
+import { createCharacter, createCharacterGroup, listCharacterGroups, uploadCharacterImage } from '../api/characters'
 import type { CharacterCreate, CharacterGroup, CharacterGroupCreate } from '../api/characters'
 import { ApiError } from '../api/client'
+import { CharacterCreateImagesDrawer } from './CharacterCreateImagesDrawer'
 import { CharacterFields } from './CharacterFields'
 import { CODE_RULE, required } from './characterForm'
+import { uploadPendingImages } from './characterImages'
+import type { PendingImages } from './characterImages'
+
+const NO_IMAGES: PendingImages = { gallery: [], background: null }
 
 // 처음 값. 선제발화 간격은 서버 기본값(2~6시간)과 같다. 비워 둘 수 있는 칸은 빈 문자열로 둔다
 const INITIAL_VALUES: Partial<CharacterCreate> = {
@@ -27,6 +33,21 @@ export function CharacterCreatePage() {
   const [groupModalOpen, setGroupModalOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [images, setImages] = useState<PendingImages>(NO_IMAGES)
+  const [imagesOpen, setImagesOpen] = useState(false)
+  const imagesRef = useRef(images)
+  useEffect(() => {
+    imagesRef.current = images
+  }, [images])
+
+  // 화면을 떠날 때 미리보기용 blob 주소를 정리한다
+  useEffect(
+    () => () => {
+      const { gallery, background } = imagesRef.current
+      ;[...gallery, ...(background ? [background] : [])].forEach((image) => URL.revokeObjectURL(image.previewUrl))
+    },
+    [],
+  )
 
   useEffect(() => {
     listCharacterGroups()
@@ -46,29 +67,58 @@ export function CharacterCreatePage() {
   const save = async (values: CharacterCreate) => {
     setSaving(true)
     setSaveError(null)
+    let createdId: number
     try {
-      const created = await createCharacter(values)
-      message.success('등록했습니다.')
-      navigate(`/characters/${created.id}`)
+      createdId = (await createCharacter(values)).id
     } catch (e) {
       setSaveError(e instanceof ApiError ? e.message : '등록하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
       setSaving(false)
+      return
     }
+    // 사진은 캐릭터 ID가 생긴 뒤에야 올릴 수 있다. 실패해도 캐릭터는 이미 등록됐으므로 수정 화면으로 넘어가 다시 올리게 한다
+    const failed = await uploadPendingImages(images, (type, file) => uploadCharacterImage(createdId, type, file))
+    if (failed === 0) {
+      message.success('등록했습니다.')
+    } else {
+      message.warning(
+        `캐릭터는 등록했지만 사진 ${failed}장을 올리지 못했습니다. "사진 관리"에서 다시 올려 주세요.`,
+        8,
+      )
+    }
+    navigate(`/characters/${createdId}`)
   }
+
+  const imageCount = images.gallery.length + (images.background ? 1 : 0)
 
   return (
     <>
       <div className="page-head">
         <Typography.Title level={4}>캐릭터 등록</Typography.Title>
         <Link to="/characters">목록으로</Link>
-        <Tooltip title="숨김·삭제 기능은 없습니다. 내용은 등록한 뒤에도 고칠 수 있지만 소속 그룹과 코드는 바꿀 수 없습니다. 프로필 이미지는 이 화면에서 올릴 수 없습니다.">
+        <Tooltip title="등록한 캐릭터는 수정 화면에서 숨길 수 있습니다(삭제는 없음). 내용은 등록한 뒤에도 고칠 수 있지만 소속 그룹과 코드는 바꿀 수 없습니다. 사진은 등록한 뒤 수정 화면의 사진 관리에서도 바꿀 수 있습니다.">
           <Typography.Text type="secondary">등록하면 바로 앱 캐릭터 목록에 나오고 회원이 대화를 시작할 수 있습니다.</Typography.Text>
         </Tooltip>
+        {/* 사진은 골라 두기만 하고 등록 직후 올린다 */}
+        <Button
+          icon={<PictureOutlined />}
+          onClick={() => setImagesOpen(true)}
+          disabled={saving}
+          style={{ marginLeft: 'auto' }}
+        >
+          사진{imageCount > 0 ? ` (${imageCount}장)` : ''}
+        </Button>
         {/* 저장 버튼을 제목 줄에 둬서 높이를 줄였다. 폼 밖에 있으므로 form.submit()으로 보낸다 (363) */}
-        <Button type="primary" loading={saving} onClick={() => form.submit()} style={{ marginLeft: 'auto' }}>
+        <Button type="primary" loading={saving} onClick={() => form.submit()}>
           등록
         </Button>
       </div>
+
+      <CharacterCreateImagesDrawer
+        open={imagesOpen}
+        images={images}
+        onClose={() => setImagesOpen(false)}
+        onChange={setImages}
+      />
 
       {groupsError && <Alert type="error" showIcon title={groupsError} />}
       {saveError && <Alert type="error" showIcon title={saveError} />}

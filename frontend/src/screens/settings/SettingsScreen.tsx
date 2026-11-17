@@ -27,9 +27,9 @@ import { useNotificationSettings } from '../../state/useNotificationSettings';
 import { getAppVersion } from '../../utils/appVersion';
 
 export const SettingsScreen: React.FC = () => {
-  const { logout } = useApp();
+  const { logout, user } = useApp();
   const navigation = useNavigation();
-  const notifications = useNotificationSettings();
+  const notifications = useNotificationSettings(user.id);
   const insets = useSafeAreaInsets();
   const passwordInput = useRef<TextInput>(null);
   const passwordFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -115,7 +115,7 @@ export const SettingsScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         <SectionCard title="기본정보" bordered={false}>
-          <SettingsRow
+          <SettingsRow style={styles.settingsRow}
             label="프로필 수정"
             borderBottom={false}
             onPress={() => navigation.navigate('ProfileEdit')}
@@ -123,8 +123,8 @@ export const SettingsScreen: React.FC = () => {
         </SectionCard>
 
         <SectionCard title="구독·결제" bordered={false}>
-          <SettingsRow label="구독 관리" onPress={() => navigation.navigate('Subscription')} />
-          <SettingsRow
+          <SettingsRow style={styles.settingsRow} label="구독 관리" onPress={() => navigation.navigate('Subscription')} />
+          <SettingsRow style={styles.settingsRow}
             label="결제 내역"
             borderBottom={false}
             onPress={() => navigation.navigate('PaymentHistory')}
@@ -132,31 +132,54 @@ export const SettingsScreen: React.FC = () => {
         </SectionCard>
 
         <SectionCard title="알림" bordered={false}>
-          <SettingsRow
+          <SettingsRow style={styles.settingsRow}
+            label="야간 에티켓 시간 (23:00 ~ 08:00)"
+            showChevron={false}
+            borderBottom
+          />
+          {notifications.error && <View style={styles.notificationError}>
+            <Text accessibilityRole="alert">{notifications.error}</Text>
+            <PrimaryButton title="다시 불러오기" variant="secondary" size="sm" onPress={notifications.retry} />
+          </View>}
+          <SettingsRow style={styles.settingsRow}
             label="알림 일시정지 설정"
-            subLabel={notifications.error ? '알림 설정 화면에서 연결 상태를 확인해주세요.' : notifications.loading ? '불러오는 중입니다.' : undefined}
             hasSwitch
-            switchValue={notifications.settings ? !notifications.settings.pushEnabled : false}
-            onSwitchChange={(paused) => { void notifications.updateSettings({ pushEnabled: !paused }); }}
+            switchLoading={notifications.loading && !notifications.settings}
+            switchValue={notifications.paused}
+            onSwitchChange={(paused) => { void notifications.setPaused(paused); }}
             disabled={!notifications.ready}
           />
-          <SettingsRow
-            label="채팅 알림 설정"
+          <SettingsRow style={styles.settingsRow}
+            label="새 메시지 수신 알림"
+            subLabel="캐릭터가 보낸 새 메시지를 푸시로 수신합니다"
+            hasSwitch
+            switchLoading={notifications.loading && !notifications.settings}
+            switchValue={notifications.settings?.pushEnabled ?? false}
+            onSwitchChange={(pushEnabled) => { void notifications.updateSettings({ pushEnabled }); }}
+            disabled={!notifications.ready || notifications.paused}
+          />
+          <SettingsRow style={styles.settingsRow}
+            label="캐릭터 선제 발화 알림"
+            subLabel="캐릭터가 먼저 메시지를 보내는 기능을 설정합니다"
+            hasSwitch
+            switchLoading={notifications.loading && !notifications.settings}
+            switchValue={notifications.settings?.proactiveEnabled ?? false}
+            onSwitchChange={(proactiveEnabled) => { void notifications.updateSettings({ proactiveEnabled }); }}
+            disabled={!notifications.ready || notifications.paused}
             borderBottom={false}
-            onPress={() => navigation.navigate('NotificationSettings')}
           />
         </SectionCard>
 
         <SectionCard title="기타" bordered={false}>
-          <SettingsRow label="버전정보" valueText={getAppVersion()} showChevron={false} />
-          <SettingsRow label="문의하기" onPress={() => navigation.navigate('CustomerSupport')} />
-          <SettingsRow label="개인정보처리방침" onPress={() => navigation.navigate('PrivacyPolicy')} />
-          <SettingsRow
+          <SettingsRow style={styles.settingsRow} label="버전정보" valueText={getAppVersion()} showChevron={false} />
+          <SettingsRow style={styles.settingsRow} label="문의하기" onPress={() => navigation.navigate('CustomerSupport')} />
+          <SettingsRow style={styles.settingsRow} label="개인정보처리방침" onPress={() => navigation.navigate('PrivacyPolicy')} />
+          <SettingsRow style={styles.settingsRow}
             label="로그아웃"
             isDestructive
             onPress={() => setIsLogoutDialogVisible(true)}
           />
-          <SettingsRow
+          <SettingsRow style={styles.settingsRow}
             label="회원 탈퇴"
             isDestructive
             borderBottom={false}
@@ -231,6 +254,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingBottom: spacing.xxl,
   },
+  settingsRow: { minHeight: 52, paddingVertical: spacing.sm },
+  notificationError: { padding: spacing.lg, gap: spacing.sm },
   withdrawOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
   withdrawPosition: { justifyContent: 'flex-end' },
   withdrawSheet: { width: '100%', maxHeight: '100%', backgroundColor: colors.white,

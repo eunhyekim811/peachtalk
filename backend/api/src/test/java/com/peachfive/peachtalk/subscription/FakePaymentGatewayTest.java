@@ -7,6 +7,8 @@ import com.peachfive.peachtalk.common.exception.ErrorCode;
 import com.peachfive.peachtalk.subscription.dto.ApprovedPayment;
 import com.peachfive.peachtalk.subscription.dto.BillingPaymentRequest;
 import com.peachfive.peachtalk.subscription.dto.IssuedCard;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelRequest;
+import com.peachfive.peachtalk.subscription.dto.PartialCancelResult;
 import com.peachfive.peachtalk.subscription.dto.PaymentLookup;
 import com.peachfive.peachtalk.subscription.exception.PaymentCancelRejectedException;
 import com.peachfive.peachtalk.subscription.exception.PaymentDeclinedException;
@@ -227,6 +229,88 @@ class FakePaymentGatewayTest {
                 .isEqualTo(PaymentLookup.Status.CANCELED);
     }
 
+    // ── 부분 취소 (S15P31C109-385) ──
+
+    private static PartialCancelRequest partial(ApprovedPayment paid, int amount, String key) {
+        return new PartialCancelRequest(paid.providerPaymentKey(), amount, key, "즉시 해지 남은 기간 환불");
+    }
+
+    @Test
+    void partialCancel_approvedPayment_returnsTransaction_andSameKeyTwiceCancelsOnce() {
+        ApprovedPayment paid = gateway.payWithBillingKey(request(issue(), "ord_1"));
+
+        PartialCancelResult first = gateway.cancelPartially(partial(paid, 3103, "refund_1"));
+        PartialCancelResult again = gateway.cancelPartially(partial(paid, 3103, "refund_1"));
+
+        assertThat(first.transactionKey()).startsWith("fake_tx_");
+        assertThat(first.cancelAmount()).isEqualTo(3103);
+        assertThat(first.canceledAt()).isEqualTo(OffsetDateTime.ofInstant(NOW, ZoneId.of("Asia/Seoul")));
+        assertThat(again).isEqualTo(first);
+        assertThat(gateway.canceledAmount(paid.providerPaymentKey())).isEqualTo(3103);
+    }
+
+    @Test
+    void partialCancel_overRemainingAmount_isRejected() {
+        ApprovedPayment paid = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.cancelPartially(partial(paid, 4000, "refund_1"));
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partial(paid, 901, "refund_2")))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_AMOUNT"));
+        assertThat(gateway.cancelPartially(partial(paid, 900, "refund_3")).cancelAmount()).isEqualTo(900);
+    }
+
+    @Test
+    void partialCancel_unknownOrFullyCanceledPayment_isRejected() {
+        assertThatThrownBy(() -> gateway.cancelPartially(new PartialCancelRequest("fake_pay_none", 100, "refund_1", "환불")))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_FOUND_PAYMENT"));
+
+        ApprovedPayment paid = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.cancelPayment(paid.providerPaymentKey(), "ord_1", "중복 결제 자동 취소");
+        assertThatThrownBy(() -> gateway.cancelPartially(partial(paid, 100, "refund_2")))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("ALREADY_CANCELED_PAYMENT"));
+    }
+
+    @Test
+    void partialCancel_declineSetting_isRejected_andCancelsNothing() {
+        ApprovedPayment paid = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.nextCall(NextCall.DECLINE);
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partial(paid, 3103, "refund_1")))
+                .isInstanceOfSatisfying(PaymentCancelRejectedException.class,
+                        e -> assertThat(e.getProviderCode()).isEqualTo("NOT_CANCELABLE_PAYMENT"));
+        assertThat(gateway.canceledAmount(paid.providerPaymentKey())).isZero();
+    }
+
+    @Test
+    void partialCancel_unavailable_cancelsNothing_andRetryWithSameKeySucceeds() {
+        ApprovedPayment paid = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.nextCall(NextCall.UNAVAILABLE);
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partial(paid, 3103, "refund_1")))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+        assertThat(gateway.canceledAmount(paid.providerPaymentKey())).isZero();
+
+        gateway.cancelPartially(partial(paid, 3103, "refund_1"));
+        assertThat(gateway.canceledAmount(paid.providerPaymentKey())).isEqualTo(3103);
+    }
+
+    @Test
+    void partialCancel_doneButUnavailable_retryWithSameKeyReturnsSameResult_andCancelsOnce() {
+        ApprovedPayment paid = gateway.payWithBillingKey(request(issue(), "ord_1"));
+        gateway.nextCall(NextCall.APPROVE_BUT_UNAVAILABLE);
+
+        assertThatThrownBy(() -> gateway.cancelPartially(partial(paid, 3103, "refund_1")))
+                .isInstanceOf(PaymentGatewayUnavailableException.class);
+        assertThat(gateway.canceledAmount(paid.providerPaymentKey())).isEqualTo(3103);
+
+        PartialCancelResult retried = gateway.cancelPartially(partial(paid, 3103, "refund_1"));
+        assertThat(retried.cancelAmount()).isEqualTo(3103);
+        assertThat(gateway.canceledAmount(paid.providerPaymentKey())).isEqualTo(3103);
+    }
+
     @Test
     void issue_declined_and_unavailable() {
         gateway.nextCall(NextCall.DECLINE);
@@ -239,13 +323,15 @@ class FakePaymentGatewayTest {
     @Test
     void reset_clearsEverything() {
         IssuedCard card = issue();
-        gateway.payWithBillingKey(request(card, "ord_1"));
+        ApprovedPayment paid = gateway.payWithBillingKey(request(card, "ord_1"));
+        gateway.cancelPartially(partial(paid, 100, "refund_1"));
         gateway.nextCall(NextCall.DECLINE);
 
         gateway.reset();
 
         assertThat(gateway.hasBillingKey(card.billingKey())).isFalse();
         assertThat(gateway.findPaymentByOrderId("ord_1")).isEmpty();
+        assertThat(gateway.canceledAmount(paid.providerPaymentKey())).isZero();
         assertThat(issue().billingKey()).isNotNull();   // DECLINE 설정도 지워졌다
     }
 }

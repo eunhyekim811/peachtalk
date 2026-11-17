@@ -7,8 +7,7 @@ export function getAppVersion(): string {
     nativeApplicationVersion?: string;
     nativeBuildVersion?: string;
   }>('ExpoApplication');
-  if (!application?.nativeApplicationVersion) return `${appConfig.expo.version} (설정 기준)`;
-  return application.nativeBuildVersion
-    ? `${application.nativeApplicationVersion} (${application.nativeBuildVersion})`
-    : application.nativeApplicationVersion;
+  const buildNumber = application?.nativeBuildVersion;
+  if (buildNumber && /^\d+$/.test(buildNumber)) return `1.${buildNumber}.0`;
+  return application?.nativeApplicationVersion || appConfig.expo.version;
 }

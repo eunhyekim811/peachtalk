@@ -44,7 +44,8 @@ backend/
 | 잡 등록·실행 | 스캔 잡 `proactiveScanJob`(278): 매시간 정각(`peachtalk.proactive.scan-cron`) `ProactiveScanScheduler`가 실행 시각을 `runAt` 파라미터로 넣어 띄운다. 스텝 2개: ① 일정 스텝 `scheduleScanStep`(321, Tasklet): 대상 대화방마다 FastAPI `GET /memory/schedules`로 일정을 읽어 당일 아침(이른 일정은 전날 저녁)에 보낼 SCHEDULE 계획 저장 ② IDLE 스텝 `scanStep`: Reader(SQL로 대상 대화방 조회) → Processor(`SendTimeRule`로 보낼 시각 계산) → Writer(`proactive_plans`에 저장). 일정 스텝이 실패해도 IDLE 스텝은 돈다. 발송 잡 `proactiveSendJob`(279): 매분(`send-cron`) `ProactiveSendScheduler`가 "시각 지난 PLANNED 있나"만 보고 있을 때만 띄운다. Tasklet이 계획을 하나씩 잠금(`chat:lock`) → FastAPI `POST /proactive` → ASSISTANT 메시지 저장(SENT) / SKIPPED / CANCELED → SENT면 커밋 뒤 FCM 푸시(280, `ProactivePushService`). 서버는 스케줄러 스레드 덕에 종료하지 않고 상주한다 |
 | 선제발화 설정 | `peachtalk.proactive.quiet-start`·`quiet-end`·`zone`(야간이면 아침으로 미룸), `scan-cron`, `send-cron`, `fake-result`(fake 클라이언트 응답 MESSAGE/SKIP). 일정 기반(321): `schedule-morning-time`(09:00)·`schedule-evening-time`(20:00)·`schedule-plan-ahead`(2h, 보낼 시각이 이 안에 들어온 일정만 계획)·`schedule-recent-days`(30, 최근 대화한 방만 조회)·`fake-schedule-days-ahead`(fake 일정: 비우면 없음, 0 오늘, 1 내일), 일정 조회 클라이언트 `peachtalk.ai.schedule-client`(`.env`의 `SCHEDULE_CLIENT`, 없으면 `AI_CLIENT`를 따름)·`schedules-path`. FastAPI 호출은 `peachtalk.ai.client`(fake/fastapi)·`base-url`·`proactive-path`·`connect-timeout`·`read-timeout` (api와 같은 이름, `.env`의 `AI_CLIENT`·`AI_BASE_URL`). 캐릭터별 간격 N~M은 `characters.proactive_min_hours`·`proactive_max_hours`, 회원 수신 여부는 `members.proactive_enabled` (V15) |
 | 푸시 설정 | `peachtalk.push.client`(`.env`의 `PUSH_CLIENT`): `fake`(기본. 보내지 않고 로그만) / `fcm`(Firebase Admin SDK로 실제 발송). `fcm`이면 `FCM_SERVICE_ACCOUNT_FILE`에 Firebase 서비스 계정 키(JSON) 절대 경로가 필요하고, 비어 있으면 서버가 뜨지 않는다. 키 파일은 저장소 최상위 `private/` 폴더(폴더째 `.gitignore`)에 두고 절대 커밋하지 않는다. 기기 토큰은 `public.push_tokens`(V16, 메인 API가 등록·삭제), "새 메시지 수신 알림"은 `members.push_enabled`(V16). 설계는 [docs/proactive-message.md](docs/proactive-message.md) 10절 |
-| Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다. Redis가 없으면 그 계획은 실패한다 |
+| 이벤트 메시지 잡 | `characterEventSendJob`(S15P31C109-418): 매분(`peachtalk.event.send-cron`) `CharacterEventSendScheduler`가 "시각 된 SCHEDULED 이벤트 / 보내는 중(SENDING)인 이벤트가 있나"만 보고 있을 때만 띄운다. Tasklet이 이벤트를 회원별로 펼치고(`character_event_deliveries`) 1건씩 잠금 → ASSISTANT 메시지 저장 → 커밋 뒤 푸시. 잠금을 못 잡으면 다음 분에 다시, `peachtalk.event.lock-max-attempts`(10)회 넘으면 FAILED. 아래 "캐릭터 이벤트 메시지" |
+| Redis | 발송 잡이 대화방 잠금 `chat:lock:{conversationId}`(common `ChatReplyLock`, api와 같은 키)을 잡는다(값 `proactive:…`, 이벤트 메시지는 `event:…`). Redis가 없으면 그 계획은 실패한다 |
 | Dockerfile·서버 compose | 미정. 인프라 담당과 함께 추가한다. 서버 실행에 필요한 설정·권한·주의사항은 [docs/batch-server-handoff.md](docs/batch-server-handoff.md) (인프라 인수 자료, S15P31C109-152·330) |
 
 로컬 기동 (DB는 메인 API를 먼저 한 번 띄워 `public` 테이블이 있어야 한다. 배치는 엔티티와 테이블이 맞는지 검사만 한다):
@@ -102,6 +103,8 @@ com.peachfive.peachtalk
 │   ├── entity/Message.java
 │   ├── dto/SendMessageRequest.java
 │   └── dto/AiChatResponse.java
+├── photocard/       포토카드 획득 판정 (오양호, S15P31C109-379). 대화 50회마다 뽑기 (아래 "포토카드")
+├── event/           캐릭터 이벤트 메시지 (김은혜, S15P31C109-418). 엔티티·저장소는 common(api 관리자 API와 batch 발송이 같이 씀), 발송은 batch의 event 패키지 (아래 "캐릭터 이벤트 메시지")
 ├── voice/           AI 답변 음성 요청·상태·WAV 전달·FastAPI /tts 연계 (김은혜, S15P31C109-315). 메시지 음성(message_voices) 엔티티는 api에만 둠
 └── admin/           관리자 API (오양호). 주소는 /admin/...로 시작 (아래 "관리자 API"). 엔티티·저장소는 각 기능 패키지 것을 쓰고 여기에는 controller·service·dto와 관리자 전용 조회 저장소(repository)만 둔다
 ```
@@ -172,7 +175,7 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 | `GET /api/admin/members/{id}/conversations` | 회원의 대화방 목록 (341). 캐릭터·메시지 수·마지막 대화 시각. 최근에 대화한 방이 먼저 |
 | `GET /api/admin/conversations/{id}/messages` | 대화방의 메시지. `page`(0부터, 0이 가장 최근)·`size`(1~100, 기본 50). 최신 메시지가 먼저. 응답 `{ conversation, items, page, size, totalElements }` |
 | `GET /api/admin/subscriptions` | 유료 구독 계약 목록 (342). `status`(없으면 이용 중인 계약만: `ACTIVE` + `CANCEL_SCHEDULED`. `ENDED`로 끝난 계약도 조회)·`page`·`size`(1~100, 기본 20). 최근 시작 순. 응답 `{ items, page, size, totalElements }` |
-| `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`) 포함 |
+| `GET /api/admin/payments` | 결제 목록. `status`(없으면 모든 상태: `READY`·`APPROVED`·`FAILED`·`CANCELED`)·`refundStatus`(선택, `REQUESTED`·`DONE`·`FAILED`. 387)·`page`·`size`. 최근 생성 순. 실패·취소 이유(`failureCode`·`failureMessage`)와 즉시 해지 환불(`refund`, 없으면 null) 포함 |
 | `GET /api/admin/dashboard` | 서비스 이용 현황 숫자 (343). 회원·구독·매출·오늘 대화·캐릭터별·선제발화·음성. 아래 규칙 |
 | `GET /api/admin/proactive-plans` | 선제발화 계획·발송 내역 (362). `status`(없으면 보낼 예정 `PLANNED`. `SENT`·`SKIPPED`·`CANCELED`)·`page`·`size`(1~100, 기본 20). 아래 규칙 |
 
@@ -235,23 +238,28 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 구독·결제 현황 규칙 (`AdminSubscriptionService`, 테스트 `AdminSubscriptionApiTest`)
 
-- **읽기 전용**이다. GET만 있고 환불·해지·플랜 변경 API는 만들지 않았다.
-- "유료 구독" 한 건 = 자동 갱신 계약(`auto_renewals`) 한 행이다. `currentPeriodEnd`는 다음 결제 시각(해지 예약이면 이용이 끝나는 시각), `endType`은 끝난 이유다.
+- **읽기 전용**이다. GET만 있고 환불·해지·플랜 변경 API는 만들지 않았다. 즉시 해지 환불은 회원이 해지할 때 생기고(SUB-6), 관리자는 그 결과만 본다.
+- "유료 구독" 한 건 = 자동 갱신 계약(`auto_renewals`) 한 행이다. `currentPeriodEnd`는 다음 결제 시각(해지 예약이면 이용이 끝나는 시각), `endType`은 끝난 이유다 (`EXPIRED` 해지 후 기간 만료·`PAYMENT_FAILED` 갱신 결제 실패·`WITHDRAWN` 탈퇴·`TERMINATED` 즉시 해지).
 - 결제는 승인된 것만이 아니라 주문만 만든 것(`READY`)·실패·취소까지 보여 준다 (앱의 내 결제 내역은 승인된 결제만).
-- **빌링키와 그 ID, PG 거래 키(`providerPaymentKey`), 카드 정보(카드사·가린 번호)는 응답에 넣지 않는다.**
-- 회원 이메일·닉네임은 그 쪽에 나온 회원을 한 번에 읽어 붙인다 (행마다 따로 읽지 않는다).
-- 구독·결제 기능의 저장소는 건드리지 않고 `admin/repository/AdminSubscriptionQueryRepository`·`AdminPaymentQueryRepository`를 따로 뒀다.
+- 결제마다 즉시 해지 환불(`refund`)을 붙인다 (387). `{ status, amount, failureCode, failureMessage, requestedAt, completedAt }`, 없으면 null. 결제 하나에 환불은 최대 하나다.
+  - 부분 취소라 환불해도 결제의 `status`는 `APPROVED`, `amount`는 원래 결제 금액 그대로다.
+  - `FAILED`는 자동으로 다시 하지 않으므로 관리자가 직접 확인한다. `failureCode`가 `REFUND_UNCONFIRMED`면 토스가 거절한 게 아니라 14일 동안 결과를 확인하지 못한 것이라, 실제로는 환불됐을 수 있어 토스에서 먼저 확인한다. 그 밖의 코드는 토스가 거절한 코드다.
+  - `refundStatus`를 주면 환불이 그 상태인 결제만 나온다 (`status`와 함께 주면 둘 다 맞는 결제). 관리자 웹의 "환불 실패만" 필터가 쓴다.
+- **빌링키와 그 ID, PG 거래 키(`providerPaymentKey`), 카드 정보(카드사·가린 번호), 환불의 토스 멱등키·거래 키는 응답에 넣지 않는다.**
+- 회원 이메일·닉네임과 환불은 그 쪽에 나온 것을 한 번에 읽어 붙인다 (행마다 따로 읽지 않는다).
+- 구독·결제 기능의 저장소는 건드리지 않고 `admin/repository/AdminSubscriptionQueryRepository`·`AdminPaymentQueryRepository`·`AdminPaymentRefundQueryRepository`를 따로 뒀다.
 
 대시보드 집계 규칙 (`AdminDashboardService`·`AdminDashboardQuery`, 테스트 `AdminDashboardApiTest`)
 
-- **요청이 올 때마다 DB에서 바로 센다.** 통계 테이블·집계 배치는 없다 (아키텍처 v10). 조회 8번으로 끝나고 저장하는 것은 없다.
+- **요청이 올 때마다 DB에서 바로 센다.** 통계 테이블·집계 배치는 없다 (아키텍처 v10). 조회 9번으로 끝나고 저장하는 것은 없다.
 - "오늘"·"이번 달"·"최근 7일"은 **한국 시간** 기준이다 (`ClockConfig.KST`). 최근 7일은 오늘을 포함한 7일이다.
 
 | 묶음 | 값 | 세는 기준 |
 | --- | --- | --- |
 | `members` | `total`·`active`·`suspended`·`withdrawn`·`joinedToday` | `total`은 탈퇴를 뺀 회원. `joinedToday`는 오늘 가입한 회원(지금 상태와 상관없이) |
 | `subscriptions.plans` | 플랜별 이용 회원 수 | 유료 = 살아 있는 자동 갱신 계약 수(자동 갱신 중 + 해지 예약, 구독 목록의 "이용 중"과 같은 기준). 무료 = 탈퇴하지 않은 회원 − 유료. 플랜 목록은 `plans` 테이블에서 읽는다 |
-| `subscriptions.revenueThisMonth` | 이번 달 결제 금액 | 이번 달에 승인된(`APPROVED`) 결제의 금액 합계 |
+| `subscriptions.revenueThisMonth` | 이번 달 매출 (환불 차감) | 이번 달에 승인된(`APPROVED`) 결제의 금액 합계 − `refundedThisMonth` (387). 환불은 완료된 달에서 빼므로 지난달 결제를 이번 달에 많이 환불하면 음수가 될 수 있다 |
+| `subscriptions.refundedThisMonth` | 이번 달 환불 금액 | 이번 달에 완료된(`DONE`, `completed_at` 기준) 즉시 해지 환불의 금액 합계. 처리 중·실패는 돈이 나가지 않았으므로 넣지 않는다. V21의 부분 인덱스 `ix_payment_refunds_completed`를 쓴다 |
 | `chat` | 오늘 회원 메시지·캐릭터 답변·차단된 메시지·대화한 회원 수 | 오늘 만들어진 메시지. 회원 메시지 수에는 차단된 것도 포함 |
 | `characters` | 캐릭터마다 대화방 수·최근 7일 메시지 수 | 대화가 없는 캐릭터도 0으로 나온다 |
 | `proactive` | 최근 7일 보냄·답장 받음·건너뜀·취소, `replyRate` | 보낼 차례(`send_at`)가 최근 7일인 계획. `replyRate` = 답장 받은 수 ÷ 보낸 수, 보낸 게 없으면 null |
@@ -259,6 +267,78 @@ docker compose -f ./infra/compose.local.yaml exec db psql -U peachtalk -d peacht
 
 - 여러 테이블을 세는 일이라 JPA 대신 SQL을 직접 쓴다 (`NamedParameterJdbcTemplate`). 한 테이블을 조건별로 셀 때는 `count(*) FILTER (WHERE ...)`로 한 번만 읽는다.
 - 한계: `messages.created_at`에 인덱스가 없어 메시지가 많아지면 "오늘 메시지"·"최근 7일 메시지" 집계가 느려진다. 그때는 인덱스를 추가하거나 배치가 날짜별로 집계해 둔 테이블로 바꾼다. 날짜별 추이·기간 선택은 없다.
+
+## 포토카드
+
+회원이 한 캐릭터와 대화를 50번 할 때마다 그 캐릭터의 포토카드 1장을 얻는다 (에픽 S15P31C109-378). 획득 판정(379), 사진첩 조회(380), 관리자 등록·등급 지정·확률 설정(381)이 있다.
+
+**테이블** (V22)
+
+| 테이블 | 내용 |
+| --- | --- |
+| `photocard_grades` | 등급. `code`(LEGENDARY·RARE·COMMON), `name`(전설·희귀·일반), `rank`(1이 가장 높음). 코드에 고정하지 않고 여기서 관리한다 |
+| `photocards` | 포토카드. 캐릭터·등급·이미지 키(비공개 S3, 키만 저장) |
+| `photocard_grade_rates` | 캐릭터별 등급 확률(%). 행이 없는 캐릭터는 지급하지 않는다 |
+| `member_photocards` | 회원이 얻은 카드. `(member_id, photocard_id)` 고유라 같은 카드는 한 번만 |
+| `photocard_progress` | 회원·캐릭터별 대화 횟수 |
+
+**획득 규칙**
+
+- 횟수: 정상 답변을 받은 메시지만 1회로 센다 (`ChatService`가 AI 답변을 저장한 뒤 `PhotocardDrawService.countAndDraw`를 부른다). 차단·시간 초과·오류는 세지 않고, 같은 요청을 다시 보낸 재시도도 두 번 세지 않는다. 하루 대화 한도를 세는 기준과 같다. V22를 적용한 뒤의 대화부터 센다(이전 대화는 세지 않는다).
+- 횟수가 50의 배수가 되는 순간에 한 번 뽑는다. 그때 줄 카드가 없으면(전부 모음, 확률 미설정) 그 차례는 그냥 지나간다.
+- 뽑기 (`PhotocardDrawRule`, 순수 계산): ① 캐릭터의 등급 확률로 등급을 정한다 → ② 그 등급에서 회원이 아직 없는 카드 중 하나를 같은 확률로 고른다.
+- 뽑힌 등급의 카드를 다 모았으면 아래 등급(가까운 것부터), 없으면 위 등급에서 찾는다.
+- 확률이 0%인 등급은 꺼 둔 것으로 본다. 직접 뽑히지 않고, 다른 등급 대신 주지도 않는다.
+- 확률 합이 100이 아니어도 비율대로 뽑는다. 합이 100인지는 관리자 API(381)가 저장할 때 확인한다.
+- 포토카드 판정이 실패해도 대화 응답은 그대로 보낸다(실패는 로그). 횟수 올리기와 지급은 한 트랜잭션이라, 지급이 실패하면 횟수도 되돌아간다.
+
+**사진첩 조회** (S15P31C109-380)
+
+- `GET /api/photocards/me`: 로그인한 회원이 얻은 카드를 최근에 얻은 순서로 준다. `?characterId=3`을 붙이면 그 캐릭터의 카드만 준다. 응답은 배열이고 한 장은 `{ id, characterId, gradeCode, gradeName, imageUrl, acquiredAt }`이다 (`id`·`characterId`는 문자열).
+- 이미지: `imageUrl`은 이미지 조회 API(`GET /api/images/photocards/...`) 주소다. `PhotocardImageAccessPolicy`가 그 카드를 얻은 회원에게만 열어 주고, 얻지 못한 카드·없는 카드는 404다. 키는 `photocards/`로 시작해야 한다(서버의 Spring에는 `photocards/*` 권한이 필요하다).
+- 메시지 전송 응답(`POST /api/chats/{characterId}/messages`)에 `acquiredPhotocard`가 추가됐다. 이번 답변으로 카드를 얻었으면 위와 같은 한 장, 아니면 `null`이다. 이미 답변이 끝난 재시도에는 다시 담지 않는다.
+- 관리자는 등록된 포토카드 이미지를 모두 볼 수 있다(381). 역할은 토큰이 아니라 DB에서 다시 읽고, 지워진 카드는 관리자도 볼 수 없다.
+
+**관리자 포토카드 관리** (S15P31C109-381. 코드는 `admin` 패키지, 화면은 관리자 웹 캐릭터 수정 화면의 "포토카드" 서랍)
+
+| API | 설명 |
+| --- | --- |
+| `GET /api/admin/characters/{id}/photocards` | 캐릭터의 포토카드(`photocards`: 높은 등급 먼저, 얻은 회원 수 `ownerCount` 포함)와 등급 확률(`gradeRates`: 모든 등급, 정하지 않았으면 `ratePercent`가 null, 등급별 카드 수 `cardCount`) |
+| `POST /api/admin/characters/{id}/photocards` | 포토카드 등록. multipart `image`(jpg·png 5MB 이하) + `gradeCode`. 201. 이미지는 `photocards/{캐릭터ID}/{UUID}.{png\|jpg}` 키로 저장한다 |
+| `PUT /api/admin/characters/{id}/photocard-rates` | 등급 확률 저장. `{ rates: [{ gradeCode, ratePercent }] }`. 모든 등급을 한 번씩, 각각 0~100(소수 둘째 자리까지), 합이 정확히 100이어야 한다. 아니면 400 `VALIDATION_FAILED` |
+| `PATCH /api/admin/photocards/{photocardId}` | 등급 변경. `{ gradeCode }`. 이미 얻은 회원의 사진첩에도 바뀐 등급으로 보인다 |
+| `DELETE /api/admin/photocards/{photocardId}` | 삭제. 204. 한 명이라도 얻은 카드는 409 `PHOTOCARD_ALREADY_OWNED` (회원 사진첩에서 사라지지 않게) |
+
+- 등록·등급 변경·확률 저장은 바로 반영된다. 다음 50번째 대화의 뽑기부터 쓰인다.
+- 확률을 한 번도 저장하지 않은 캐릭터는 카드가 지급되지 않는다. 0%로 둔 등급은 뽑히지 않는다.
+- 파일 정리는 캐릭터 사진과 같다: 등록이 롤백되면 방금 올린 파일을 지우고, 삭제는 DB 커밋 뒤에 파일을 지운다.
+- 서버의 Spring에는 S3 `photocards/*` 권한(올리기·읽기·지우기)이 필요하다.
+
+## 캐릭터 이벤트 메시지
+
+관리자가 캐릭터별로 등록한 메시지(음원·뮤직비디오 발매 공지 등)를 정한 시각에 그 캐릭터와 대화방이 있는 활성 회원의 대화방에 캐릭터 메시지로 넣고 푸시한다 (S15P31C109-418, 설계 [docs/character-event-message.md](docs/character-event-message.md)). 문구는 관리자가 쓴 그대로이고 `{닉네임}`만 회원 닉네임으로 바꾼다. FastAPI는 부르지 않는다.
+
+| 테이블 (V24) | 내용 |
+| --- | --- |
+| `character_events` | 이벤트. 제목(관리용)·본문(≤1000자)·링크(`https://`만, 주소와 버튼 문구가 함께)·보낼 시각·상태(`SCHEDULED`·`SENDING`·`DONE`·`CANCELED`) |
+| `character_event_deliveries` | 회원별 발송 기록. 상태(`PENDING`·`SENT`·`FAILED`)·잠금 실패 횟수·저장한 메시지. 한 이벤트를 한 회원에게 한 번만(고유 제약) |
+| `messages.character_event_id` | 이벤트로 보낸 메시지 표시. 앱 메시지 응답의 `event`(`{ link: { url, label } \| null }`, 일반 메시지는 null), 관리자 대화 조회의 `event`에 쓴다 |
+
+**관리자 API** (코드는 `admin` 패키지)
+
+| API | 설명 |
+| --- | --- |
+| `GET /api/admin/characters/{id}/events` | 이벤트 목록(보낼 시각 최신순). 이벤트마다 `delivery: { total, sent, pending, failed }` |
+| `POST /api/admin/characters/{id}/events` | 등록 `{ title, body, linkUrl?, linkLabel?, sendAt }`. 201. 보낼 시각은 지금 이후. 숨긴 캐릭터면 409 `CHARACTER_HIDDEN` |
+| `PATCH /api/admin/events/{eventId}` | 보낸 값만 수정(링크는 빈 문자열이면 지움). `SCHEDULED`일 때만, 아니면 409 `CHARACTER_EVENT_NOT_CHANGEABLE` |
+| `POST /api/admin/events/{eventId}/cancel` | 취소. `SCHEDULED`일 때만. 보내기 시작한 뒤에는 멈출 수 없다 |
+
+- 수정·취소와 배치의 펼치기는 이벤트 행을 잠그고(`SELECT … FOR UPDATE`) 상태를 본다. 둘이 겹쳐도 한쪽이 끝난 상태를 본다.
+- 받는 사람: 펼치는 순간 그 캐릭터와 대화방이 있는 `ACTIVE` 회원. 선제발화 수신 설정과 관계없이 받고, 푸시 수신을 끈 회원은 메시지만 저장한다. 펼친 뒤 탈퇴·이용 제한된 회원과 숨긴 캐릭터는 보내지 않는다(FAILED).
+- 보낼 때 그 대화방의 PLANNED IDLE 선제발화는 취소한다(일정 기반은 그대로). 하루 1건 제한에는 세지 않는다.
+- 사용자가 이벤트 메시지를 넣는 중인 대화방에 메시지를 보내면 선제발화와 같은 409 `CHAT_PROACTIVE_IN_PROGRESS`.
+- 공지 메시지는 음성으로 만들지 않는다: 음성 요청은 400 `VOICE_NOT_SUPPORTED`(플랜·한도 확인 전). 앱은 공지 표시를 붙이고 음성 버튼을 숨긴다.
+- 서버 배포 전 V24 승인이 필요하다(테이블 생성·FK는 배포 게이트의 자동 승인 범위 밖).
 
 ## 비밀번호 재설정
 

@@ -3,7 +3,9 @@ package com.peachfive.peachtalk.character.service;
 import com.peachfive.peachtalk.character.dto.CharacterResponse;
 import com.peachfive.peachtalk.character.dto.GalleryImageResponse;
 import com.peachfive.peachtalk.character.entity.Character;
+import com.peachfive.peachtalk.character.entity.CharacterGroup;
 import com.peachfive.peachtalk.character.entity.CharacterImage;
+import com.peachfive.peachtalk.character.repository.CharacterGroupRepository;
 import com.peachfive.peachtalk.character.repository.CharacterImageRepository;
 import com.peachfive.peachtalk.character.repository.CharacterRepository;
 import com.peachfive.peachtalk.common.exception.BusinessException;
@@ -20,19 +22,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class CharacterService {
 
     private final CharacterRepository characterRepository;
+    private final CharacterGroupRepository characterGroupRepository;
     private final CharacterImageRepository characterImageRepository;
     private final ImageStorage imageStorage;
 
     public CharacterService(CharacterRepository characterRepository,
+                            CharacterGroupRepository characterGroupRepository,
                             CharacterImageRepository characterImageRepository,
                             ImageStorage imageStorage) {
         this.characterRepository = characterRepository;
+        this.characterGroupRepository = characterGroupRepository;
         this.characterImageRepository = characterImageRepository;
         this.imageStorage = imageStorage;
     }
 
+    // 숨긴 캐릭터는 빼고 공개 캐릭터만 돌려준다 (S15P31C109-404)
     public List<CharacterResponse> getCharacters() {
-        List<Character> characters = characterRepository.findAllByOrderByIdAsc();
+        List<Character> characters = characterRepository.findAllByHiddenAtIsNullOrderByIdAsc();
         if (characters.isEmpty()) {
             return List.of();
         }
@@ -44,20 +50,32 @@ public class CharacterService {
                 .findByCharacterIdInOrderBySortOrderAscIdAsc(characterIds)
                 .stream()
                 .collect(Collectors.groupingBy(CharacterImage::getCharacterId));
+        // 소속 그룹 코드도 그룹 ID를 모아 쿼리 한 번으로 읽는다
+        Map<Long, String> groupCodes = groupCodes(characters.stream().map(Character::getGroupId).distinct().toList());
 
         return characters.stream()
-                .map(character -> toResponse(character, imagesByCharacter.getOrDefault(character.getId(), List.of())))
+                .map(character -> toResponse(character, groupCodes.get(character.getGroupId()),
+                        imagesByCharacter.getOrDefault(character.getId(), List.of())))
                 .toList();
     }
 
+    // 숨긴 캐릭터는 없는 캐릭터처럼 404 (S15P31C109-404)
     public CharacterResponse getCharacter(Long characterId) {
         Character character = characterRepository.findById(characterId) // 단건 조회는 Optional<Character> 반환
+                .filter(found -> !found.isHidden())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)); // 빈 Optional이면 404
-        return toResponse(character, characterImageRepository.findByCharacterIdOrderBySortOrderAscIdAsc(characterId));
+        return toResponse(character, groupCodes(List.of(character.getGroupId())).get(character.getGroupId()),
+                characterImageRepository.findByCharacterIdOrderBySortOrderAscIdAsc(characterId));
+    }
+
+    // 그룹 ID → 그룹 코드. group_id는 외래키(NOT NULL)라 그룹은 반드시 있다
+    private Map<Long, String> groupCodes(List<Long> groupIds) {
+        return characterGroupRepository.findAllById(groupIds).stream()
+                .collect(Collectors.toMap(CharacterGroup::getId, CharacterGroup::getCode));
     }
 
     // 사진(정렬된 것)을 갤러리·배경으로 나누고 주소(이미지 조회 API)로 바꿔 응답을 만든다
-    private CharacterResponse toResponse(Character character, List<CharacterImage> images) {
+    private CharacterResponse toResponse(Character character, String groupCode, List<CharacterImage> images) {
         List<GalleryImageResponse> galleryImages = images.stream()
                 .filter(CharacterImage::isGallery)
                 .map(image -> new GalleryImageResponse(
@@ -71,6 +89,6 @@ public class CharacterService {
                 .findFirst()
                 .map(image -> imageStorage.toUrl(image.getImageKey()))
                 .orElse(null);
-        return CharacterResponse.from(character, galleryImages, backgroundImageUrl);
+        return CharacterResponse.from(character, groupCode, galleryImages, backgroundImageUrl);
     }
 }

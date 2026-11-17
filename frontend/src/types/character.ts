@@ -28,6 +28,9 @@ export interface CharacterIntroduction {
 export interface Character {
   id: CharacterId;
   code?: string;
+  // 소속 그룹 코드 (예: peachgirls). 그룹별 화면(공식 채널)을 그 그룹 캐릭터에게만 보여 줄 때 쓴다.
+  // groupCode를 보내지 않는 예전 서버면 undefined
+  groupCode?: string;
   name: string;                // 한국어 이름: 아야, 코미, 니아
   englishName: string;         // AYAA, KOMI, NIAH
   role: string;                // 리더/메인보컬 등
@@ -45,4 +48,7 @@ export interface Character {
   personaPromptStub: string;   // [FastAPI/LLM 연동용] 캐릭터 페르소나 및 세계관 프롬프트 자리
   initialMessage: string;      // 대화 시작 시 첫 환영 메시지
   channelPreviewText?: string; // 프로필의 미니 캐릭터 말풍선에 표시할 채널 안내
+  // 관리자가 숨긴 캐릭터 (S15P31C109-404·405). 캐릭터 목록에는 없고 대화 목록 응답으로만 만든다.
+  // true면 기존 대화는 읽기만 되고 메시지·새 음성·BGM·프로필은 쓸 수 없다
+  hidden?: boolean;
 }

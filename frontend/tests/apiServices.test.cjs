@@ -203,6 +203,52 @@ test('search keeps newest order; context and history use distinct cursor and aft
   assert.equal(urls.length, before);
 });
 
+// 캐릭터 이벤트 공지 (S15P31C109-419). 공지는 관리자 문구 그대로, 링크는 https만, 이상한 링크는 빼고 공지는 유지
+test('messages read character event notices; link only when https and well-formed; text kept as written', async () => {
+  const withEvent = (id, event, extra = {}) => ({ ...message(id), event, ...extra });
+  const h = createServices(async () => response({ items: [
+    message('1'),
+    withEvent('2', { link: { url: 'https://example.com/mv', label: 'MV 보기' } }, { text: '새 MV {공개}!' }),
+    withEvent('3', { link: null }),
+    withEvent('4', { link: { url: 'http://example.com', label: '보기' } }),
+    withEvent('5', { link: { url: 'https://example.com', label: '  ' } }),
+    withEvent('6', null),
+    { ...message('7', 'user'), event: { link: null } },
+  ], nextCursor: null }));
+  const page = await h.load('src/services/chatService.ts').chatService.getMessagePage('42');
+  const events = Object.fromEntries(page.items.map(item => [item.id, item.event]));
+  assert.equal(events['1'], null);   // 예전 서버처럼 필드가 없으면 일반 메시지
+  assert.deepEqual(events['2'], { link: { url: 'https://example.com/mv', label: 'MV 보기' } });
+  assert.equal(page.items.find(item => item.id === '2').text, '새 MV {공개}!');
+  assert.deepEqual(events['3'], { link: null });
+  assert.deepEqual(events['4'], { link: null });
+  assert.deepEqual(events['5'], { link: null });
+  assert.equal(events['6'], null);
+  assert.equal(events['7'], null);   // 사용자 메시지는 공지가 아니다
+});
+
+test('chat list and open chat read hidden character name, photo and flag; older server defaults them', async () => {
+  const session = (extra) => ({ characterId: '42', lastMessage: message('9'), unreadCount: 1,
+    updatedAt: '2026-11-03T10:00:00+09:00', ...extra });
+  let body = [
+    session({ characterName: '루미', characterProfileImageUrl: 'https://api.example.test/api/images/characters/42/gallery/a.png', characterHidden: true }),
+    session({ characterId: '43', characterName: '코미', characterProfileImageUrl: null, characterHidden: false }),
+    session({ characterId: '44' }),
+  ];
+  const h = createServices(async (url, options) => response(options?.method === 'POST' ? body[0] : body));
+  const chat = h.load('src/services/chatService.ts').chatService;
+  const [hidden, visible, older] = await chat.getChats();
+  assert.deepEqual([hidden.characterName, hidden.characterHidden], ['루미', true]);
+  assert.equal(hidden.characterProfileImageUrl, 'https://api.example.test/api/images/characters/42/gallery/a.png');
+  assert.deepEqual([visible.characterName, visible.characterProfileImageUrl, visible.characterHidden], ['코미', null, false]);
+  assert.deepEqual([older.characterName, older.characterProfileImageUrl, older.characterHidden], [null, null, false]);
+  assert.equal((await chat.openChat('42')).characterHidden, true);
+  for (const broken of [{ characterHidden: 'true' }, { characterName: 7 }, { characterProfileImageUrl: 'javascript:alert(1)' }]) {
+    body = [session(broken)];
+    await assert.rejects(chat.getChats(), error => error.code === 'INVALID_RESPONSE');
+  }
+});
+
 test('send request preserves clientMessageId, returns both server messages and retains AI emotion', async () => {
   const h = createServices(async (url, options) => {
     assert.ok(url.endsWith('/chats/42/messages'));
@@ -297,7 +343,7 @@ test('subscription wrappers use actual routes and require explicit billing autho
   const [plan] = await sub.getPlans();
   assert.equal(plan.priceText, '9,900원');
   // 서버 한도 키 ttsDaily를 음성 한도로 표시하고, 모르는 키는 표시하지 않는다 (S15P31C109-293)
-  assert.deepEqual(plan.benefits, ['하루 채팅 100회', '하루 음성 20회']);
+  assert.deepEqual(plan.benefits, ['월 채팅 100회', '월 음성 20회']);
   assert.equal('billingKey' in (await sub.getCards())[0], false);
   assert.equal((await sub.subscribeWithSavedCard('PRO', '3')).planCode, 'PRO');
   assert.deepEqual(JSON.parse(calls[3].options.body), { orderId: 'order-1', cardId: '3' });
@@ -333,6 +379,75 @@ test('cancel errors reload the subscription only when the server state differs f
   assert.deepEqual(describeCancelError(new ApiError('ALREADY_CANCELED', 'm', 409)), { message: '이미 해지 예약된 구독이에요.', shouldReload: true });
   assert.deepEqual(describeCancelError(new ApiError('MEMBER_SUSPENDED', '이용이 제한된 회원입니다.', 403)), { message: '이용이 제한된 회원입니다.', shouldReload: false });
   assert.deepEqual(describeCancelError('oops'), { message: '구독을 해지하지 못했어요.', shouldReload: false });
+});
+
+// ===== 즉시 해지 (S15P31C109-388, 서버 SUB-6·SUB-7) =====
+
+const preview = { planCode: 'PRO', paidAmount: 4900, periodStartedAt: '2026-11-01T00:00:00+09:00',
+  periodEndsAt: '2026-12-01T00:00:00+09:00', remainingDays: 20, totalDays: 30, refundAmount: 3266 };
+const terminated = { planCode: 'FREE', status: null, startedAt: null, expiresAt: null, autoRenew: false,
+  nextBillingAt: null, card: null, renewalPending: false };
+
+test('terminate preview calls GET and reads the refund quote without changing anything', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => { calls.push({ url, options }); return response(preview); });
+  const result = await h.load('src/services/subscriptionService.ts').subscriptionService.getTerminatePreview();
+  assert.ok(calls[0].url.endsWith('/subscriptions/me/terminate/preview'));
+  assert.equal(calls[0].options.method, 'GET');
+  assert.deepEqual(result, preview);
+});
+
+test('terminate preview rejects bad numbers and impossible quotes', async () => {
+  const load = (body) => createServices(async () => response(body))
+    .load('src/services/subscriptionService.ts').subscriptionService.getTerminatePreview();
+  const invalid = error => error.code === 'INVALID_RESPONSE';
+  await assert.rejects(load({ ...preview, refundAmount: '3,266원' }), invalid);
+  await assert.rejects(load({ ...preview, remainingDays: -1 }), invalid);
+  await assert.rejects(load({ ...preview, remainingDays: 31 }), invalid);
+  await assert.rejects(load({ ...preview, refundAmount: 5000 }), invalid);
+  await assert.rejects(load({ ...preview, planCode: 'VIP' }), invalid);
+  // 남은 일수가 0이면 환불 없음 (정상 응답)
+  assert.equal((await load({ ...preview, remainingDays: 0, refundAmount: 0 })).refundAmount, 0);
+});
+
+test('terminate posts once with a long timeout and returns FREE subscription with the refund', async () => {
+  const calls = [];
+  const h = createServices(async (url, options) => {
+    calls.push({ url, options });
+    return response({ subscription: terminated, refund: { refundId: 5, amount: 3266, status: 'DONE' } });
+  });
+  const { subscriptionService, TERMINATE_TIMEOUT_MS } = h.load('src/services/subscriptionService.ts');
+  const result = await subscriptionService.terminateSubscription();
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].url.endsWith('/subscriptions/me/terminate'));
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(TERMINATE_TIMEOUT_MS, 60000);
+  assert.equal(result.subscription.planCode, 'FREE');
+  assert.equal(result.subscription.status, null);
+  assert.deepEqual(result.refund, { refundId: '5', amount: 3266, status: 'DONE' });
+});
+
+test('terminate reads processing, failed and no refund, and rejects an unknown refund status', async () => {
+  const load = (refund) => createServices(async () => response({ subscription: terminated, refund }))
+    .load('src/services/subscriptionService.ts').subscriptionService.terminateSubscription();
+  assert.equal((await load({ refundId: 5, amount: 3266, status: 'REQUESTED' })).refund.status, 'REQUESTED');
+  assert.equal((await load({ refundId: 5, amount: 3266, status: 'FAILED' })).refund.status, 'FAILED');
+  assert.equal((await load(null)).refund, null);
+  await assert.rejects(load({ refundId: 5, amount: 3266, status: 'CANCELED' }), error => error.code === 'INVALID_RESPONSE');
+});
+
+test('terminate errors reload when the server state may differ, including timeouts', async () => {
+  const h = createServices();
+  const { describeTerminateError } = h.load('src/services/subscriptionService.ts');
+  const { ApiError } = h.load('src/services/apiClient.ts');
+  assert.deepEqual(describeTerminateError(new ApiError('NO_PAID_SUBSCRIPTION', 'm', 409)), { message: '해지할 유료 구독이 없어요.', shouldReload: true });
+  assert.deepEqual(describeTerminateError(new ApiError('RENEWAL_PAYMENT_IN_PROGRESS', 'm', 409)),
+    { message: '자동 갱신 결제를 확인하고 있어요. 잠시 후 다시 시도해 주세요.', shouldReload: true });
+  // 시간 초과·연결 끊김은 서버에서 해지됐을 수 있다 → 다시 해지하지 말고 다시 불러온다
+  assert.equal(describeTerminateError(new ApiError('REQUEST_TIMEOUT', 'm')).shouldReload, true);
+  assert.equal(describeTerminateError(new ApiError('NETWORK_ERROR', 'm')).shouldReload, true);
+  assert.deepEqual(describeTerminateError(new ApiError('MEMBER_SUSPENDED', '이용이 제한된 회원입니다.', 403)), { message: '이용이 제한된 회원입니다.', shouldReload: false });
+  assert.deepEqual(describeTerminateError('oops'), { message: '구독을 해지하지 못했어요.', shouldReload: false });
 });
 
 test('server dates show the +09:00 calendar date as sent, not converted to the device time zone', async () => {
@@ -393,6 +508,9 @@ test('subscribe errors are grouped by how the screen should react', async () => 
   assert.equal(kind('REQUEST_TIMEOUT'), 'pending');
   assert.equal(kind('NETWORK_ERROR'), 'pending');
   assert.equal(kind('ALREADY_SUBSCRIBED', 409), 'alreadySubscribed');
+  // 플랜을 바꾸려면 결제 내역에서 즉시 해지부터 하라고 안내한다 (S15P31C109-388)
+  assert.equal(describeSubscribeError(new ApiError('ALREADY_SUBSCRIBED', 'server message', 409)).message,
+    '이미 유료 플랜을 이용 중이에요. 결제 내역에서 해지 후 다시 결제해 주세요.');
   assert.equal(kind('VALIDATION_FAILED', 400), 'restart');
   assert.equal(kind('ORDER_NOT_FOUND', 404), 'restart');
   const other = describeSubscribeError(new ApiError('PLAN_NOT_FOUND', '플랜을 찾을 수 없습니다.', 404));
@@ -417,9 +535,9 @@ test('payment history calls GET /payments by page and parses items with nullable
     urls.push(url);
     return response({ page: 1, size: 20, hasNext: true, items: [
       { paymentId: 31, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'RENEWAL',
-        approvedAt: '2026-11-06T14:30:12+09:00', card: { company: '신한', maskedNumber: '1234****5678' } },
+        approvedAt: '2026-11-06T14:30:12+09:00', card: { company: '신한', maskedNumber: '1234****5678' }, refundStatus: 'DONE' },
       { paymentId: 30, orderName: '피치톡 Pro 1개월', planCode: 'PRO', amount: 9900, type: 'FIRST',
-        approvedAt: '2026-10-06T09:05:00+09:00', card: null },
+        approvedAt: '2026-10-06T09:05:00+09:00', card: null, refundStatus: null },
       { paymentId: 29, orderName: '피치톡 Max 1개월', planCode: 'MAX', amount: 19900, type: 'FIRST',
         approvedAt: '2026-09-06T09:05:00+09:00', card: { company: null, maskedNumber: '1111****2222' } },
     ] });
@@ -432,6 +550,8 @@ test('payment history calls GET /payments by page and parses items with nullable
     [['31', 'RENEWAL', 9900], ['30', 'FIRST', 9900], ['29', 'FIRST', 19900]]);
   assert.equal(result.items[1].card, null);
   assert.deepEqual(result.items[2].card, { company: null, maskedNumber: '1111****2222' });
+  // 환불 상태 (S15P31C109-388). 보내지 않는 예전 서버(29번)는 환불 없음으로 본다
+  assert.deepEqual(result.items.map(item => item.refundStatus), ['DONE', null, null]);
 });
 
 test('payment history rejects unknown type, bad amount, missing hasNext and a bad page', async () => {
@@ -443,6 +563,7 @@ test('payment history rejects unknown type, bad amount, missing hasNext and a ba
   await assert.rejects(load({ items: [{ ...item, type: 'REFUND' }], hasNext: false }), invalid);
   await assert.rejects(load({ items: [{ ...item, amount: '9,900원' }], hasNext: false }), invalid);
   await assert.rejects(load({ items: [item] }), invalid);
+  await assert.rejects(load({ items: [{ ...item, refundStatus: 'REFUNDED' }], hasNext: false }), invalid);
   const empty = await load({ items: [], page: 0, size: 20, hasNext: false });
   assert.deepEqual(empty, { items: [], page: 0, hasNext: false });
   const h = createServices(async () => assert.fail('must not call the server'));

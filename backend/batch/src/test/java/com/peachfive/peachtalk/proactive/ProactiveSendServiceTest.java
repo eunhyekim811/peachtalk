@@ -128,6 +128,21 @@ class ProactiveSendServiceTest {
         }
     }
 
+    // 계획을 잡은 뒤 관리자가 캐릭터를 숨긴 경우 (S15P31C109-404)
+    @Test
+    void 숨긴_캐릭터면_잠금도_FastAPI도_없이_취소한다() {
+        when(character.isHidden()).thenReturn(true);
+
+        Outcome outcome = service.send(plan);
+
+        assertThat(outcome).isEqualTo(Outcome.CANCELED);
+        assertThat(plan.getStatus()).isEqualTo(ProactivePlanStatus.CANCELED);
+        verify(planRepository).save(plan);
+        verify(lock, never()).acquire(anyLong(), anyString());
+        verify(aiClient, never()).generate(any());
+        verify(messageRepository, never()).save(any());
+    }
+
     @Test
     void 잠금을_못_잡으면_취소하고_FastAPI를_부르지_않는다() {
         when(lock.acquire(eq(CONVERSATION_ID), anyString())).thenReturn(BatchReplyLock.State.USER_BUSY);

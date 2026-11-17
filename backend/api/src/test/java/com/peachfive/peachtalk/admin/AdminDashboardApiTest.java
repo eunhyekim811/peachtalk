@@ -18,8 +18,10 @@ import com.peachfive.peachtalk.common.security.JwtProvider;
 import com.peachfive.peachtalk.subscription.entity.AutoRenewal;
 import com.peachfive.peachtalk.subscription.entity.BillingKey;
 import com.peachfive.peachtalk.subscription.entity.Payment;
+import com.peachfive.peachtalk.subscription.entity.PaymentRefund;
 import com.peachfive.peachtalk.subscription.repository.AutoRenewalRepository;
 import com.peachfive.peachtalk.subscription.repository.BillingKeyRepository;
+import com.peachfive.peachtalk.subscription.repository.PaymentRefundRepository;
 import com.peachfive.peachtalk.subscription.repository.PaymentRepository;
 import com.peachfive.peachtalk.user.entity.Member;
 import com.peachfive.peachtalk.user.repository.MemberRepository;
@@ -57,6 +59,7 @@ class AdminDashboardApiTest {
     @Autowired private BillingKeyRepository billingKeyRepository;
     @Autowired private AutoRenewalRepository autoRenewalRepository;
     @Autowired private PaymentRepository paymentRepository;
+    @Autowired private PaymentRefundRepository paymentRefundRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private EntityManager entityManager;
 
@@ -167,6 +170,53 @@ class AdminDashboardApiTest {
         // FREE = 탈퇴하지 않은 회원 중 유료가 아닌 사람: 끝난 계약 회원 + 구독한 적 없는 회원
         assertThat(planMembers(after, "FREE") - planMembers(before, "FREE")).isEqualTo(2);
         assertThat(added(before, after, "$.subscriptions.revenueThisMonth")).isEqualTo(4900 + 9900);
+        assertThat(added(before, after, "$.subscriptions.refundedThisMonth")).isZero();
+    }
+
+    // 이번 달 매출 = 이번 달 승인 − 이번 달 완료된 환불 (S15P31C109-387)
+    @Test
+    void revenueThisMonth_subtractsRefundsCompletedThisMonth() throws Exception {
+        DocumentContext before = dashboard();
+
+        Member done = createMember("done");
+        AutoRenewal doneContract = startContract(done, "PRO");
+        Payment donePayment = approve(done, doneContract, 4900, OffsetDateTime.now());
+        refund(donePayment, doneContract, 3266, OffsetDateTime.now(), null);          // 이번 달 완료 → 뺀다
+
+        Member old = createMember("old");
+        AutoRenewal oldContract = startContract(old, "PRO");
+        Payment oldPayment = approve(old, oldContract, 4900, OffsetDateTime.now().minusDays(70));
+        refund(oldPayment, oldContract, 1000, OffsetDateTime.now().minusDays(40), null); // 지난달 이전 완료 → 제외
+
+        Member failed = createMember("failed");
+        AutoRenewal failedContract = startContract(failed, "MAX");
+        Payment failedPayment = approve(failed, failedContract, 9900, OffsetDateTime.now());
+        refund(failedPayment, failedContract, 6600, OffsetDateTime.now(), "REFUND_UNCONFIRMED"); // 실패 → 빼지 않는다
+
+        Member pending = createMember("pending");
+        AutoRenewal pendingContract = startContract(pending, "PRO");
+        Payment pendingPayment = approve(pending, pendingContract, 4900, OffsetDateTime.now());
+        paymentRefundRepository.saveAndFlush(PaymentRefund.request(pendingPayment.getId(), pending.getId(),
+                pendingContract.getId(), 2000, 12, 30, OffsetDateTime.now().plusDays(12), OffsetDateTime.now())); // 처리 중 → 빼지 않는다
+        entityManager.clear();
+
+        DocumentContext after = dashboard();
+        // 승인: 4900 + 9900 + 4900 (70일 전 승인은 제외), 환불: 3266만
+        assertThat(added(before, after, "$.subscriptions.refundedThisMonth")).isEqualTo(3266);
+        assertThat(added(before, after, "$.subscriptions.revenueThisMonth")).isEqualTo(4900 + 9900 + 4900 - 3266);
+    }
+
+    // failureCode가 있으면 실패, 없으면 completedAt에 완료
+    private void refund(Payment payment, AutoRenewal contract, int amount, OffsetDateTime completedAt,
+                        String failureCode) {
+        PaymentRefund refund = paymentRefundRepository.saveAndFlush(PaymentRefund.request(payment.getId(),
+                payment.getMemberId(), contract.getId(), amount, 20, 30, completedAt.plusDays(20), completedAt));
+        if (failureCode == null) {
+            refund.complete("tx-" + UUID.randomUUID(), completedAt);
+        } else {
+            refund.fail(failureCode, "환불 결과를 확인하지 못했습니다.", completedAt);
+        }
+        paymentRefundRepository.saveAndFlush(refund);
     }
 
     private AutoRenewal startContract(Member owner, String planCode) {
@@ -177,11 +227,11 @@ class AdminDashboardApiTest {
                 AutoRenewal.start(owner.getId(), planCode, cardId, started, started.plusMonths(1)));
     }
 
-    private void approve(Member owner, AutoRenewal contract, int amount, OffsetDateTime approvedAt) {
+    private Payment approve(Member owner, AutoRenewal contract, int amount, OffsetDateTime approvedAt) {
         Payment payment = paymentRepository.saveAndFlush(new Payment(
                 owner.getId(), "order-" + UUID.randomUUID(), "TOSS", contract.getPlanCode(), amount));
         payment.approve("pk-" + UUID.randomUUID(), approvedAt, contract.getId(), "신한", "53651011****333*");
-        paymentRepository.saveAndFlush(payment);
+        return paymentRepository.saveAndFlush(payment);
     }
 
     // ===== 대화·캐릭터별 =====
@@ -217,6 +267,18 @@ class AdminDashboardApiTest {
         assertThat(characterValue(after, "messagesLast7Days") - characterValue(before, "messagesLast7Days"))
                 .isEqualTo(4);
         assertThat(after.read("$.characters[?(@.characterId == " + characterId + ")].name", List.class)).hasSize(1);
+    }
+
+    // 숨긴 캐릭터도 목록에 남고 hidden으로 표시된다 (S15P31C109-404). 테스트 트랜잭션이라 숨김은 끝나면 되돌려진다
+    @Test
+    void characterUsage_keepsHiddenCharacter_withHiddenFlag() throws Exception {
+        String hiddenPath = "$.characters[?(@.characterId == " + characterId + ")].hidden";
+        assertThat(dashboard().read(hiddenPath, List.class)).containsExactly(false);
+
+        jdbcTemplate.update("UPDATE characters SET hidden_at = now() WHERE id = ?", characterId);
+        entityManager.clear();
+
+        assertThat(dashboard().read(hiddenPath, List.class)).containsExactly(true);
     }
 
     // ===== 선제발화·음성 =====
@@ -281,6 +343,7 @@ class AdminDashboardApiTest {
                 .andExpect(jsonPath("$.subscriptions.plans[?(@.planCode == 'PRO')]").exists())
                 .andExpect(jsonPath("$.subscriptions.plans[?(@.planCode == 'MAX')]").exists())
                 .andExpect(jsonPath("$.subscriptions.revenueThisMonth").isNumber())
+                .andExpect(jsonPath("$.subscriptions.refundedThisMonth").isNumber())
                 .andExpect(jsonPath("$.chat.userMessagesToday").isNumber())
                 .andExpect(jsonPath("$.characters").isArray())
                 .andExpect(jsonPath("$.characters[0].name").isString())

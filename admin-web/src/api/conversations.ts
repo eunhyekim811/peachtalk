@@ -19,6 +19,7 @@ export type ConversationMessage = {
   status: 'NORMAL' | 'BLOCKED' // BLOCKED: 안전성 검사에 걸려 앱에는 보이지 않는 메시지
   emotion: string | null // 캐릭터 답변의 표정 (HAPPY 등). 사용자 메시지는 null
   proactive: boolean // 캐릭터가 먼저 건 말(선제발화)인지
+  event: { id: number; title: string } | null // 관리자가 등록한 이벤트 메시지로 보낸 것이면 그 이벤트 (418)
   createdAt: string
 }
 

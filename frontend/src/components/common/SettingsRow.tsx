@@ -1,6 +1,6 @@
 import { Text } from './AppText';
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity, Switch, type ViewStyle, type TextStyle } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Switch, ActivityIndicator, type ViewStyle, type TextStyle } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { fontSize, fontWeight } from '../../theme/typography';
@@ -15,6 +15,7 @@ interface SettingsRowProps {
   showChevron?: boolean;
   hasSwitch?: boolean;
   switchValue?: boolean;
+  switchLoading?: boolean;
   onSwitchChange?: (val: boolean) => void;
   isDestructive?: boolean;
   borderBottom?: boolean;
@@ -34,6 +35,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   showChevron = true,
   hasSwitch = false,
   switchValue = false,
+  switchLoading = false,
   onSwitchChange,
   isDestructive = false,
   borderBottom = true,
@@ -69,10 +71,13 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
         </View>
       </View>
 
-      <View style={styles.right}>
+      <View style={[styles.right, hasSwitch && styles.switchControl]}>
         {valueText && <Text style={[styles.valueText, valueTextStyle]}>{valueText}</Text>}
 
-        {hasSwitch ? (
+        {hasSwitch ? switchLoading ? (
+          <ActivityIndicator size="small" color={colors.peachPrimary}
+            accessibilityLabel={`${label} 불러오는 중`} />
+        ) : (
           <Switch
             value={switchValue}
             onValueChange={onSwitchChange}
@@ -145,6 +150,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  switchControl: { minWidth: 52, minHeight: 32, justifyContent: 'center' },
   valueText: {
     fontSize: fontSize.sm,
     color: colors.textSecondary,

@@ -60,7 +60,7 @@ src/
 │   └── menu.tsx          # 메뉴 목록
 ├── format.ts             # 화면 표시용 변환 (시각을 한국 시간으로)
 ├── index.css             # 공통 스타일 (여백, 막대 그래프의 마우스·키보드 반응)
-└── pages/                # 화면. 캐릭터 목록·등록·수정(Characters*, CharacterCreate*, CharacterEdit*. 등록·수정이 같이 쓰는 입력칸은 CharacterFields, 입력 규칙은 characterForm. 수정 화면의 사진 관리 서랍은 CharacterImagesDrawer, 그 규칙은 characterImages, 토큰을 붙여 사진을 그리는 부품은 AuthImage), 회원 목록·상세(Members*, MemberDetail*), 대화 보기(ConversationPage), 구독·결제(SubscriptionsPage), 선제발화 계획·발송 내역(ProactivePlansPage), 대시보드(DashboardPage). HorizontalBars는 가로 막대 그래프(라이브러리 없이 CSS로 그림), usePagedList는 한 쪽씩 받아 오는 목록의 공통 처리, useFitPageSize는 창 높이에 맞는 한 쪽 줄 수 계산
+└── pages/                # 화면. 캐릭터 목록·등록·수정(Characters*, CharacterCreate*, CharacterEdit*. 등록·수정이 같이 쓰는 입력칸은 CharacterFields, 입력 규칙은 characterForm. 수정 화면의 사진 관리 서랍은 CharacterImagesDrawer, 그 규칙은 characterImages, 포토카드 서랍은 CharacterPhotocardsDrawer, 이벤트 메시지 서랍은 CharacterEventsDrawer·characterEvents, 토큰을 붙여 사진을 그리는 부품은 AuthImage), 회원 목록·상세(Members*, MemberDetail*), 대화 보기(ConversationPage), 구독·결제(SubscriptionsPage. 결제의 환불 표시 규칙은 paymentRefund), 선제발화 계획·발송 내역(ProactivePlansPage), 대시보드(DashboardPage). HorizontalBars는 가로 막대 그래프(라이브러리 없이 CSS로 그림), usePagedList는 한 쪽씩 받아 오는 목록의 공통 처리, useFitPageSize는 창 높이에 맞는 한 쪽 줄 수 계산
 ```
 
 기능별 API 호출은 `api/` 아래에 파일을 하나씩 둔다 (예: `api/characters.ts`).
@@ -72,11 +72,20 @@ src/
 - 화면 배치(S15P31C109-363): 화면 전체가 브라우저 창 높이에 맞고 **페이지 스크롤이 없다.** 왼쪽 메뉴 맨 아래에 관리자 이름·로그아웃이 있고 위쪽 바는 없다. 각 화면은 가운데 영역(`admin-content`, 세로 flex) 안에 제목 줄(`page-head`)과 남는 높이를 채우는 영역(`fill`)을 둔다. 목록은 `useFitPageSize`로 창 높이에 맞는 줄 수만 한 쪽에 보여 주고(표는 `size="small"`, 칸 안 줄바꿈 없음), 스크롤이 있는 곳은 대화 보기의 대화 상자 안쪽뿐이다(긴 글 입력칸은 입력칸 안에서 내려 본다). 창이 아주 작을 때(높이 560px 이하 또는 너비 900px 이하)만 안전장치로 가운데 영역이 스크롤된다. 새 화면도 이 구조를 따른다.
 - 로그인: 앱과 같은 `POST /api/auth/login`을 쓴다. 응답의 역할이 `ADMIN`이 아니면 바로 로그아웃시키고 들어가지 못하게 한다. 화면에서 막는 것은 편의이고, 실제 차단은 메인 API가 `/api/admin/**`에서 한다 (S15P31C109-329).
 - 로그인 정보는 `sessionStorage`에 둔다. 새로고침은 유지되고 탭을 닫으면 로그아웃된다.
-- 캐릭터 사진(S15P31C109-360): 캐릭터 수정 화면 제목 줄의 "사진 관리"로 서랍을 연다. 사진은 폼의 "저장"과 따로 움직인다.
+- 캐릭터 사진(S15P31C109-360): 캐릭터 수정 화면 제목 줄의 "관리" 메뉴 → "사진 관리"로 서랍을 연다. 사진은 폼의 "저장"과 따로 움직인다.
   - 올리기(갤러리 추가·배경 바꾸기)는 고르는 즉시 서버에 저장된다. PNG·JPEG 5MB 이하만 화면에서도 미리 거른다.
   - 갤러리 순서 바꾸기(←/→)·삭제·배경 삭제는 서랍 안에서만 바뀌고, 서랍의 "사진 저장"을 눌러야 서버에 반영된다(`PUT .../images`). "되돌리기"는 마지막으로 저장된 상태로 돌린다. 저장하지 않고 닫으면 확인 창을 띄운다.
   - 갤러리 첫 사진이 대표 사진(앱의 프로필·목록 사진)이다. 배경 사진은 앱 프로필 화면의 배경이고, 없으면 앱은 기본 배경을 보여 준다.
   - 사진은 비공개라 `<img src>`로 바로 못 그린다. `AuthImage`가 `apiImage()`(`api/client.ts`)로 토큰을 붙여 받아 화면에 그린다. 응답의 사진 주소가 다른 주소(서버 `STORAGE_BASE_URL`)로 와도 경로(`/api/images/...`)만 떼어 같은 주소의 `/api`로 부른다.
+- 포토카드(S15P31C109-381): 캐릭터 수정 화면 제목 줄의 "관리" 메뉴 → "포토카드"로 서랍을 연다(`CharacterPhotocardsDrawer`, API는 `api/photocards.ts`). 서랍을 열 때마다 서버에서 다시 읽는다.
+  - 등급 확률: 등급마다 %를 넣고 "확률 저장"을 누른다. 합계가 100%일 때만 버튼이 눌린다. 합계는 소수 오차를 피하려고 0.01% 단위 정수로 더한다.
+  - 카드 추가: 등급을 고르고 사진을 고르면 바로 등록된다. 등급 변경·삭제도 바로 서버에 반영된다(따로 저장 버튼 없음).
+  - 회원이 한 명이라도 얻은 카드는 삭제 버튼이 꺼진다. 확률을 정하지 않은 캐릭터는 "지급되지 않습니다" 경고를 보여 준다.
+- 이벤트 메시지(S15P31C109-419, API 418): 캐릭터 수정 화면 제목 줄의 "관리" 메뉴 → "이벤트 메시지"로 서랍을 연다(`CharacterEventsDrawer`, 계산은 `characterEvents`, API는 `api/characterEvents.ts`). 정한 시각에 그 캐릭터와 대화방이 있는 회원 모두에게 관리자가 쓴 문구를 캐릭터 메시지로 보낸다(보내는 것은 배치 서버, 앱에는 "이벤트 공지" 표시).
+  - 목록은 보낼 시각 최신순이고, 이벤트마다 상태(보낼 예정·보내는 중·보냄·취소)와 보내기 시작한 뒤의 받을 회원 수·보냄·남음·실패를 보여 준다.
+  - 등록·수정은 창에서 한다: 제목(관리용)·보낼 내용(`{닉네임}`은 회원 닉네임으로 바뀌고, 예시 닉네임으로 미리 보기)·링크 주소와 버튼 문구(선택, 둘 다 넣거나 둘 다 비움, `https://`만)·보낼 시각. 보낼 시각은 관리자 PC 시간대와 관계없이 **한국 시간**으로 입력·표시하고 `+09:00`을 붙여 보낸다. 수정은 바뀐 값만 보낸다.
+  - 보낼 예정일 때만 수정·취소 버튼이 있다. 삭제는 없다. 숨긴 캐릭터는 등록·수정 버튼이 꺼진다(취소는 된다).
+- 대화 보기(S15P31C109-341): 이벤트 메시지로 보낸 메시지에는 "이벤트 공지 · 제목" 태그를 붙인다(418).
 - Access Token(30분)이 만료돼 401 `ACCESS_TOKEN_EXPIRED`를 받으면 `POST /api/auth/reissue`로 재발급하고 원래 요청을 한 번 다시 보낸다. 서버가 Refresh Token도 새로 주므로(회전) 재발급은 동시에 한 번만 돈다. 재발급에 실패하면 로그인 화면으로 돌아간다.
 
 ## 배포

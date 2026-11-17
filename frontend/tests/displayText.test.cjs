@@ -65,7 +65,7 @@ test('status bar backgrounds follow every screen and restore icon contrast on na
     Subscription: colors.membershipBackground, SubscriptionCheckout: colors.membershipBackground,
     CharacterProfile: '#05080D', CharacterChannel: colors.backgroundTertiary,
     ChatRoom: colors.backgroundSecondary, ChatRoomSettings: colors.backgroundSecondary,
-    Settings: colors.membershipBackground, NotificationSettings: colors.membershipBackground,
+    Settings: colors.membershipBackground,
     CustomerSupport: colors.membershipBackground, PaymentHistory: colors.white,
     ProfileEdit: colors.white, Notices: colors.membershipBackground, PrivacyPolicy: colors.white,
   };
@@ -108,7 +108,9 @@ test('user names, artist names and chat titles share the list title font size', 
   const services = createServices();
   const typography = services.load('src/theme/typography.ts');
   const imports = {
-    react: React,
+    react: { ...React, useRef: current => ({ current }), useCallback: callback => callback },
+    // This test renders typography only; focus/network effects are exercised separately.
+    '@react-navigation/native': { useFocusEffect: () => {} },
     'react-native': { View: 'View', TouchableOpacity: 'Button', ScrollView: 'ScrollView', StyleSheet: { create: styles => styles, hairlineWidth: 0.5 } },
     '../../theme/colors': services.load('src/theme/colors.ts'),
     '../../theme/spacing': services.load('src/theme/spacing.ts'),
@@ -264,6 +266,7 @@ test('user and AI message bubbles preserve content and avoid additional shrinkin
     '../../theme/spacing': services.load('src/theme/spacing.ts'),
     '../../theme/typography': services.load('src/theme/typography.ts'),
     '../chat/ReplyPendingIndicator': { ReplyPendingIndicator: 'Pending' },
+    '../chat/EventNotice': { EventNoticeBadge: 'EventNoticeBadge', EventLinkButton: 'EventLinkButton' },
     './Avatar': { Avatar: 'Avatar' },
     './Icon': { Icon: 'Icon' },
   });
@@ -302,4 +305,30 @@ test('user and AI message bubbles preserve content and avoid additional shrinkin
       }
     }
   }
+
+  // 캐릭터 이벤트 공지 (S15P31C109-419): 말풍선 위 공지 표시·분홍 테두리·링크 버튼, 음성 버튼 없음
+  const base = { id: '9', sender: 'ai', text: '새 MV 나왔어!', status: 'sent', voiceState: 'none', createdAt: '2026-11-06T00:00:00Z' };
+  const render = (message) => MessageBubble({ character: { id: '1', name: '캐릭터' }, message, onPlayAudio: () => {} });
+  const byType = type => node => node.type === type;
+  const normal = render(base);
+  assert.equal(find(normal, byType('EventNoticeBadge')), undefined);
+  assert.equal(find(normal, byType('EventLinkButton')), undefined);
+  const isVoiceButton = node => typeof node.type === 'function' && node.type.name === 'VoiceButton';
+  assert.ok(find(normal, isVoiceButton));
+
+  const event = { link: { url: 'https://example.com/mv', label: 'MV 보기' } };
+  const notice = render({ ...base, event });
+  assert.ok(find(notice, byType('EventNoticeBadge')));
+  assert.deepEqual(find(notice, byType('EventLinkButton')).props.event, event);
+  assert.equal(find(notice, isVoiceButton), undefined);
+  const noticeBubble = find(notice, node => node.type === 'Button' && node.props.delayLongPress === 300);
+  // 공지 말풍선은 분홍 테두리, 링크 버튼은 말풍선 안 본문 아래
+  assert.equal(Object.assign({}, ...noticeBubble.props.style.filter(Boolean)).borderColor, '#FAC5DC');
+  assert.ok(find(noticeBubble, byType('EventLinkButton')));
+  assert.equal(messageText(notice), '새 MV 나왔어!');
+
+  // 사용자 메시지·답변 대기 말풍선에는 공지 표시를 붙이지 않는다
+  assert.equal(find(render({ ...base, sender: 'user', event }), byType('EventNoticeBadge')), undefined);
+  assert.equal(find(MessageBubble({ character: { id: '1', name: '캐릭터' }, message: { ...base, event }, isPending: true }),
+    byType('EventNoticeBadge')), undefined);
 });

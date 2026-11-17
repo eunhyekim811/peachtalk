@@ -28,6 +28,8 @@ import { fontSize, fontWeight } from '../../theme/typography';
 import { AppHeader } from '../../components/common/AppHeader';
 import { MessageBubble } from '../../components/common/MessageBubble';
 import { SlideDownNotice } from '../../components/common/SlideDownNotice';
+import { PhotocardDialog } from '../../components/common/PhotocardDialog';
+import type { Photocard } from '../../types/photocard';
 import { ChatInput } from '../../components/common/ChatInput';
 import { Icon } from '../../components/common/Icon';
 import { CinemaBgmButton, useSavedVolume, VolumeSlider } from '../../components/chat/CinemaBgmButton';
@@ -41,22 +43,80 @@ import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 type RoomMessage = ChatMessage & { isBlockedNotice?: true };
 type ChatViewMode = 'chat' | 'cinema';
 
+// 관리자가 숨긴 캐릭터의 대화방 (S15P31C109-405). 입력창 자리에 보이는 안내
+export const HIDDEN_CHARACTER_NOTICE = '더 이상 대화할 수 없는 캐릭터예요';
+
 // A route change starts a separate screen state, so a delayed response from the
 // previous character cannot replace this room's messages.
 export const ChatRoomScreen: React.FC = () => {
   const route = useRoute<{ characterId: string }>();
-  return <ChatRoomContent key={route.params?.characterId} />;
+  const { findCharacter } = useApp();
+  const characterId = route.params?.characterId;
+  // 캐릭터 목록에도 숨긴 캐릭터에도 없으면 서버에 물어본다 (푸시로 바로 들어온 숨긴 캐릭터 등, 405)
+  if (!findCharacter(characterId)) return <ChatRoomLookup key={characterId} characterId={characterId} />;
+  return <ChatRoomContent key={characterId} />;
+};
+
+// 아직 모르는 캐릭터의 대화방: 대화방 열기 응답으로 숨긴 캐릭터인지 확인한다
+// 숨긴 캐릭터면 공통 상태에 넣어 대화방이 읽기 전용으로 열리고, 아니면 캐릭터 목록을 다시 받는다
+const ChatRoomLookup: React.FC<{ characterId?: string }> = ({ characterId }) => {
+  const { applyChatSessions, refreshCharactersSilently } = useApp();
+  const navigation = useNavigation();
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setError(null);
+    if (!characterId) {
+      setError('대화방을 찾지 못했어요.');
+      return () => { active = false; };
+    }
+    chatService.openChat(characterId).then(async (session) => {
+      if (!active) return;
+      if (session.characterHidden) {
+        applyChatSessions([session], false);
+        return;
+      }
+      // 로딩 화면 없이 다시 받는다 (refreshCharacters는 앱 전체를 로딩 화면으로 바꾼다)
+      await refreshCharactersSilently();
+      // 목록을 다시 받아도 없으면 이 화면이 그대로 남으므로 안내한다
+      if (active) setError('캐릭터 정보를 불러오지 못했어요.');
+    }).catch((failure: unknown) => {
+      // 숨긴 캐릭터인데 대화방이 없으면 409 CHARACTER_HIDDEN (서버 문구를 그대로 보여 준다)
+      if (active) setError(failure instanceof ApiError ? failure.message : '대화를 불러오지 못했어요. 다시 시도해주세요.');
+    });
+    return () => { active = false; };
+  }, [characterId, attempt]);
+
+  return (
+    <View style={styles.container}>
+      <AppHeader compact title="대화방" textColor={colors.chatTitle} backgroundColor={colors.backgroundSecondary}
+        onBack={() => navigation.goBack()} />
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((value) => value + 1)} />
+        : <LoadingState message="대화를 불러오고 있어요…" />}
+    </View>
+  );
 };
 
 const ChatRoomContent: React.FC = () => {
-  const { characters, user, chatRoomSettings, reopenChatRoom, markCharacterRead, chatPreferences } = useApp();
+  const { findCharacter, applyChatSessions, user, chatRoomSettings, reopenChatRoom, markCharacterRead, chatPreferences } = useApp();
   const textScale = CHAT_TEXT_SCALE[chatPreferences.textSize];
   const navigation = useNavigation();
   const route = useRoute<{ characterId: string }>();
 
   const characterId = route.params?.characterId;
-  const character = characters.find((c) => c.id === characterId) || characters[0];
+  // ChatRoomScreen이 캐릭터를 찾은 뒤에만 이 화면을 그린다
+  const character = findCharacter(characterId)!;
   const roomSettings = chatRoomSettings[character.id];
+  // 관리자가 숨긴 캐릭터 (405): 지난 대화 읽기·검색·이미 만든 음성 듣기만 된다
+  const readOnly = character.hidden === true;
+  // 보내는 중이나 음성 요청 중에 서버가 숨김을 알려 주면 공통 상태에 숨김으로 넣는다 → 다시 그리면 읽기 전용이 된다
+  const markHidden = () => applyChatSessions([{
+    characterId: character.id, characterName: character.name, characterProfileImageUrl: character.profileImageUrl ?? null,
+    characterHidden: true, unreadCount: character.unreadCount, updatedAt: new Date().toISOString(),
+  }], false);
+  const isCharacterHidden = (failure: unknown) => failure instanceof ApiError && failure.code === 'CHARACTER_HIDDEN';
 
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -96,6 +156,8 @@ const ChatRoomContent: React.FC = () => {
   };
   const [showSendNotice, setShowSendNotice] = useState(false);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  // 방금 얻은 포토카드. 값이 있으면 획득 알림 창을 띄운다 (S15P31C109-382)
+  const [acquiredPhotocard, setAcquiredPhotocard] = useState<Photocard | null>(null);
   const viewModeKey = `chat-view-mode:${user.id}:${character.id}`;
   const [roomViewMode, setRoomViewMode] = useState<{ key: string; mode: ChatViewMode }>();
   const viewMode = roomViewMode?.key === viewModeKey ? roomViewMode.mode : 'chat';
@@ -299,8 +361,9 @@ const ChatRoomContent: React.FC = () => {
     if (!sendLock.current) void refreshMessages();
   };
 
-  const showSentReply = ({ clientMessageId, userMessage, aiMessage, remainingQuota }: SendMessageResult) => {
+  const showSentReply = ({ clientMessageId, userMessage, aiMessage, remainingQuota, acquiredPhotocard: acquired }: SendMessageResult) => {
     if (typeof remainingQuota === 'number') applyRemaining(remainingQuota);
+    if (acquired) setAcquiredPhotocard(acquired);
     // Both confirmed messages keep their optimistic row keys while taking server IDs.
     replyRowKeys.current.set(userMessage.id, clientMessageId);
     replyRowKeys.current.set(aiMessage.id, `pending-${clientMessageId}`);
@@ -331,7 +394,11 @@ const ChatRoomContent: React.FC = () => {
     setMessages([]);
     setIsHistoryLoading(true);
     setHistoryError(null);
-    chatService.openChat(character.id).then(() => chatService.getMessagePage(character.id)).then((page) => {
+    chatService.openChat(character.id).then((session) => {
+      // 대화방을 여는 사이에 숨겨졌거나 숨김이 풀렸으면 공통 상태를 맞춘다 (405)
+      if (active) applyChatSessions([session], false);
+      return chatService.getMessagePage(character.id);
+    }).then((page) => {
       if (active) {
         previousCursor.current = page.nextCursor;
         nextCursor.current = null;
@@ -400,6 +467,13 @@ const ChatRoomContent: React.FC = () => {
       await refreshMessages();
     } catch (failure) {
       if (showBlockedNotice(failure, clientMessageId)) return;
+      if (isCharacterHidden(failure)) {
+        // 대화방을 연 사이에 숨겨짐: 서버에 저장되지 않았으므로 말풍선을 지우고 글을 입력창에 되돌린 뒤 읽기 전용으로 바꾼다
+        setMessages((previous) => previous.filter((message) => message.id !== clientMessageId));
+        setRestoreDraft((previous) => ({ id: (previous?.id ?? 0) + 1, text }));
+        markHidden();
+        return;
+      }
       if (isUsageLimit(failure)) {
         // 한도 초과: 서버에 저장되지 않았으므로 말풍선을 지우고 글을 입력창에 되돌린다. 재시도 버튼은 만들지 않는다
         setMessages((previous) => previous.filter((message) => message.id !== clientMessageId));
@@ -417,6 +491,7 @@ const ChatRoomContent: React.FC = () => {
 
   // state 반영을 기다리지 않고 첫 클릭에서 잠근다. 후속 입력은 큐에 넣지 않는다.
   const handleSendMessage = (text: string): boolean => {
+    if (readOnly) return false;
     if (sendLock.current) { setShowSendNotice(true); return false; }
     if (isHistoryLoading || historyError || refreshLock.current || isQuotaExhausted || !text.trim()) return false;
     sendLock.current = true;
@@ -426,6 +501,7 @@ const ChatRoomContent: React.FC = () => {
 
   // 재전송 핸들러
   const handleRetry = async (failedMsg: ChatMessage) => {
+    if (readOnly) return;
     if (sendLock.current) { setShowSendNotice(true); return; }
     if (refreshLock.current || isQuotaExhausted) return;
     sendLock.current = true;
@@ -445,6 +521,8 @@ const ChatRoomContent: React.FC = () => {
       if (showBlockedNotice(err, failedMsg.id)) return;
       setMessages((previous) => previous.map((message) =>
         message.id === failedMsg.id ? { ...message, status: 'failed' } : message));
+      // 재전송 중 숨겨짐: 말풍선은 실패 상태로 남기고 읽기 전용으로 바꾼다 (입력창 자리의 안내가 이유를 알려 준다)
+      if (isCharacterHidden(err)) { markHidden(); return; }
       // 재전송 중 한도 초과: 말풍선은 실패 상태로 두고(잠금이 풀리면 다시 재전송) 잠금 안내만 보여 준다
       if (isUsageLimit(err)) return;
       setSendError(err?.message || '재전송에 실패했습니다. 다시 시도해주세요.');
@@ -522,6 +600,8 @@ const ChatRoomContent: React.FC = () => {
       if (controller.signal.aborted || !isMounted.current) return;
       if (failure instanceof ApiError && ['REQUEST_CANCELLED', 'SESSION_CHANGED'].includes(failure.code)) return;
       setVoice(msg.voiceState);
+      // 숨긴 캐릭터는 이미 만든 음성만 들을 수 있다. 새 음성을 요청하면 409 CHARACTER_HIDDEN (405)
+      if (isCharacterHidden(failure)) markHidden();
       showNotice(failure instanceof Error ? failure.message : '음성을 재생하지 못했습니다.', { kind: 'error' });
     } finally {
       voiceRequests.current.delete(msg.id);
@@ -536,15 +616,15 @@ const ChatRoomContent: React.FC = () => {
         <AppHeader
         compact
         title={roomSettings.roomName}
-        titleAccessory={isCinema ? (
-          <CinemaBgmButton characterId={character.id} bgmAvailable={character.bgmAvailable} menuVisible={cinemaMenuTop !== null}
+        titleAccessory={(
+          <CinemaBgmButton characterId={character.id} characterCode={character.code} bgmAvailable={character.bgmAvailable} menuVisible={cinemaMenuTop !== null}
             menuTop={cinemaMenuTop ?? 0} onCloseMenu={() => setCinemaMenuTop(null)}
             onOpenRoomSettings={openRoomSettings}>
             <VolumeSlider label="대사 음량" volume={voiceVolume.volume}
               onChange={(next) => { voicePlayer.volume = next / 100; }}
               onCommit={voiceVolume.saveVolume} />
           </CinemaBgmButton>
-        ) : undefined}
+        )}
         textColor={colors.chatTitle}
         backgroundColor={colors.backgroundSecondary}
         onBack={() => navigation.goBack()}
@@ -565,9 +645,9 @@ const ChatRoomContent: React.FC = () => {
             accessibilityLabel: '대화 검색',
           },
           {
-            icon: isCinema ? 'more-vertical' : 'settings',
-            onPress: isCinema ? openCinemaMenu : openRoomSettings,
-            accessibilityLabel: isCinema ? '시네마 더보기' : '채팅방 설정',
+            icon: 'more-vertical',
+            onPress: openCinemaMenu,
+            accessibilityLabel: '채팅방 더보기',
           },
         ]}
       />
@@ -622,7 +702,8 @@ const ChatRoomContent: React.FC = () => {
             onLongPress={handleLongPressMessage}
             onRetry={handleRetry}
             onPlayAudio={handlePlayAudio}
-            onProfilePress={() => navigation.navigate('CharacterProfile', { characterId: character.id })}
+            // 숨긴 캐릭터는 프로필을 볼 수 없다 (상세가 404)
+            onProfilePress={readOnly ? undefined : () => navigation.navigate('CharacterProfile', { characterId: character.id })}
             isHighlighted={item.id === highlightedMessageId}
             isPending={isLoading && item.id === pendingReply?.id}
             isReplyDelayed={isReplyDelayed}
@@ -702,13 +783,14 @@ const ChatRoomContent: React.FC = () => {
         onComposerActivity={handleComposerActivity}
         onSend={handleSendMessage}
         isLoading={isLoading}
-        disabled={isHistoryLoading || !!historyError || isQuotaExhausted}
+        disabled={readOnly || isHistoryLoading || !!historyError || isQuotaExhausted}
         sendDisabled={isRefreshing}
         onSendBlocked={() => setShowSendNotice(true)}
         remainingQuota={quota?.remaining}
         restoreDraft={restoreDraft}
+        // 숨긴 캐릭터(405): 입력창 자리에 안내만 둔다. 쓰던 초안은 숨김이 풀리면 그대로 돌아온다
         // 오늘 대화 횟수 소진: 입력창 자리에 안내. Max는 더 올릴 플랜이 없어 안내만 한다
-        lockedNotice={isQuotaExhausted ? {
+        lockedNotice={readOnly ? { message: HIDDEN_CHARACTER_NOTICE } : isQuotaExhausted ? {
           message: '내일 0시부터 대화할 수 있어요',
           ...(quota?.planCode !== 'MAX' && { actionTitle: '플랜 보기', onAction: () => navigation.navigate('Subscription') }),
         } : undefined}
@@ -735,6 +817,17 @@ const ChatRoomContent: React.FC = () => {
         characterId={character.id}
         onSelect={selectSearchResult}
         onClose={() => setIsSearchVisible(false)}
+      />
+
+      {/* 대화 50번마다 받는 포토카드 획득 알림 (S15P31C109-382) */}
+      <PhotocardDialog
+        card={acquiredPhotocard}
+        title="포토카드를 얻었어요!"
+        onClose={() => setAcquiredPhotocard(null)}
+        onOpenAlbum={() => {
+          setAcquiredPhotocard(null);
+          navigation.navigate('PhotocardAlbum');
+        }}
       />
 
     </KeyboardScreen>

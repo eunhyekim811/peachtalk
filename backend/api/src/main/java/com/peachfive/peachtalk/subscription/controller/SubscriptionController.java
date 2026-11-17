@@ -4,10 +4,13 @@ import com.peachfive.peachtalk.common.security.LoginMember;
 import com.peachfive.peachtalk.common.security.MemberAccessChecker;
 import com.peachfive.peachtalk.subscription.dto.MySubscriptionResponse;
 import com.peachfive.peachtalk.subscription.dto.StartSubscriptionRequest;
+import com.peachfive.peachtalk.subscription.dto.TerminatePreviewResponse;
+import com.peachfive.peachtalk.subscription.dto.TerminateResponse;
 import com.peachfive.peachtalk.subscription.dto.TodayUsageResponse;
 import com.peachfive.peachtalk.subscription.service.SubscriptionCancelService;
 import com.peachfive.peachtalk.subscription.service.SubscriptionService;
 import com.peachfive.peachtalk.subscription.service.SubscriptionStartService;
+import com.peachfive.peachtalk.subscription.service.SubscriptionTerminateService;
 import com.peachfive.peachtalk.subscription.service.UsageService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -27,17 +30,20 @@ public class SubscriptionController {
     private final SubscriptionService subscriptionService;
     private final SubscriptionStartService subscriptionStartService;
     private final SubscriptionCancelService subscriptionCancelService;
+    private final SubscriptionTerminateService subscriptionTerminateService;
     private final UsageService usageService;
     private final MemberAccessChecker memberAccessChecker;
 
     public SubscriptionController(SubscriptionService subscriptionService,
                                   SubscriptionStartService subscriptionStartService,
                                   SubscriptionCancelService subscriptionCancelService,
+                                  SubscriptionTerminateService subscriptionTerminateService,
                                   UsageService usageService,
                                   MemberAccessChecker memberAccessChecker) {
         this.subscriptionService = subscriptionService;
         this.subscriptionStartService = subscriptionStartService;
         this.subscriptionCancelService = subscriptionCancelService;
+        this.subscriptionTerminateService = subscriptionTerminateService;
         this.usageService = usageService;
         this.memberAccessChecker = memberAccessChecker;
     }
@@ -69,5 +75,20 @@ public class SubscriptionController {
     public ResponseEntity<MySubscriptionResponse> cancel(@AuthenticationPrincipal LoginMember loginMember) {
         memberAccessChecker.checkUsable(loginMember.memberId());
         return ResponseEntity.ok(subscriptionCancelService.cancel(loginMember.memberId()));
+    }
+
+    // SUB-6 즉시 해지 (S15P31C109-385, 요청 본문 없음). 계약을 바로 끝내고 남은 기간을 환불한다
+    // 트랜잭션은 서비스가 단계마다 따로 연다 (토스 호출 중에 회원 잠금을 쥐지 않도록)
+    @PostMapping("/me/terminate")
+    public ResponseEntity<TerminateResponse> terminate(@AuthenticationPrincipal LoginMember loginMember) {
+        memberAccessChecker.checkUsable(loginMember.memberId());
+        return ResponseEntity.ok(subscriptionTerminateService.terminate(loginMember.memberId()));
+    }
+
+    // SUB-7 즉시 해지 환불 미리보기 (S15P31C109-385). 계산만 한다
+    @GetMapping("/me/terminate/preview")
+    public ResponseEntity<TerminatePreviewResponse> previewTerminate(@AuthenticationPrincipal LoginMember loginMember) {
+        memberAccessChecker.checkUsable(loginMember.memberId());
+        return ResponseEntity.ok(subscriptionTerminateService.preview(loginMember.memberId()));
     }
 }
