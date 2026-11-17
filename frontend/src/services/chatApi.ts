@@ -1,5 +1,6 @@
 import type {
-  ChatMessage, ChatSession, MessageContext, MessagePage, SendMessagePayload, SendMessageResult, VoiceAudioSource, VoiceAudioState,
+  ChatMessage, ChatMessageEvent, ChatSession, MessageContext, MessagePage, SendMessagePayload, SendMessageResult, VoiceAudioSource,
+  VoiceAudioState,
 } from '../types/chat';
 import { ApiError, apiRequest, requestUrl } from './apiClient';
 import { getAccessToken } from './apiConfig';
@@ -24,18 +25,34 @@ function parseAcquiredPhotocard(value: unknown): Photocard | null {
 // 답변 음성 상태 (S15P31C109-328). 서버 VOICE-2와 같은 네 값이다. 사용자 메시지는 항상 none
 const VOICE_STATES: readonly VoiceAudioState[] = ['none', 'generating', 'ready', 'failed'];
 
+// 캐릭터 이벤트 공지 (S15P31C109-418·419). 없거나 null이면 일반 메시지 (이 필드가 없는 예전 서버도 같다)
+// 공지 자체는 있는데 링크 모양만 이상하면 링크만 빼고 공지로 보여 준다 (대화 화면이 깨지지 않게)
+// 링크는 https://만 연다 (서버도 https만 저장한다)
+function parseEvent(value: unknown, sender: unknown): ChatMessageEvent | null {
+  if (value == null || sender !== 'ai') return null;
+  const data = record(value);
+  const link = data.link;
+  if (link == null || typeof link !== 'object') return { link: null };
+  const { url, label } = link as Record<string, unknown>;
+  if (typeof url !== 'string' || !url.startsWith('https://') || url.length <= 'https://'.length
+    || typeof label !== 'string' || label.trim() === '') return { link: null };
+  return { link: { url, label } };
+}
+
 export function parseMessage(value: unknown): ChatMessage {
   const data = record(value);
   if (!['user', 'ai'].includes(string(data.sender)) || data.status !== 'sent') return invalidResponse();
   const voiceState = data.voiceState as VoiceAudioState;
   if (!VOICE_STATES.includes(voiceState) || (data.sender === 'user' && voiceState !== 'none')) return invalidResponse();
   const emotion = data.emotion;
-  const display = data.sender === 'ai' ? assistantText(string(data.text)) : { text: string(data.text) };
+  const event = parseEvent(data.event, data.sender);
+  // 공지는 관리자가 쓴 문구 그대로 보여 준다. 답변용 정리(assistantText)는 {…}를 지우므로 공지에는 쓰지 않는다
+  const display = data.sender === 'ai' && !event ? assistantText(string(data.text)) : { text: string(data.text) };
   if (emotion != null && !['neutral', 'happy', 'shy', 'worried', 'surprised'].includes(string(emotion))) return invalidResponse();
   return {
     id: id(data.id), characterId: id(data.characterId), sender: data.sender as ChatMessage['sender'],
     text: display.text, createdAt: string(data.createdAt), status: 'sent', voiceState,
-    emotion: emotion as ChatMessage['emotion'],
+    emotion: emotion as ChatMessage['emotion'], event,
   };
 }
 
