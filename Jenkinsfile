@@ -50,7 +50,9 @@ pipeline {
         }
         stage('Migration policy preflight') {
             steps {
-                sh '''python3.11 infra/ci/check_migration_policy.py --head "$(git rev-parse HEAD)" --target "$(git rev-parse HEAD^1)"
+                sh '''python3.11 -m venv .ci-state/migration-venv
+.ci-state/migration-venv/bin/python -m pip install --disable-pip-version-check -r infra/ci/requirements-migration.txt
+.ci-state/migration-venv/bin/python infra/ci/check_migration_policy.py --rehearse-data --head "$(git rev-parse HEAD)" --target "$(git rev-parse HEAD^1)"
 '''
             }
         }

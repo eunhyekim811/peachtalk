@@ -22,12 +22,17 @@ class MigrationPolicyTests(unittest.TestCase):
             "ALTER TABLE characters ADD COLUMN field TEXT DEFAULT 'value';",
             'ALTER TABLE characters ADD COLUMN field TEXT UNIQUE;',
             'ALTER TABLE characters ADD COLUMN field TEXT; DELETE FROM characters;',
-            'ALTER TABLE characters ADD COLUMN field TEXT; /* extra */',
             'ALTER TABLE ai.characters ADD COLUMN field TEXT;',
             'ALTER TABLE characters ADD COLUMN field TEXT GENERATED ALWAYS AS (name) STORED;',
             'UPDATE characters SET name=\'x\';',
         ):
             with self.subTest(sql=sql), self.assertRaises(ValueError): classify(sql)
+
+    def test_postgres_comments_are_not_executable_statements(self):
+        self.assertEqual(classify('ALTER TABLE characters ADD COLUMN field TEXT; /* harmless */'),
+                         [{'kind':'column','table':'characters','name':'field'}])
+        with self.assertRaises(ValueError):
+            classify('ALTER TABLE characters ADD COLUMN field TEXT; /* harmless */ DROP TABLE members;')
 
     def test_tables_foreign_keys_checks_indexes_and_multiple_columns(self):
         changes = classify("""
@@ -78,6 +83,19 @@ class MigrationPolicyTests(unittest.TestCase):
         verify_catalog(before, dict(before, **{'column:t.y':'new'}))
         for after in ({'column:t.x':'old'},dict(before, **{'column:t.x':'changed'})):
             with self.assertRaises(RuntimeError): verify_catalog(before,after)
+
+    def test_overlapping_pending_data_contracts_stop_before_resources(self):
+        from migration_compatibility import rehearse
+        statement="UPDATE notes SET body='new' WHERE id=1;"
+        contract=dict(version=1,sql_sha256=hashlib.sha256(statement.encode()).hexdigest(),scenarios=[dict(
+            name='single-update',before=["SELECT count(*)=1 FROM notes WHERE id=1;"],
+            after=["SELECT body='new' FROM notes WHERE id=1;"],
+            rules=[dict(table='notes',key={'id':1},operation='update',columns=['body'])])])
+        candidates=[(dict(data_contract=contract),statement)]*2
+        with patch('migration_compatibility.candidate_sql',return_value=candidates), patch('migration_compatibility.b.docker') as docker:
+            with self.assertRaisesRegex(ValueError,'DATA_BATCH_REHEARSAL_REQUIRED'):
+                rehearse(Path('/unused'),{'images':{'backend':'candidate'}},[],'',['25','26'],[],{},'db','redis')
+            docker.assert_not_called()
 
     def test_unchanged_schema_needs_no_approval(self):
         self.assertEqual(require_compatibility(Path('/unused'), {}, [], '0005', [], ['0005']), 'UNCHANGED_SCHEMA')

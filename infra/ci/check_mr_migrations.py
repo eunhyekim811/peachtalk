@@ -1,7 +1,7 @@
 """Check exactly the MR revision delivered by an authenticated GitLab webhook.
 
 Trusted pinned checker code reads Git objects; candidate MR code never executes.
-No polling, database access, deployment commands, MR comments or merges.
+No polling, production database access, deployment commands, MR comments or merges.
 """
 import hashlib
 import json
@@ -56,7 +56,7 @@ def run(repo, iid, sha, output):
     try:
         fetch(repo,iid)
         target=checker.git(repo,'rev-parse','refs/remotes/origin/dev').decode().strip()
-        report=checker.inspect(repo,target,sha)
+        report=checker.inspect(repo,target,sha,data_rehearsal=True)
         report.update(mr_iid=iid,checker_sha=checker.git(repo,'rev-parse','HEAD').decode().strip())
         output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
         current=api(f'/projects/{PROJECT}/merge_requests/{iid}')
@@ -65,7 +65,7 @@ def run(repo, iid, sha, output):
             status(sha,'canceled','MR or dev changed during comparison; resend MR webhook to recheck')
             print('STALE_COMPARISON: resend the MR webhook');return 1
         passed=report['result']=='POLICY_PASSED'
-        message='Migration policy passed; deployment rehearsal still required'
+        message='Migration checks passed; deployment rehearsal still required'
         if not passed:
             first=report['errors'][0];message=Path(first['file']).name+': '+first['reason']
         status(sha,'success' if passed else 'failed',message)

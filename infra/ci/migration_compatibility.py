@@ -21,7 +21,11 @@ import zipfile
 
 import deploy_backend as b
 
-POLICY = 'additive-schema-rehearsal-v2'
+# Cached approvals must be invalidated when fixtures or verifier code change.
+POLICY = 'schema-data-rehearsal-v3-' + hashlib.sha256(b''.join(
+    Path(__file__).with_name(name).read_bytes() for name in
+    ('migration_compatibility.py', 'migration_sql.py')
+)).hexdigest()[:16]
 
 
 class AdditiveSQL:
@@ -194,7 +198,24 @@ class AdditiveSQL:
 
 
 def classify(sql):
-    return AdditiveSQL(sql).statements()
+    # Parse PostgreSQL syntax before policy classification. SQL syntax errors,
+    # unsupported safety guarantees, and missing data fixtures are distinct.
+    from migration_sql import trees, data_change
+    statements = trees(sql)
+    from pglast import split
+    pieces = split(sql)
+    if len(statements) != len(pieces):
+        raise ValueError("SQL_PARSER_MISMATCH: statement boundaries differ")
+    changes = []
+    for tree, piece in zip(statements, pieces):
+        if next(iter(tree)) in ('UpdateStmt', 'InsertStmt'):
+            changes.append(data_change(tree))
+        else:
+            try:
+                changes.extend(AdditiveSQL(piece.rstrip(';') + ';').statements())
+            except ValueError as error:
+                raise ValueError('STRUCTURAL_REHEARSAL_REQUIRED: valid PostgreSQL syntax, but compatibility not proven: ' + str(error)) from error
+    return changes
 
 
 def validate_additions(changes, existing_tables):
@@ -243,8 +264,15 @@ def candidate_sql(image, versions):
             b.docker('cp', container + ':/app/app.jar', str(jar))
             rows = b.migrations(jar)
             with zipfile.ZipFile(jar) as archive:
-                return [(row, archive.read('BOOT-INF/classes/db/migration/' + row['script']).decode('utf-8-sig'))
-                        for row in rows if row['version'] in versions]
+                result = []
+                for row in rows:
+                    if row['version'] not in versions: continue
+                    sql = archive.read('BOOT-INF/classes/db/migration/' + row['script']).decode('utf-8-sig')
+                    digest = hashlib.sha256(sql.encode('utf-8')).hexdigest()
+                    name = 'BOOT-INF/classes/db/migration-contracts/' + digest + '.json'
+                    contract = json.loads(archive.read(name)) if name in archive.namelist() else None
+                    result.append((dict(row, data_contract=contract), sql))
+                return result
     finally:
         b.docker('rm', container)
 
@@ -256,6 +284,21 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
     if len(sqls) != len(pending):
         raise ValueError('Pending migration SQL missing')
     changes = [change for _, statement in sqls for change in classify(statement)]
+    from migration_sql import contract_for, assertions, snapshot, verify_rows
+    data_cases = []
+    for row, statement in sqls:
+        if any(c['kind'].startswith('data_') for c in classify(statement)):
+            contract = contract_for(statement, row.get('data_contract'))
+            data_cases.append(contract['scenarios'][0])
+    # Independent fixture contracts must not silently overwrite each other's
+    # preconditions when several undeployed migrations touch the same row.
+    seen_rows = set()
+    for case in data_cases:
+        for rule in case['rules']:
+            identity = (rule['table'], json.dumps(rule['key'], sort_keys=True))
+            if identity in seen_rows:
+                raise ValueError('DATA_BATCH_REHEARSAL_REQUIRED: overlapping pending DML needs a composed fixture; no deployment started')
+            seen_rows.add(identity)
     root = Path(root)
     directory = Path(tempfile.mkdtemp(prefix='compat-', dir=root))
     directory.chmod(0o700)
@@ -367,6 +410,10 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
         record('old_requests_before_migration_passed')
         # Compare every pre-existing synthetic row using the original columns;
         # new nullable fields must not disguise a destructive data rewrite.
+        for case in data_cases:
+            if case.get('fixture_sql'): sql(case['fixture_sql'])
+            assertions(sql, case['before'])
+        data_before = snapshot(sql) if data_cases else None
         projections = {}
         for table in existing_tables:
             if table == 'flyway_schema_history': continue
@@ -376,7 +423,11 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
             projections[table] = (query, sql(query))
         new = api('new',manifest['images']['backend'])
         verify_catalog(catalog_before, json.loads(sql(CATALOG_SQL)))
-        if any(sql(query) != rows for query,rows in projections.values()):
+        if data_cases:
+            verify_rows(data_before, snapshot(sql), [r for case in data_cases for r in case['rules']], changes)
+            for case in data_cases: assertions(sql, case['after'])
+            record('reviewed_data_changes_and_unrelated_rows_verified')
+        elif any(sql(query) != rows for query,rows in projections.values()):
             raise RuntimeError('Migration or candidate startup changed existing fixture rows')
         record('existing_schema_definitions_and_fixture_rows_preserved')
         history_sql = "SELECT COALESCE(json_agg(row_to_json(h)),'[]') FROM (SELECT version,script,checksum,type,success FROM flyway_schema_history ORDER BY installed_rank) h"

@@ -9,7 +9,7 @@ import sys
 import tarfile
 import tempfile
 
-SCRIPTS = ('deploy_services.py', 'deploy_backend.py', 'service_images.py', 'migration_compatibility.py',
+SCRIPTS = ('deploy_services.py', 'deploy_backend.py', 'service_images.py', 'migration_compatibility.py', 'migration_sql.py',
            'rolling_services.py', 'switch_api_upstream.py', 'graceful_memory_worker.py', 'release_gate.py')
 LIMIT = 2 * 1024 * 1024
 

@@ -9,12 +9,19 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import subprocess
 from release_gate import SCRIPTS
 
 
 def install(source, verification):
     if os.geteuid() != 0:
         raise ValueError('Root installation required')
+    # Check the exact privileged interpreter BEFORE changing any dispatcher.
+    check = subprocess.run(['/usr/bin/python3','-I','-c',
+        'import pglast; from pglast.parser import get_postgresql_version; assert pglast.__version__ == "v7.23"; assert get_postgresql_version()[0] == 17'],
+        stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    if check.returncode:
+        raise ValueError('PARSER_UNAVAILABLE: provision pinned requirements-migration.txt for /usr/bin/python3 before gate installation; no dispatcher changed')
     blobs={n:(source/n).read_bytes() for n in SCRIPTS}
     hashes={n:hashlib.sha256(v).hexdigest() for n,v in blobs.items()}
     digest=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()

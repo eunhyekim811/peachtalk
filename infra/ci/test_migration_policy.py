@@ -30,6 +30,23 @@ class MRPolicyTests(unittest.TestCase):
 
     def check(self,target=None): return inspect(self.repo,target or self.base,self.commit())
 
+    def test_data_update_requires_execution_and_contract(self):
+        self.write(FLYWAY+'V2__data.sql',"UPDATE members SET id=2 WHERE id=1;")
+        report=self.check()
+        self.assertEqual(report['result'],'REVIEW_REQUIRED')
+        self.assertIn('DATA_REHEARSAL_REQUIRED',report['errors'][0]['reason'])
+
+    def test_candidate_contract_cannot_execute_shell_or_write_history(self):
+        import hashlib
+        from check_migration_policy import CONTRACTS
+        statement="UPDATE members SET id=2 WHERE id=1;"
+        digest=hashlib.sha256(statement.encode()).hexdigest()
+        self.write(FLYWAY+'V2__data.sql',statement)
+        contract=dict(version=1,sql_sha256=digest,scenarios=[dict(name='unsafe',fixture_sql="COPY members TO PROGRAM 'id';",
+            before=['SELECT true;'],after=['SELECT true;'],rules=[dict(table='members',key={'id':1},operation='update',columns=['id'])])])
+        self.write(CONTRACTS+digest+'.json',json.dumps(contract))
+        self.assertEqual(self.check()['result'],'REVIEW_REQUIRED')
+
     def test_no_migration_change_passes(self):
         self.write('README.md','docs')
         self.assertEqual(self.check()['result'],'POLICY_PASSED')

@@ -25,8 +25,11 @@ pipeline {
         }
         stage('Migration policy regression tests') {
             steps {
-                sh 'python3.11 -m unittest discover -s policy/infra/ci -p test_migration_policy.py'
-                sh 'python3.11 -m unittest discover -s policy/infra/ci -p test_mr_migrations.py'
+                sh 'python3.11 -m venv policy/.ci-state/migration-venv'
+                sh 'policy/.ci-state/migration-venv/bin/python -m pip install --disable-pip-version-check -r policy/infra/ci/requirements-migration.txt'
+                sh 'policy/.ci-state/migration-venv/bin/python -m unittest discover -s policy/infra/ci -p test_migration_policy.py'
+                sh 'policy/.ci-state/migration-venv/bin/python -m unittest discover -s policy/infra/ci -p test_migration_data.py'
+                sh 'policy/.ci-state/migration-venv/bin/python -m unittest discover -s policy/infra/ci -p test_mr_migrations.py'
             }
         }
         stage('Check webhook MR revision') {
@@ -40,7 +43,7 @@ pipeline {
                 }
                 withCredentials([gitlabApiToken(credentialsId: 'gitlab-peachtalk-status', variable: 'MIGRATION_API_TOKEN')]) {
                     sh '''set +x
-python3.11 policy/infra/ci/check_mr_migrations.py --repo policy --output policy/.ci-state/migration-policy.json
+policy/.ci-state/migration-venv/bin/python policy/infra/ci/check_mr_migrations.py --repo policy --output policy/.ci-state/migration-policy.json
 '''
                 }
             }

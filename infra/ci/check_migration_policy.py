@@ -15,6 +15,7 @@ import migration_compatibility as policy
 from deploy_backend import version
 
 FLYWAY = 'backend/api/src/main/resources/db/migration/'
+CONTRACTS = 'backend/api/src/main/resources/db/migration-contracts/'
 ALEMBIC = 'ai-service/alembic/versions/'
 NAME = re.compile(r'V([0-9]+(?:[._][0-9]+)*)__.+\.sql\Z')
 
@@ -34,7 +35,7 @@ def content(repo, revision, path):
     return git(repo,'show',revision+':'+path)
 
 
-def inspect(repo, target, head):
+def inspect(repo, target, head, data_rehearsal=False):
     for sha in (target,head):
         if not re.fullmatch(r'[0-9a-f]{40}',sha): raise ValueError('Exact 40-character commit SHA required')
         git(repo,'cat-file','-e',sha+'^{commit}')
@@ -45,7 +46,7 @@ def inspect(repo, target, head):
         (p not in source_files or p not in base_files or content(repo,head,p)!=content(repo,base,p)))
     report = dict(policy=policy.POLICY, policy_sha256=hashlib.sha256(Path(policy.__file__).read_bytes()).hexdigest(),
                   source_sha=head,target_sha=target,merge_base=base,checked=[],errors=[],
-                  scope='Static migration policy only; deployment still requires old/new image and visibility rehearsal.')
+                  scope='PostgreSQL syntax/policy plus optional isolated synthetic-data rehearsal; deployment still requires old/new image and visibility rehearsal.')
     def reject(path, reason): report['errors'].append({'file':path,'reason':reason})
     target_versions = {}
     for path in sorted(target_files):
@@ -76,9 +77,9 @@ def inspect(repo, target, head):
             raw=content(repo,head,path)
             if len(raw)>1024*1024: raise ValueError('Migration exceeds 1 MiB policy input limit')
             changes=policy.classify(raw.decode('utf-8-sig'))
-            if not changes: raise ValueError('Migration contains no supported DDL')
+            if not changes: raise ValueError('Migration contains no statements')
             additions.append((key,path,changes))
-        except (ValueError,UnicodeError) as error: reject(path,str(error))
+        except (ValueError,UnicodeError,RuntimeError) as error: reject(path,str(error))
     # Known target tables provide an early duplicate/unknown table check. Runtime
     # validation uses the real restored PostgreSQL catalog, not this inventory.
     tables=set()
@@ -86,12 +87,30 @@ def inspect(repo, target, head):
         text=content(repo,target,path).decode('utf-8-sig')
         tables.update(re.findall(r'(?im)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?([a-z_][a-z0-9_]*)',text))
     cumulative=[]
+    baseline=[content(repo,target,path).decode('utf-8-sig') for _,path in sorted(target_versions.items())]
+    from migration_sql import contract_for
+
     for _,path,changes in sorted(additions):
         try:
             policy.validate_additions(cumulative+changes,tables)
             cumulative+=changes
-            report['checked'].append({'file':path,'result':'SUPPORTED_ADDITION','changes':changes})
-        except ValueError as error: reject(path,str(error))
+            statement=content(repo,head,path).decode('utf-8-sig')
+            if any(c['kind'].startswith('data_') for c in changes):
+                contract_path=CONTRACTS+hashlib.sha256(statement.encode('utf-8')).hexdigest()+'.json'
+                if contract_path in base_files and contract_path not in source_files:
+                    raise ValueError('DATA_CONTRACT_INVALID: candidate deleted the required contract')
+                revision=head if contract_path in source_files else target if contract_path in target_files else None
+                document=json.loads(content(repo,revision,contract_path)) if revision else None
+                contract=contract_for(statement,document)
+                if not data_rehearsal:
+                    raise ValueError('DATA_REHEARSAL_REQUIRED: use --rehearse-data; syntax alone is not approval')
+                from migration_data_rehearsal import rehearse
+                proof=rehearse(baseline,statement,changes,contract)
+                report['checked'].append({'file':path,'result':'DATA_REHEARSAL_PASSED','changes':changes,'evidence':proof})
+            else:
+                report['checked'].append({'file':path,'result':'SUPPORTED_ADDITION','changes':changes})
+            baseline.append(statement)
+        except (ValueError, RuntimeError) as error: reject(path,str(error))
     report['result']='REVIEW_REQUIRED' if report['errors'] else 'POLICY_PASSED'
     return report
 
@@ -99,19 +118,20 @@ def inspect(repo, target, head):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo',default='.')
+    parser.add_argument('--rehearse-data',action='store_true',help='Run trusted synthetic scenarios in isolated Docker PostgreSQL')
     parser.add_argument('--target',required=True)
     parser.add_argument('--head',required=True)
     parser.add_argument('--output',default='.ci-state/migration-policy.json')
     args=parser.parse_args()
-    try: report=inspect(args.repo,args.target,args.head)
-    except (ValueError,UnicodeError) as error:
+    try: report=inspect(args.repo,args.target,args.head,args.rehearse_data)
+    except (ValueError,UnicodeError,RuntimeError) as error:
         report={'result':'COMPARISON_FAILED','errors':[{'file':'<comparison>','reason':str(error)}]}
     output=Path(args.output);output.parent.mkdir(parents=True,exist_ok=True)
     output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(report['result'])
     for error in report.get('errors',[]): print(error['file']+': '+error['reason'])
     if report['result']!='POLICY_PASSED':
-        print('See infra/docs/migration-policy.md. No database changes were executed.')
+        print('See infra/docs/migration-policy.md. No production database was changed; isolated fixture SQL may have executed.')
         return 1
     return 0
 
