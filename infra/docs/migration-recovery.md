@@ -2,6 +2,8 @@
 
 관련 작업: S15P31C109-400. 운영 적용은 고정한 배포 코드 SHA와 서버 게이트 해시를 함께 맞춘다.
 
+자동 처리 범위·미지원 변경 처리·MR 사전 검사: [마이그레이션 정책](migration-policy.md).
+
 ## V22 → V23 최초 도입
 
 - V23은 `characters.hidden_at TIMESTAMPTZ` nullable 컬럼 추가다. 운영 public 스키마와 Flyway 이력만 내부망 시험 DB에 복제하며 운영 회원·대화 행과 운영 비밀 설정은 복제하지 않는다.

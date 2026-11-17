@@ -48,6 +48,12 @@ pipeline {
                 sh 'mkdir -p .ci-state; git rev-parse HEAD > .ci-state/source-sha.txt'
             }
         }
+        stage('Migration policy preflight') {
+            steps {
+                sh '''python3.11 infra/ci/check_migration_policy.py --head "$(git rev-parse HEAD)" --target "$(git rev-parse HEAD^1)"
+'''
+            }
+        }
         stage('Validate environment and Compose') {
             steps {
                 sh 'bash infra/ci/run.sh preflight'
@@ -86,6 +92,7 @@ pipeline {
             }
             junit testResults: 'backend/api/target/surefire-reports/TEST-*.xml,.ci-state/ai-tests.xml', allowEmptyResults: true
             archiveArtifacts artifacts: '.ci-state/*.txt,.ci-state/*.xml,backend/api/target/surefire-reports/TEST-*.xml', allowEmptyArchive: true
+            archiveArtifacts artifacts: '.ci-state/migration-policy.json', allowEmptyArchive: true
         }
         cleanup {
             archiveArtifacts artifacts: '.ci-state/admin-*.json,.ci-state/admin-dist.tar.gz', allowEmptyArchive: true
