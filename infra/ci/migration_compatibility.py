@@ -1,9 +1,10 @@
-"""Fail-closed compatibility rehearsal for additive nullable PostgreSQL columns.
+"""Fail-closed compatibility rehearsal for additive PostgreSQL migrations.
 
 No production rows, secrets, host ports or outbound network enter the fixture.
 Other DDL and Alembic changes still require explicit reviewed evidence.
 """
 import hashlib
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -20,18 +21,218 @@ import zipfile
 
 import deploy_backend as b
 
-POLICY = 'nullable-column-rehearsal-v1'
+POLICY = 'additive-schema-rehearsal-v2'
+
+
+class AdditiveSQL:
+    """Complete token consumption; no SQL execution or expression/function escape.
+
+    This is an allowlist, not a general SQL parser. PostgreSQL validates the
+    accepted DDL in the disposable schema before an approval can be produced.
+    """
+    token = re.compile(r"\s+|--[^\r\n]*|'(?:[^'\\]|'')*'|[a-z_][a-z0-9_]*|[0-9]+(?:\.[0-9]+)?|<>|!=|<=|>=|[(),;.=<>+-]", re.I)
+    identifier = re.compile(r'[a-z_][a-z0-9_]*\Z')
+
+    def __init__(self, sql):
+        self.tokens = []
+        offset = 0
+        while offset < len(sql):
+            match = self.token.match(sql, offset)
+            if not match:
+                self.reject('unsupported token')
+            value = match.group()
+            offset = match.end()
+            if not value.isspace() and not value.startswith('--'):
+                self.tokens.append(value if value.startswith("'") else value.lower())
+        self.pos = 0
+
+    @staticmethod
+    def reject(reason):
+        raise ValueError('MANUAL_MIGRATION_REVIEW_REQUIRED: ' + reason)
+
+    def peek(self):
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def take(self, token):
+        if self.peek() == token:
+            self.pos += 1
+            return True
+        return False
+
+    def need(self, token):
+        if not self.take(token): self.reject('expected ' + token)
+
+    def name(self):
+        value = self.peek()
+        if value is None or not self.identifier.fullmatch(value): self.reject('unquoted identifier required')
+        self.pos += 1
+        return value
+
+    def relation(self):
+        value = self.name()
+        if self.take('.'):
+            if value != 'public': self.reject('only public schema additions are automatic')
+            value = self.name()
+        return value
+
+    def names(self):
+        self.need('(')
+        result = [self.name()]
+        while self.take(','): result.append(self.name())
+        self.need(')')
+        return result
+
+    def literal(self):
+        value = self.peek()
+        if value is not None and (value.startswith("'") or re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value) or value in ('null','true','false')):
+            self.pos += 1
+        else:
+            self.reject('literal default or check operand required')
+
+    def check_operand(self):
+        if self.peek() and self.identifier.fullmatch(self.peek()) and self.peek() not in ('null','true','false'):
+            self.name()
+        else: self.literal()
+
+    def check_expression(self):
+        # No function calls, subqueries, casts or user-defined operators.
+        if self.take('('):
+            self.check_expression()
+            self.need(')')
+        else:
+            self.check_operand()
+        if self.peek() in ('=','<>','!=','<','>','<=','>=','like'):
+            self.pos += 1
+            if self.take('('):
+                self.check_expression(); self.need(')')
+            else: self.check_operand()
+        elif self.take('is'):
+            self.take('not'); self.need('null')
+        elif self.take('in'):
+            self.need('('); self.literal()
+            while self.take(','): self.literal()
+            self.need(')')
+        while self.peek() in ('and','or'):
+            self.pos += 1
+            self.check_expression()
+
+    def reference(self):
+        target = self.relation()
+        self.names()
+        # Referential actions are deliberately restricted to PostgreSQL defaults.
+        return target
+
+    def datatype(self):
+        kind = self.name()
+        if kind not in ('smallint','integer','int','bigint','text','boolean','uuid','json','jsonb','date','timestamp','timestamptz','varchar','numeric','decimal','real','double','bytea'):
+            self.reject('unsupported column type ' + kind)
+        if kind == 'double': self.need('precision')
+        if kind == 'timestamp' and self.peek() in ('with','without'):
+            self.pos += 1; self.need('time'); self.need('zone')
+        if kind in ('varchar','numeric','decimal') and self.take('('):
+            if not re.fullmatch(r'[1-9][0-9]{0,4}', self.peek() or ''): self.reject('invalid type size')
+            self.pos += 1
+            if kind != 'varchar' and self.take(','):
+                if not re.fullmatch(r'[0-9]{1,5}', self.peek() or ''): self.reject('invalid numeric scale')
+                self.pos += 1
+            self.need(')')
+
+    def column(self, existing):
+        name = self.name()
+        self.datatype()
+        while self.peek() not in (',',')',';',None):
+            if self.take('null'): pass
+            elif self.take('references'): self.reference()
+            elif not existing and self.take('not'): self.need('null')
+            elif not existing and self.take('primary'): self.need('key')
+            elif not existing and self.take('unique'): pass
+            elif not existing and self.take('default'):
+                if self.take('now'): self.need('('); self.need(')')
+                elif self.take('current_timestamp'): pass
+                else:
+                    self.take('-'); self.literal()
+            elif not existing and self.take('generated'):
+                if not self.take('always'): self.need('by'); self.need('default')
+                self.need('as'); self.need('identity')
+            else: self.reject('existing columns must be nullable without a default; unsupported column constraint')
+        return name
+
+    def statements(self):
+        changes = []
+        while self.peek() is not None:
+            if self.take('create'):
+                if self.take('table'):
+                    table = self.relation(); self.need('(')
+                    columns = []
+                    while True:
+                        self.take('constraint') and self.name()
+                        if self.take('check'):
+                            self.need('('); self.check_expression(); self.need(')')
+                        elif self.take('unique'): self.names()
+                        elif self.take('primary'): self.need('key'); self.names()
+                        elif self.take('foreign'): self.need('key'); self.names(); self.need('references'); self.reference()
+                        else: columns.append(self.column(existing=False))
+                        if not self.take(','): break
+                    self.need(')')
+                    if not columns: self.reject('table must contain columns')
+                    changes.append({'kind':'table','table':table,'columns':columns})
+                else:
+                    unique = self.take('unique')
+                    self.need('index'); name = self.name(); self.need('on'); table = self.relation()
+                    columns = self.names()
+                    changes.append({'kind':'index','table':table,'name':name,'columns':columns,'unique':unique})
+            elif self.take('alter'):
+                self.need('table'); table = self.relation()
+                while True:
+                    self.need('add'); self.need('column')
+                    name = self.column(existing=True)
+                    changes.append({'kind':'column','table':table,'name':name})
+                    if not self.take(','): break
+            else: self.reject('only CREATE TABLE/INDEX and ALTER TABLE ADD COLUMN are automatic')
+            self.need(';')
+        return changes
 
 
 def classify(sql):
-    # Deliberately narrow grammar. Reject comments with block syntax, defaults,
-    # constraints, functions, identifiers requiring quoting and extra statements.
-    cleaned = re.sub(r'--[^\r\n]*', '', sql).strip()
-    statement = r'ALTER\s+TABLE\s+(?:public\.)?([a-z_][a-z0-9_]*)\s+ADD\s+COLUMN\s+([a-z_][a-z0-9_]*)\s+(TIMESTAMPTZ|TIMESTAMP|TEXT|BOOLEAN|BIGINT|INTEGER|DATE|VARCHAR\([1-9][0-9]{0,3}\));'
-    match = re.fullmatch(statement, cleaned, re.I)
-    if not match:
-        raise ValueError('MANUAL_MIGRATION_REVIEW_REQUIRED: only a single nullable column without a default is eligible')
-    return tuple(part.lower() for part in match.groups())
+    return AdditiveSQL(sql).statements()
+
+
+def validate_additions(changes, existing_tables):
+    tables = set(existing_tables)
+    added = set()
+    for change in changes:
+        table = change['table']
+        if change['kind'] == 'table':
+            if table in tables: raise ValueError('Addition must not replace an existing table')
+            tables.add(table); added.add(table)
+        elif table not in tables:
+            raise ValueError('Addition targets an unknown table')
+        elif change['kind'] == 'index' and change['unique'] and table not in added:
+            raise ValueError('MANUAL_MIGRATION_REVIEW_REQUIRED: unique index on existing data')
+
+
+CATALOG_SQL = """
+SELECT COALESCE(json_object_agg(kind || ':' || name, definition), '{}') FROM (
+ SELECT 'column' AS kind, c.relname || '.' || a.attname AS name,
+ json_build_array(format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated,
+ pg_get_expr(d.adbin,d.adrelid))::text AS definition
+ FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+ JOIN pg_namespace n ON n.oid=c.relnamespace
+ LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+ WHERE n.nspname='public' AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped
+ UNION ALL
+ SELECT 'constraint', c.relname || '.' || k.conname, pg_get_constraintdef(k.oid)
+ FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='public'
+ UNION ALL
+ SELECT 'index', indexname, indexdef FROM pg_indexes WHERE schemaname='public'
+) definitions
+"""
+
+
+def verify_catalog(before, after):
+    if any(after.get(key) != value for key,value in before.items()):
+        raise RuntimeError('Migration changed or removed an existing column, constraint or index')
 
 
 def candidate_sql(image, versions):
@@ -54,7 +255,7 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
     sqls = candidate_sql(manifest['images']['backend'], pending)
     if len(sqls) != len(pending):
         raise ValueError('Pending migration SQL missing')
-    changes = [classify(sql) for _, sql in sqls]
+    changes = [change for _, statement in sqls for change in classify(statement)]
     root = Path(root)
     directory = Path(tempfile.mkdtemp(prefix='compat-', dir=root))
     directory.chmod(0o700)
@@ -129,6 +330,9 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
                 (directory/'restore-error.log').write_bytes(result.stderr)
                 raise RuntimeError('Isolated schema restore failed: ' + result.stderr.decode()[-800:])
         record('production_schema_and_history_restored_without_user_data')
+        existing_tables = json.loads(sql("SELECT COALESCE(json_agg(tablename),'[]') FROM pg_tables WHERE schemaname='public'"))
+        validate_additions(changes, existing_tables)
+        catalog_before = json.loads(sql(CATALOG_SQL))
         # Catalog seed only; the rest of the fixture is created through real APIs.
         sql("INSERT INTO plans(code,name,monthly_price) VALUES ('FREE','Free',0),('PRO','Pro',4900),('MAX','Max',9900); INSERT INTO plan_limits(plan_code,limit_type,limit_value) VALUES ('FREE','CHAT_DAILY',1000),('PRO','CHAT_DAILY',1000),('MAX','CHAT_DAILY',1000)")
         private = subprocess.check_output(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048'], stderr=subprocess.DEVNULL).decode()
@@ -161,9 +365,24 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
         control_id = control['id']
         probe(old,char_id)
         record('old_requests_before_migration_passed')
+        # Compare every pre-existing synthetic row using the original columns;
+        # new nullable fields must not disguise a destructive data rewrite.
+        projections = {}
+        for table in existing_tables:
+            if table == 'flyway_schema_history': continue
+            columns = json.loads(sql("SELECT json_agg(column_name ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='" + table.replace("'","''") + "'"))
+            quote = lambda value: '"' + value.replace('"','""') + '"'
+            query = 'SELECT COALESCE(json_agg(row_data ORDER BY row_data),\'[]\') FROM (SELECT row_to_json(t)::text AS row_data FROM (SELECT ' + ','.join(map(quote,columns)) + ' FROM public.' + quote(table) + ') t) rows'
+            projections[table] = (query, sql(query))
         new = api('new',manifest['images']['backend'])
+        verify_catalog(catalog_before, json.loads(sql(CATALOG_SQL)))
+        if any(sql(query) != rows for query,rows in projections.values()):
+            raise RuntimeError('Migration or candidate startup changed existing fixture rows')
+        record('existing_schema_definitions_and_fixture_rows_preserved')
         history_sql = "SELECT COALESCE(json_agg(row_to_json(h)),'[]') FROM (SELECT version,script,checksum,type,success FROM flyway_schema_history ORDER BY installed_rank) h"
         actual = json.loads(sql(history_sql))
+        if actual[:len(before)] != before:
+            raise RuntimeError('Existing Flyway history changed')
         if [r['version'] for r in actual] != [r['version'] for r in before] + pending:
             raise RuntimeError('Unexpected resulting Flyway history')
         for row,_ in sqls:
@@ -174,6 +393,14 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
         record('old_and_new_requests_on_expanded_schema_passed')
         if sql("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='characters' AND column_name='hidden_at'") == '1':
             auth = token(new)
+            events = []
+            if sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='character_events'") == '1':
+                probe(new,control_id)
+                for character in (char_id,control_id):
+                    event=request(new,f'/admin/characters/{character}/events',
+                        {'title':'Compatibility fixture','body':'Hello {닉네임}',
+                         'sendAt':(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()},auth,(201,))
+                    events.append(event['id'])
             request(new,f'/admin/characters/{char_id}/hide',{},auth)
             request(new,f'/characters/{char_id}',token=auth,expected=(404,))
             listing=request(new,'/characters',token=auth)
@@ -191,7 +418,7 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
                 count=sql('SELECT count(*) FROM messages')
                 plan=sql(f"INSERT INTO proactive_plans(conversation_id,send_at) SELECT id,now()-interval '1 minute' FROM conversations WHERE character_id={int(char_id)} RETURNING id").splitlines()[0]
                 batch_env=dict(env,PUSH_CLIENT='fake',SPRING_MAIN_KEEP_ALIVE='true',
-                    SPRING_APPLICATION_JSON=json.dumps({'peachtalk.proactive.scan-cron':'-', 'peachtalk.proactive.send-cron':'*/2 * * * * *'}))
+                    SPRING_APPLICATION_JSON=json.dumps({'peachtalk.proactive.scan-cron':'-', 'peachtalk.proactive.send-cron':'*/2 * * * * *', 'peachtalk.event.send-cron':'-'}))
                 args=[]
                 for key,value in batch_env.items(): args.extend(['-e',key+'='+value])
                 consumer=run(name,image,*args)
@@ -208,6 +435,23 @@ def rehearse(root, manifest, before, ai_before, pending, heads, old_images, db_i
             if report['rollback_capability_preserved']:
                 batch_probe('batch-old',old_images['batch'])
                 record('previous_batch_cancels_hidden_plan_without_message')
+            if events:
+                sql('UPDATE character_events SET send_at=now()-interval \'1 minute\' WHERE id IN ('+','.join(str(int(e)) for e in events)+')')
+                batch_env=dict(env,PUSH_CLIENT='fake',SPRING_MAIN_KEEP_ALIVE='true',
+                    SPRING_APPLICATION_JSON=json.dumps({'peachtalk.proactive.scan-cron':'-', 'peachtalk.proactive.send-cron':'-', 'peachtalk.event.send-cron':'*/2 * * * * *'}))
+                args=[]
+                for key,value in batch_env.items(): args.extend(['-e',key+'='+value])
+                consumer=run('batch-events',manifest['images']['batch'],*args)
+                wait(lambda:sql(f"SELECT status FROM character_events WHERE id={int(events[1])}")=='DONE',120)
+                if sql(f"SELECT status FROM character_events WHERE id={int(events[0])}")!='CANCELED':
+                    raise RuntimeError('Hidden character event was not canceled')
+                if sql(f'SELECT count(*) FROM messages WHERE character_event_id={int(events[0])}')!='0':
+                    raise RuntimeError('Hidden character emitted an event message')
+                if sql(f'SELECT count(*) FROM messages WHERE character_event_id={int(events[1])}')!='1':
+                    raise RuntimeError('Visible fixture event delivery failed or duplicated')
+                b.docker('stop','--time','30',consumer)
+                probe(old,control_id); probe(new,control_id)
+                record('event_delivery_hidden_cancellation_and_old_new_history_reads_passed')
         else:
             raise ValueError('Required character visibility schema missing')
         b.docker('stop','--time','30',new)

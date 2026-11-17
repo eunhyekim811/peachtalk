@@ -1,9 +1,10 @@
 import unittest
 import json
+import hashlib
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from migration_compatibility import classify
+from migration_compatibility import POLICY, classify, validate_additions, verify_catalog
 from rolling_services import require_compatibility, fail_closed
 
 
@@ -11,7 +12,7 @@ class MigrationPolicyTests(unittest.TestCase):
     def test_nullable_additions(self):
         for datatype in ('TIMESTAMPTZ','TEXT','BOOLEAN','BIGINT','INTEGER','DATE','VARCHAR(128)'):
             with self.subTest(datatype=datatype):
-                self.assertEqual(classify('-- reviewed\nALTER TABLE public.characters ADD COLUMN optional_field '+datatype+';')[:2], ('characters','optional_field'))
+                self.assertEqual(classify('-- reviewed\nALTER TABLE public.characters ADD COLUMN optional_field '+datatype+';'), [{'kind':'column','table':'characters','name':'optional_field'}])
 
     def test_unsafe_or_unrecognised_sql_requires_review(self):
         for sql in (
@@ -24,10 +25,59 @@ class MigrationPolicyTests(unittest.TestCase):
             'ALTER TABLE characters ADD COLUMN field TEXT; /* extra */',
             'ALTER TABLE ai.characters ADD COLUMN field TEXT;',
             'ALTER TABLE characters ADD COLUMN field TEXT GENERATED ALWAYS AS (name) STORED;',
-            'CREATE TABLE new_table(id BIGINT);',
             'UPDATE characters SET name=\'x\';',
         ):
             with self.subTest(sql=sql), self.assertRaises(ValueError): classify(sql)
+
+    def test_tables_foreign_keys_checks_indexes_and_multiple_columns(self):
+        changes = classify("""
+        CREATE TABLE events (
+          id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          owner_id BIGINT NOT NULL REFERENCES members(id),
+          body TEXT NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          link TEXT, label TEXT,
+          CONSTRAINT state CHECK (status IN ('PENDING','SENT')),
+          CONSTRAINT link_pair CHECK ((link IS NULL) = (label IS NULL)),
+          CONSTRAINT secure CHECK (link IS NULL OR link LIKE 'https://%'),
+          UNIQUE (owner_id, id));
+        CREATE INDEX event_owner ON events(owner_id, created_at);
+        CREATE UNIQUE INDEX event_identity ON events(id);
+        ALTER TABLE messages ADD COLUMN event_id BIGINT REFERENCES events(id), ADD COLUMN metadata JSONB;
+        """)
+        validate_additions(changes, ['members','messages'])
+        self.assertEqual([c['kind'] for c in changes], ['table','index','index','column','column'])
+
+    def test_literals_do_not_turn_into_sql_or_comments(self):
+        self.assertEqual(len(classify("CREATE TABLE notes (body TEXT DEFAULT 'it''s; -- not SQL');")),1)
+
+    def test_executable_and_destructive_forms_are_rejected(self):
+        for statement in (
+            'CREATE TABLE t AS SELECT * FROM members;',
+            "CREATE TABLE t (v TEXT DEFAULT evil());",
+            'CREATE TABLE t (v TEXT, CHECK (evil(v)));',
+            'CREATE TABLE t (v TEXT, CHECK (v::text IS NULL));',
+            'CREATE TABLE t (LIKE members INCLUDING ALL);',
+            'CREATE TABLE t (id BIGINT REFERENCES members(id) ON DELETE CASCADE);',
+            'CREATE INDEX x ON members (lower(email));',
+            'CREATE INDEX x ON members (email) WHERE evil();',
+            'CREATE TABLE ai.t (id BIGINT);',
+            'CREATE TABLE t (id BIGINT); DROP TABLE members;',
+            'DO $$BEGIN END$$;',
+            'ALTER TABLE messages ADD COLUMN id BIGINT REFERENCES events(id) ON DELETE CASCADE;',
+        ):
+            with self.subTest(statement=statement), self.assertRaises(ValueError): classify(statement)
+
+    def test_existing_unique_indexes_and_table_replacement_require_review(self):
+        for statement in ('CREATE UNIQUE INDEX u ON members(email);','CREATE TABLE members(id BIGINT);','ALTER TABLE missing ADD COLUMN x TEXT;'):
+            with self.subTest(statement=statement), self.assertRaises(ValueError):
+                validate_additions(classify(statement), ['members'])
+
+    def test_catalog_rejects_changed_or_removed_existing_definitions(self):
+        before={'column:t.x':'old','constraint:t.pk':'definition'}
+        verify_catalog(before, dict(before, **{'column:t.y':'new'}))
+        for after in ({'column:t.x':'old'},dict(before, **{'column:t.x':'changed'})):
+            with self.assertRaises(RuntimeError): verify_catalog(before,after)
 
     def test_unchanged_schema_needs_no_approval(self):
         self.assertEqual(require_compatibility(Path('/unused'), {}, [], '0005', [], ['0005']), 'UNCHANGED_SCHEMA')
@@ -35,6 +85,29 @@ class MigrationPolicyTests(unittest.TestCase):
     def test_no_automatic_context_preserves_manual_gate(self):
         with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, 'MIGRATION_COMPATIBILITY_REQUIRED'):
             require_compatibility(Path(directory), {'source_sha':'a'*40}, [], '0005', ['23'], ['0005'])
+
+    def test_cached_approval_refreshes_after_history_images_or_policy_change(self):
+        manifest={'source_sha':'a'*40,'images':{'backend':'new'}}
+        context={'old_images':{'backend':'old'},'db_image':'db','redis_image':'redis'}
+        for mismatch in ({'flyway_before':['previous']},{'old_images':{'backend':'older'}},{'policy':'nullable-column-rehearsal-v1'}):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as directory:
+                root=Path(directory); evidence=root/'evidence.json';evidence.write_text('{}')
+                proof=dict(policy=POLICY,images=manifest['images'],old_images=context['old_images'],flyway_before=[],alembic_before='0005',target_alembic=['0005'],result='PASSED',old_and_new_requests_passed=True,rollback_passed=True,candidate_visibility_preserved=True,candidate_batch_visibility_preserved=True,rollback_capability_preserved=True,evidence=str(evidence),evidence_sha256=hashlib.sha256(evidence.read_bytes()).hexdigest())
+                approval=root/'approvals';approval.mkdir();path=approval/(manifest['source_sha']+'.json')
+                path.write_text(json.dumps(dict(proof,**mismatch)))
+                with patch('migration_compatibility.rehearse',return_value=proof) as run, patch('rolling_services.b.history',return_value=[]),patch('rolling_services.common.ai_revision',return_value='0005'):
+                    self.assertEqual(require_compatibility(root,manifest,[],'0005',[],['0005'],context),'APPROVED_EXPAND_MIGRATION')
+                    run.assert_called_once()
+                    require_compatibility(root,manifest,[],'0005',[],['0005'],context)
+                    run.assert_called_once()
+
+    def test_tampered_cached_evidence_is_not_silently_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'approvals').mkdir()
+            (root/'approvals'/('a'*40+'.json')).write_text(json.dumps({'policy':POLICY,'evidence':str(root/'missing')}))
+            with patch('migration_compatibility.rehearse') as run, self.assertRaisesRegex(ValueError,'missing or changed'):
+                require_compatibility(root,{'source_sha':'a'*40},[],'0005',[],['0005'],{'old_images':{}})
+            run.assert_not_called()
 
     def test_failed_rehearsal_never_writes_approval(self):
         manifest={'source_sha':'a'*40,'images':{'backend':'new'}}

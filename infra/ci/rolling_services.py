@@ -159,7 +159,18 @@ def require_compatibility(root, manifest, before, ai_before, pending, target_hea
     # A successful empty test DB is insufficient: approval binds the exact
     # starting histories and candidate images tested with both application versions.
     path = root / 'approvals' / (manifest['source_sha'] + '.json')
-    if not path.is_file() and auto_context is not None:
+    refresh = not path.is_file()
+    if path.is_file() and auto_context is not None:
+        from migration_compatibility import POLICY
+        saved = json.loads(path.read_text())
+        if saved.get('policy'):
+            evidence = Path(saved.get('evidence', ''))
+            if not evidence.is_file() or hashlib.sha256(evidence.read_bytes()).hexdigest() != saved.get('evidence_sha256'):
+                raise ValueError('Compatibility evidence missing or changed')
+            refresh = any(saved.get(k) != v for k,v in {
+                'policy': POLICY, 'images': manifest['images'], 'old_images': auto_context['old_images'],
+                'flyway_before': before, 'alembic_before': ai_before, 'target_alembic': target_heads}.items())
+    if refresh and auto_context is not None:
         from migration_compatibility import rehearse
         fixture_root = root / 'compatibility'
         fixture_root.mkdir(mode=0o700, exist_ok=True)
