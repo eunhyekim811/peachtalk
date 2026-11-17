@@ -16,6 +16,42 @@ from app.persona.chat_service import get_chat_generator
 from main import app
 
 
+@pytest.mark.parametrize("protocol", ["openai", "responses"])
+def test_proactive_uses_own_schema_and_keeps_chat_schema(monkeypatch, protocol):
+    import asyncio
+    import httpx
+    from app.persona import chat_service
+    from app.persona.chat_emotion import CHAT_ANSWER_SCHEMA
+    from app.persona.runtime import PersonaRuntime
+
+    config = PersonaRuntime(_env_file=None, gms_protocol=protocol,
+        gms_api_key="test-key", gms_chat_url="https://example.test/model", gms_model="test")
+    monkeypatch.setattr(chat_service, "get_persona_runtime", lambda: config)
+    generator = proactive_router.get_proactive_generator()
+    reply = {"result": "MESSAGE", "message": {"text": "좋은 아침!", "emotion": "happy"}}
+
+    def respond(request):
+        payload = json.loads(request.content)
+        schema_format = (payload["text"]["format"] if protocol == "responses"
+                         else payload["response_format"]["json_schema"])
+        schema = schema_format["schema"]
+        assert schema_format["strict"] is True
+        assert set(schema["required"]) == {"result", "message"}
+        assert schema["properties"]["result"]["enum"] == ["MESSAGE"]
+        assert schema["properties"]["message"] == CHAT_ANSWER_SCHEMA
+        if protocol == "responses":
+            data = {"status": "completed", "output": [{"type": "message", "role": "assistant",
+                "content": [{"type": "output_text", "text": json.dumps(reply)}]}]}
+        else:
+            data = {"choices": [{"message": {"content": json.dumps(reply)}, "finish_reason": "stop"}]}
+        return httpx.Response(200, json=data)
+
+    generator.transport = httpx.MockTransport(respond)
+    result = asyncio.run(generator.generate_result([{"role": "user", "content": "hello"}]))
+    assert proactive_router.model_response.validate_json(result.text).model_dump() == reply
+    assert get_chat_generator().response_schema == CHAT_ANSWER_SCHEMA
+
+
 @pytest.fixture
 def setup_proactive(monkeypatch):
     @asynccontextmanager
@@ -39,7 +75,7 @@ def setup_proactive(monkeypatch):
     monkeypatch.setattr(proactive_router, "get_engine", lambda: None)
     monkeypatch.setattr(proactive_router, "Session", lambda _: nullcontext(session))
     monkeypatch.setattr(proactive_router, "check_proactive", memory)
-    monkeypatch.setitem(app.dependency_overrides, get_chat_generator, lambda: generator)
+    monkeypatch.setitem(app.dependency_overrides, proactive_router.get_proactive_generator, lambda: generator)
     monkeypatch.setitem(app.dependency_overrides, get_guardrail_service, lambda: guardrail)
     body = {
         "userId": 1, "characterId": 2,

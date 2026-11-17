@@ -14,6 +14,7 @@ from app.guardrail.service import GuardrailService, get_guardrail_service
 from app.memory.proactive import check_proactive
 from app.memory.schemas import MemoryFact, ProactiveCheck
 from app.persona.chat_prompt import MEMORY_RULES
+from app.persona.chat_emotion import CHAT_ANSWER_SCHEMA
 from app.persona.chat_service import _blocked, _inspect, get_chat_generator
 from app.persona.conversation_rules import SERVICE_RULES
 from app.persona.gms import GmsReplyGenerator
@@ -30,6 +31,24 @@ from app.persona.schemas import (
 
 router = APIRouter()
 model_response = TypeAdapter(ProactiveMessageResponse | ProactiveSkipResponse)
+
+PROACTIVE_MESSAGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "result": {"type": "string", "enum": ["MESSAGE"]},
+        "message": CHAT_ANSWER_SCHEMA,
+    },
+    "required": ["result", "message"],
+    "additionalProperties": False,
+}
+
+
+def get_proactive_generator() -> GmsReplyGenerator:
+    generator = get_chat_generator()
+    # Each dependency call creates its own generator; ordinary chat keeps its schema.
+    if isinstance(generator, GmsReplyGenerator):
+        generator.response_schema = PROACTIVE_MESSAGE_SCHEMA
+    return generator
 
 PROACTIVE_RULES = """[선제발화 요청]
 현재 사용자 메시지는 없다. 이력의 마지막 발화에 방금 답하는 상황처럼 쓰지 않는다.
@@ -80,7 +99,7 @@ def _build_messages(body: ProactiveRequest, facts: list[MemoryFact], now: dateti
 async def proactive(
     body: ProactiveRequest,
     guardrail: GuardrailService = Depends(get_guardrail_service),
-    generator: GmsReplyGenerator = Depends(get_chat_generator),
+    generator: GmsReplyGenerator = Depends(get_proactive_generator),
 ):
     try:
         async with asyncio.timeout(generator.settings.chat_timeout_seconds):
