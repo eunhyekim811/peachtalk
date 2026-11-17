@@ -8,6 +8,14 @@ import wave
 
 import httpx
 
+_AYAA_STYLE = (
+    "가까운 사람에게 방금 있었던 일을 들려주듯 다정하고 또렷한 일상 한국어로 말해. "
+    "편한 보통 대화 속도로 말하고, 평소 말하는 음높이 주변의 아주 좁은 범위에서 이어가. "
+    "새 문장의 첫마디나 강조하는 단어에서도 음높이를 크게 바꾸지 않아. "
+    "마지막 어미는 음을 올리거나 길게 끌지 않고 가볍고 부드럽게 맺어. "
+    "다정함은 부드러운 발음과 담백한 호흡으로 전해."
+)
+
 _BASE_STYLE = (
     "Speak in everyday Korean as if talking to one person. "
     "Keep a comfortable conversational pace, with brief pauses at natural phrase boundaries."
@@ -133,6 +141,10 @@ async def synthesize(
         text = text.translate(_DECORATIVE_SYMBOLS).strip()
         if not text:
             raise TtsError("input", "invalid_request")
+    if voice_id == "ayaa_voice" and not voice_style:
+        text = text.translate(_DECORATIVE_SYMBOLS).strip()
+        if not text:
+            raise TtsError("input", "invalid_request")
     if not all((gms_url, gms_key, gms_model, gms_voice, runpod_url, runpod_token)):
         raise TtsError("config", "not_configured")
 
@@ -142,6 +154,8 @@ async def synthesize(
         style = " ".join(filter(None, (_BASE_STYLE, voice_style, _EMOTION_STYLES.get(emotion))))
     else:
         style = f"{_DEFAULT_STYLE} {_DEFAULT_EMOTION_STYLES.get(emotion, _DEFAULT_EMOTION_STYLES['neutral'])}"
+    if voice_id == "ayaa_voice" and not voice_style:
+        style = _AYAA_STYLE
     speech = await _post(
         client, "gms", gms_url, gms_timeout,
         headers={"x-goog-api-key": gms_key},
