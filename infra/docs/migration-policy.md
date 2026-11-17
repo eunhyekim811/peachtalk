@@ -50,7 +50,8 @@ python3 -m unittest discover -s infra/ci -p test_mr_migrations.py
 - `Jenkinsfile.migration-check`를 **검증한 코드 SHA**에 고정한다. 후보 MR의 스크립트를 불러오지 않는다. 기존 GitLab API 자격증명을 Jenkins `gitlabApiToken` 바인딩으로 사용하고 로그·Git 설정에 저장하지 않는다.
 - GitLab 사용자 김채원 계정에서 Webhooks 추가·수정 권한을 확인했다. Jenkins API 연결 토큰의 Developer 권한과 구분한다. MR 전용 웹훅만 추가하고 기존 dev Push 웹훅은 유지한다. 오래된 MR 이벤트는 SKIPPED_STALE로 기록한다. 검사 도중 MR/dev가 바뀌면 성공 처리하지 않고 웹훅 재전송 또는 정확한 MR 번호·SHA의 수동 재검사를 안내한다.
 - 현재 동일 프로젝트의 dev 대상 MR을 검사한다. 외부 fork MR은 별도 상태 게시 권한 구성이 필요하다.
-- **실패 상태 표시와 병합 버튼 차단은 다르다.** 확인 당시 GitLab의 `only_allow_merge_if_pipeline_succeeds`는 false이고 Jenkins API 토큰은 Developer 권한이다. 병합을 강제로 막으려면 Maintainer가 프로젝트의 성공 파이프라인 필수 조건을 설정하고 다른 CI와의 결합을 확인해야 한다. 이 작업에서 해당 설정을 임의 변경하지 않는다.
+- **병합 조건:** 2026-11-17 사용자 요청으로 `only_allow_merge_if_pipeline_succeeds=true`, `allow_merge_on_skipped_pipeline=false`를 설정했다. 실패·실행 중·성공 결과 없음은 병합을 허용하지 않는다. 프로젝트 전체 설정이므로 dev 외 대상 MR도 성공 파이프라인이 필요하다. 현재 웹훅 검사 범위는 동일 프로젝트의 dev 대상 MR이다. 다른 CI를 추가하면 최신 MR 파이프라인에 이 검사가 포함되는지 다시 검증한다.
+- 검증 MR !312에서 미지원 SELECT 파일 → Jenkins #4 실패 → `ci_must_pass` 및 화면 `Merge blocked: 1 check failed`, 파일 제거 → #5 성공 → `mergeable`을 확인했다. 검증 MR은 병합하지 않고 닫았다.
 - 잡 생성·수정 시에는 기존 잡/토큰/웹훅을 덮어쓰지 않고, 운영 배포 잡과 별도로 유지한다. MR 검사는 DB와 운영 배포 권한을 사용하지 않는다.
 
 공식 연결 근거: [Jenkins GitLab 상태 게시](https://www.jenkins.io/doc/pipeline/steps/gitlab-plugin/), [GitLab API 토큰 바인딩](https://www.jenkins.io/doc/pipeline/steps/credentials-binding/).
